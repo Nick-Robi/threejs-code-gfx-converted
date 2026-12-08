@@ -1,0 +1,461 @@
+{
+  "schema_version": "2.0.0",
+  "catalog_updated": "2026-12-02",
+  "advisory_refresh_days": 90,
+  "max_staleness_days": 90,
+  "default_provider_policy": "gemini_first_adaptive",
+  "autonomous_cross_family_routing": true,
+  "override_trigger_phrase": "",
+  "gemini_api_models_endpoint": "https://generativelanguage.googleapis.com/v1beta/models",
+  "deprecated_model_prefixes": [
+    "gemini-2.5-",
+    "gemini-2.0-",
+    "gemini-1."
+  ],
+  "deprecated_model_ids": [
+    "o3",
+    "o4-mini",
+    "grok-3",
+    "grok-code-fast-1"
+  ],
+  "capability_tiers": {
+    "frontier_reasoning": {
+      "default_thinking_level": "high",
+      "preferred_gemini_examples": [
+        "gemini-4-neon",
+        "gemini-4-carbon"
+      ],
+      "cross_family_examples": {
+        "claude": "claude-opus-5-5",
+        "openai": "gpt-6.2-astra",
+        "xai": "grok-4.7"
+      },
+      "selection_guidance": "Prefer best available frontier Gemini model by default; escalate to cross-family frontier reasoning for independent adversarial review, security/legal audits, or architecture arbitration."
+    },
+    "frontier_coding": {
+      "default_thinking_level": "high",
+      "preferred_gemini_examples": [
+        "gemini-4-neon"
+      ],
+      "cross_family_examples": {
+        "claude": "claude-opus-5-5",
+        "openai": "gpt-6.2-sol",
+        "xai": "grok-4.7"
+      },
+      "selection_guidance": "Prefer frontier Gemini coding model for routine builds; autonomously route complex multi-file architecture, auth/billing, or cross-family verification to the strongest available coding model."
+    },
+    "frontier_multimodal": {
+      "default_thinking_level": "medium",
+      "preferred_gemini_examples": [
+        "gemini-4-argon"
+      ],
+      "cross_family_examples": {
+        "claude": "claude-sonnet-5-5",
+        "openai": "gpt-5.4",
+        "xai": "grok-4.7"
+      },
+      "selection_guidance": "Prefer frontier multimodal Gemini for brand, UI, motion, and content craft; escalate thinking_level to high or invoke cross-family visual critique for hero design direction and final visual grading."
+    },
+    "balanced_workhorse": {
+      "default_thinking_level": "medium",
+      "preferred_gemini_examples": [
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash"
+      ],
+      "cross_family_examples": {
+        "claude": "claude-sonnet-5-5",
+        "openai": "gpt-5.3-codex",
+        "xai": "grok-4.20-multi-agent"
+      },
+      "selection_guidance": "Optimize accuracy-per-dollar for UX research ops, growth/SEO, monetization, E2E automation, release/CI workflows, and adversarial usability testing."
+    },
+    "fast_throughput": {
+      "default_thinking_level": "low",
+      "preferred_gemini_examples": [
+        "gemini-3.5-flash-lite"
+      ],
+      "cross_family_examples": {
+        "claude": "claude-haiku-5-5",
+        "openai": "gpt-6-luna",
+        "xai": "grok-4.20"
+      },
+      "selection_guidance": "Use fastest low-cost model for localization key/pseudo-l10n sweeps and blind first-run newcomer usability simulation."
+    }
+  },
+  "gemini_fallback_order": [
+    "gemini-4-neon",
+    "gemini-4-carbon",
+    "gemini-4-argon",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-pro-preview"
+  ],
+  "gemini_models": {
+    "gemini-4-neon": {
+      "status": "active",
+      "tier": "frontier_balanced",
+      "context_window": 1000000,
+      "max_output_default": 65536,
+      "max_output_long_decode": 1000000,
+      "input_usd_per_1m": 3.0,
+      "cached_input_usd_per_1m": 0.15,
+      "output_usd_per_1m": 15.0,
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "strengths": [
+        "Top coding-agent accuracy-per-dollar (32% lower task spend than Carbon; #1 Artificial Analysis Coding Agent Index 58.6)",
+        "65.2% Terminal-Bench 4.1 with native CLI/agent loops",
+        "Primary default for studio orchestration, head web/app design direction, and frontend/backend/mobile/account engineering"
+      ],
+      "sources": [
+        "https://ai.google.dev/",
+        "https://blog.google/"
+      ]
+    },
+    "gemini-4-carbon": {
+      "status": "active",
+      "tier": "frontier_deep_reasoning",
+      "context_window": 1000000,
+      "max_output_default": 65536,
+      "max_output_long_decode": 1000000,
+      "input_usd_per_1m": 2.0,
+      "input_usd_per_1m_standard": 4.0,
+      "cached_input_usd_per_1m": 0.2,
+      "output_usd_per_1m": 10.0,
+      "output_usd_per_1m_standard": 20.0,
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "strengths": [
+        "Deep long-horizon reasoning for security threat modeling, multi-file audits, legal/policy compliance, and formal QA sign-off",
+        "Strong code verification and statistical product-analytics audit rigor (75% Ramp SWE-bench v2)"
+      ],
+      "sources": [
+        "https://ai.google.dev/",
+        "https://blog.google/"
+      ]
+    },
+    "gemini-4-argon": {
+      "status": "active",
+      "tier": "frontier_multimodal",
+      "context_window": 1000000,
+      "max_output_default": 65536,
+      "max_output_long_decode": 1000000,
+      "input_usd_per_1m": 2.0,
+      "input_usd_per_1m_standard": 4.0,
+      "cached_input_usd_per_1m": 0.2,
+      "output_usd_per_1m": 10.0,
+      "output_usd_per_1m_standard": 20.0,
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "strengths": [
+        "Broad multimodal image/video/audio comprehension (LVBench leader) and aesthetic direction",
+        "Best fit for brand identity, UI/design-system craft, motion design review, and UX/content writing coherence"
+      ],
+      "sources": [
+        "https://ai.google.dev/",
+        "https://blog.google/"
+      ]
+    },
+    "gemini-4-hydrogen": {
+      "status": "active",
+      "tier": "agentic_workhorse",
+      "context_window": 1000000,
+      "max_output_default": 65536,
+      "max_output_long_decode": 1000000,
+      "input_usd_per_1m": 1.5,
+      "cached_input_usd_per_1m": 0.15,
+      "output_usd_per_1m": 7.5,
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "strengths": [
+        "2.5x faster execution than older Flash lines; 76.1% AutomationBench (~$1.87/task)",
+        "Optimal everyday workhorse for UX research ops, growth/SEO/ASO, pricing experiments, test automation, release ops, and adversarial usability testing"
+      ],
+      "sources": [
+        "https://ai.google.dev/",
+        "https://deepmind.google/"
+      ]
+    },
+    "gemini-3.8-flash": {
+      "status": "active",
+      "tier": "terminal_cli_workhorse",
+      "context_window": 1000000,
+      "max_output_default": 65536,
+      "input_usd_per_1m": 0.75,
+      "input_usd_per_1m_standard": 1.5,
+      "cached_input_usd_per_1m": 0.075,
+      "output_usd_per_1m": 3.75,
+      "output_usd_per_1m_standard": 7.5,
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "strengths": [
+        "90.8% Terminal-Bench 2.1 and 73.7% DeepSWE v1.1 at low token pricing ($0.75/$3.75 intro through Dec 31, 2026)",
+        "Best fit for deterministic CLI harnesses, CI/CD pipelines, and structured accessibility audits"
+      ],
+      "sources": [
+        "https://ai.google.dev/",
+        "https://deepmind.google/"
+      ]
+    },
+    "gemini-3.5-flash-lite": {
+      "status": "active",
+      "tier": "high_throughput_lite",
+      "context_window": 1000000,
+      "max_output_default": 65536,
+      "input_usd_per_1m": 0.3,
+      "cached_input_usd_per_1m": 0.03,
+      "output_usd_per_1m": 2.5,
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "strengths": [
+        "Ultra-low latency and lowest cost ($0.30/$2.50 per 1M tokens) with full 1M multimodal context",
+        "Ideal for localization key passes and blind first-run newcomer usability simulation"
+      ],
+      "sources": [
+        "https://ai.google.dev/"
+      ]
+    },
+    "gemini-3.1-pro-preview": {
+      "status": "active",
+      "tier": "legacy_fallback",
+      "context_window": 1000000,
+      "max_output_default": 65536,
+      "input_usd_per_1m": 2.0,
+      "output_usd_per_1m": 12.0,
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "strengths": [
+        "Fallback Pro-class endpoint when Gemini 4 models are not enabled on an account"
+      ],
+      "sources": [
+        "https://ai.google.dev/"
+      ]
+    },
+    "gemini-2.5-pro": {
+      "status": "deprecated",
+      "sunset_date": "2026-12-01",
+      "replacement": "gemini-3.8-flash",
+      "tier": "deprecated",
+      "sources": [
+        "https://ai.google.dev/"
+      ]
+    },
+    "gemini-2.5-flash": {
+      "status": "deprecated",
+      "sunset_date": "2026-12-01",
+      "replacement": "gemini-3.5-flash-lite",
+      "tier": "deprecated",
+      "sources": [
+        "https://ai.google.dev/"
+      ]
+    },
+    "gemini-2.5-flash-lite": {
+      "status": "deprecated",
+      "sunset_date": "2026-12-31",
+      "replacement": "gemini-3.5-flash-lite",
+      "tier": "deprecated",
+      "sources": [
+        "https://ai.google.dev/"
+      ]
+    }
+  },
+  "swarm_alternative_providers": {
+    "claude": {
+      "provider_name": "Anthropic",
+      "advisory_only": true,
+      "models": {
+        "claude-fable-5-2": {
+          "status": "active",
+          "input_usd_per_1m": 8.0,
+          "cached_input_usd_per_1m": 0.2,
+          "output_usd_per_1m": 40.0,
+          "best_for": "Extreme long-horizon reasoning, formal security/legal review, and architectural escalation"
+        },
+        "claude-opus-5-5": {
+          "status": "active",
+          "input_usd_per_1m": 4.0,
+          "cached_input_usd_per_1m": 0.2,
+          "output_usd_per_1m": 20.0,
+          "best_for": "Complex multi-file agentic coding, systems/economy design, and executive orchestration"
+        },
+        "claude-sonnet-5-5": {
+          "status": "active",
+          "input_usd_per_1m": 2.0,
+          "cached_input_usd_per_1m": 0.1,
+          "output_usd_per_1m": 10.0,
+          "best_for": "High-craft UI/frontend engineering, narrative/dialogue voice, and balanced daily engineering"
+        },
+        "claude-haiku-5-5": {
+          "status": "active",
+          "input_usd_per_1m": 0.1,
+          "cached_input_usd_per_1m": 0.01,
+          "output_usd_per_1m": 0.5,
+          "best_for": "Ultra-cheap high-volume extraction, localization checks, routing, and novice persona checks"
+        }
+      }
+    },
+    "openai": {
+      "provider_name": "OpenAI",
+      "advisory_only": true,
+      "models": {
+        "gpt-6.2-astra": {
+          "status": "active",
+          "best_for": "Frontier multi-step reasoning, formal verification, security auditing, and econometric proofs"
+        },
+        "gpt-6.2-sol": {
+          "status": "active",
+          "best_for": "High-scale agentic coding, architecture, and systems implementation"
+        },
+        "gpt-6-luna": {
+          "status": "active",
+          "best_for": "Cost-efficient structured extraction, localization, and high-volume subagent checks"
+        },
+        "gpt-5.4": {
+          "status": "active",
+          "input_usd_per_1m": 2.5,
+          "cached_input_usd_per_1m": 0.25,
+          "output_usd_per_1m": 15.0,
+          "best_for": "1.05M context deep research, multimodal computer-use, and creative/visual review"
+        },
+        "gpt-5.3-codex": {
+          "status": "active",
+          "input_usd_per_1m": 1.75,
+          "cached_input_usd_per_1m": 0.18,
+          "output_usd_per_1m": 14.0,
+          "best_for": "Terminal-heavy CI/CD, engine harnesses, and automated test-bot execution"
+        },
+        "gpt-5-mini": {
+          "status": "active",
+          "input_usd_per_1m": 0.25,
+          "cached_input_usd_per_1m": 0.025,
+          "output_usd_per_1m": 2.0,
+          "best_for": "Fast low-cost structured subagents and schema verification"
+        }
+      }
+    },
+    "xai": {
+      "provider_name": "xAI",
+      "advisory_only": true,
+      "models": {
+        "grok-4.7": {
+          "status": "active",
+          "context_window": 500000,
+          "input_usd_per_1m": 2.0,
+          "cached_input_usd_per_1m": 0.5,
+          "output_usd_per_1m": 6.0,
+          "best_for": "High output-efficiency coding, live-market publishing intelligence, and fast second-opinion audits"
+        },
+        "grok-4.20": {
+          "status": "active",
+          "context_window": 1000000,
+          "input_usd_per_1m": 1.25,
+          "cached_input_usd_per_1m": 0.2,
+          "output_usd_per_1m": 2.5,
+          "best_for": "Low-cost 1M-context swarm execution, asset cataloging, and bulk log/replay sweeps"
+        },
+        "grok-4.20-multi-agent": {
+          "status": "active",
+          "context_window": 2000000,
+          "input_usd_per_1m": 1.25,
+          "cached_input_usd_per_1m": 0.2,
+          "output_usd_per_1m": 2.5,
+          "best_for": "2M-context parallel multi-agent exploration, adversarial chaos fuzzing, and broad soak triage"
+        }
+      }
+    }
+  },
+  "task_profiles": {
+    "orchestration": {
+      "description": "Studio orchestration, direct mathematical AssetIR/SkeletonIR/ClayMeshIR/MaterialBakeIR architecture, and M0-M6 gate governance.",
+      "capability_tier": "frontier_reasoning",
+      "default_gemini_model": "gemini-4-neon",
+      "fallback_gemini_model": "gemini-4-hydrogen",
+      "thinking_level": "high",
+      "swarm_alternatives": {
+        "claude": "claude-opus-5-5",
+        "openai": "gpt-6.2-astra",
+        "xai": "grok-4.7"
+      },
+      "roles": [
+        "production_orchestrator",
+        "technical_director"
+      ]
+    },
+    "frontier_coding": {
+      "description": "Sandboxed Three/R3F runtime interception, geometry/skeleton extraction, WebGPU+TSL/WebGL2 baking, engine exporters, and local/API workers.",
+      "capability_tier": "frontier_coding",
+      "default_gemini_model": "gemini-4-neon",
+      "fallback_gemini_model": "gemini-4-hydrogen",
+      "thinking_level": "high",
+      "swarm_alternatives": {
+        "claude": "claude-opus-5-5",
+        "openai": "gpt-6.2-sol",
+        "xai": "grok-4.7"
+      },
+      "roles": [
+        "sandbox_runtime_engineer",
+        "geometry_skeleton_engineer",
+        "shader_baker_engineer",
+        "engine_export_engineer",
+        "backend_infra_engineer"
+      ]
+    },
+    "multimodal_visual_design": {
+      "description": "Studio web workbench UI, Monaco editor, shared WebGL viewport scissoring, UV/PBR channel inspector, and parity diff viewer.",
+      "capability_tier": "frontier_multimodal",
+      "default_gemini_model": "gemini-4-argon",
+      "fallback_gemini_model": "gemini-4-neon",
+      "thinking_level": "medium",
+      "swarm_alternatives": {
+        "claude": "claude-sonnet-5-5",
+        "openai": "gpt-5.4",
+        "xai": "grok-4.7"
+      },
+      "roles": [
+        "frontend_ui_engineer"
+      ]
+    },
+    "deep_reasoning_security": {
+      "description": "Independent 14-view visual parity grading, untrusted-code sandbox security, CI workflows, and anti-slop/comment governance.",
+      "capability_tier": "frontier_reasoning",
+      "default_gemini_model": "gemini-4-carbon",
+      "fallback_gemini_model": "gemini-4-neon",
+      "thinking_level": "high",
+      "swarm_alternatives": {
+        "claude": "claude-fable-5-2",
+        "openai": "gpt-6.2-astra",
+        "xai": "grok-4.7"
+      },
+      "roles": [
+        "qa_lead",
+        "security_ci_engineer"
+      ]
+    }
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "engine": "threejs",
+  "canonical_context_file": "GEMINI.md",
+  "max_agents_md_lines": 120,
+  "max_shim_lines": 10,
+  "max_file_lines": 400,
+  "duplicate_window_lines": 10,
+  "strict_zero_inline_comments": false,
+  "game_prod": true,
+  "allow_paid_scenario_api": false,
+  "layer_roots": [
+    "product/packages/types/src",
+    "product/packages/ir/src",
+    "product/packages/compilers/src",
+    "product/api/src",
+    "product/workers",
+    "product/cli/src",
+    "product/web/src",
+    "scripts"
+  ],
+  "layers": [
+    "types",
+    "ir",
+    "compilers",
+    "runtime",
+    "ui"
+  ],
+  "internal_prefixes": [
+    "scripts.",
+    "@/",
+    "@three2asset/"
+  ],
+  "shipping_dirs": [
+    "product"
+  ],
+  "forbidden_in_shipping": [
+    "tools/rehab",
+    "mcp_servers",
+    "authoring_tools"
+  ],
+  "protected_paths": [
+    "GEMINI.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "PRODUCTION.md",
+    "studio/ROSTER.md",
+    "studio/done_contract.json",
+    "studio/model_catalog.json",
+    ".agents/rules/code-comments.md",
+    ".agents/rules/colab-blackwell-compute.md",
+    "scripts/comment_rules.ts",
+    "scripts/test_comment_rules.mjs",
+    "scripts/grading_rubric.py",
+    "scripts/test_grading_rubric.py",
+    "scripts/done_contract.py",
+    "scripts/test_done_contract.py",
+    "scripts/studio_orchestrator.py",
+    "scripts/test_studio_orchestrator.py",
+    "scripts/check_repository.py",
+    "scripts/test_check_repository.py",
+    "scripts/test_guard_protected_paths.py",
+    ".rehab-lint.json",
+    "tools/rehab"
+  ],
+  "disabled_rules": [],
+  "warn_rules": [],
+  "exclude_paths": [
+    "tools/rehab/**",
+    "scripts/comment_rules.ts",
+    "scripts/test_comment_rules.mjs",
+    "scripts/grading_rubric.py",
+    "scripts/test_grading_rubric.py",
+    "scripts/done_contract.py",
+    "**/*.generated.*",
+    "**/*.d.ts",
+    "**/*.min.*"
+  ]
+}

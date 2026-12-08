@@ -1,0 +1,226 @@
+{
+  "schema_version": "1.0.0",
+  "root": "product",
+  "formula": {
+    "criterion_score": "grade -> grading_rubric final_score; handoff -> graded final_score if PASS; artifact/command -> 10 or 0; node -> child done_score",
+    "progress_score": "sum(weight * score) / sum(weight)",
+    "done_score": "min(score of every criterion) (root includes owner_approval)",
+    "action": "DONE iff done_score >= 9.0; NOT_STARTED if no evidence; DISCARD if < 5.0 (+ $deep-research); else ITERATE"
+  },
+  "nodes": {
+    "product": {
+      "level": "product",
+      "title": "Three2Asset local-first code-to-asset translation studio",
+      "owner": "technical_director",
+      "reviewer": "owner",
+      "what_done_means": "Pure Three.js, R3F, and WebGPU/TSL code converts deterministically on local RTX 5080 hardware via HeadlessRecipe into 1:1 textured unrigged UE5, Unity 6, Godot 4, Roblox, Web, and USDZ bundles passing all 14-view FLIP/IoU/DeltaE00/Normal QA gates and M0-M6 sign-offs.",
+      "criteria": [
+        { "id": "node-M0", "type": "node", "ref": "M0", "describes": "Milestone M0 discovery and contracts are DONE" },
+        { "id": "node-M1", "type": "node", "ref": "M1", "describes": "Milestone M1 sandbox and geometry compilers are DONE" },
+        { "id": "node-M2", "type": "node", "ref": "M2", "describes": "Milestone M2 WebGPU+TSL/WebGL2 shader baker and QA are DONE" },
+        { "id": "node-M3", "type": "node", "ref": "M3", "describes": "Milestone M3 multi-engine export and HeadlessRecipe CLI are DONE" },
+        { "id": "node-M4", "type": "node", "ref": "M4", "describes": "Milestone M4 full-stack local API and workbench UI are DONE" },
+        { "id": "node-M5", "type": "node", "ref": "M5", "describes": "Milestone M5 security hardening and parity release gate are DONE" },
+        { "id": "node-M6", "type": "node", "ref": "M6", "describes": "Milestone M6 self-hosted deployment and ops audit are DONE" }
+      ]
+    },
+    "M0": {
+      "level": "milestone",
+      "title": "Discovery, governance & IR lock",
+      "owner": "technical_director",
+      "reviewer": "owner",
+      "what_done_means": "M0 full scope, local-first RTX 5080 policy, AssetIR/SkeletonIR/ClayMeshIR/MaterialBakeIR contracts, 10-role roster, and security/anti-slop gates are locked and passing check_repository.py.",
+      "criteria": [
+        { "id": "node-D1", "type": "node", "ref": "D1", "describes": "Card D1 AssetIR contracts and PRODUCTION.md lock are DONE" },
+        { "id": "node-D2", "type": "node", "ref": "D2", "describes": "Card D2 governance, lint, CI, and threat baseline are DONE" },
+        { "id": "gate-M0", "type": "handoff", "path": "product/evidence/M0/gate.handoff.json", "describes": "technical_director -> owner handoff locking M0 architecture and IR contracts" }
+      ]
+    },
+    "M1": {
+      "level": "milestone",
+      "title": "Compiler core: sandbox, geometry & SkeletonIR",
+      "owner": "technical_director",
+      "reviewer": "qa_lead",
+      "what_done_means": "Arbitrary Three/R3F/WebGPU snippets compile zero-boilerplate, freeze deterministically, capture GPU vertex displacement, extract SkeletonIR, unwrap dual-UVs, and generate MikkTSpace tangents.",
+      "criteria": [
+        { "id": "node-C1", "type": "node", "ref": "C1", "describes": "Card C1 sandbox execution and scene interception are DONE" },
+        { "id": "node-C2", "type": "node", "ref": "C2", "describes": "Card C2 SkeletonIR, vertex bake, and dual-UV conditioning are DONE" }
+      ]
+    },
+    "M2": {
+      "level": "milestone",
+      "title": "Direct shader-to-PBR translation & 14-view QA",
+      "owner": "technical_director",
+      "reviewer": "qa_lead",
+      "what_done_means": "WebGPU+TSL NodeMaterial and WebGL2 MRT shaders bake linearly with RGBA32F JFA dilation and pass the automated 14-view Khronos PBR Neutral visual parity harness.",
+      "criteria": [
+        { "id": "node-T1", "type": "node", "ref": "T1", "describes": "Card T1 WebGPU+TSL and WebGL2 MRT PBR baker + JFA is DONE" },
+        { "id": "node-T2", "type": "node", "ref": "T2", "describes": "Card T2 14-view Khronos PBR Neutral visual parity gate is DONE" }
+      ]
+    },
+    "M3": {
+      "level": "milestone",
+      "title": "Canonical GLB, Blender adapters & engine packs",
+      "owner": "technical_director",
+      "reviewer": "qa_lead",
+      "what_done_means": "HeadlessRecipe CLI and Blender 5.2 adapters convert canonical GLBs into verified UE5, Unity 6, Godot 4, Roblox, Web, and USDZ bundles passing gltfpack and asset QA gates.",
+      "criteria": [
+        { "id": "node-E1", "type": "node", "ref": "E1", "describes": "Card E1 canonical GLB, gltfpack, and HeadlessRecipe CLI are DONE" },
+        { "id": "node-E2", "type": "node", "ref": "E2", "describes": "Card E2 Blender 5.2 and multi-engine export packs are DONE" }
+      ]
+    },
+    "M4": {
+      "level": "milestone",
+      "title": "Local full-stack runtime & workbench UI",
+      "owner": "technical_director",
+      "reviewer": "qa_lead",
+      "what_done_means": "Local RTX 5080 Fastify API, Playwright WebGPU worker, SSE progress stream, and studio Monaco/inspector/diff web workbench convert live snippets end-to-end.",
+      "criteria": [
+        { "id": "node-A1", "type": "node", "ref": "A1", "describes": "Card A1 local API, queue, and Playwright WebGPU worker are DONE" },
+        { "id": "node-A2", "type": "node", "ref": "A2", "describes": "Card A2 full-stack studio UI and parity diff viewer are DONE" }
+      ]
+    },
+    "M5": {
+      "level": "milestone",
+      "title": "Security hardening & release parity sweep",
+      "owner": "technical_director",
+      "reviewer": "qa_lead",
+      "what_done_means": "Untrusted code isolation, SSRF route blocks, shader/TDR watchdogs, and full Three/R3F/WebGPU gold-set multi-engine parity checks score >= 9.0 with zero critical defects.",
+      "criteria": [
+        { "id": "node-R1", "type": "node", "ref": "R1", "describes": "Card R1 security hardening and gold-set parity sweep are DONE" }
+      ]
+    },
+    "M6": {
+      "level": "milestone",
+      "title": "Self-hosted packaging & cloud-pivot readiness",
+      "owner": "production_orchestrator",
+      "reviewer": "owner",
+      "what_done_means": "One-command local workstation/Docker startup, RTX 5080 GPU probe, ops runbook, and verified cloud-pivot port readiness are accepted by owner.",
+      "criteria": [
+        { "id": "node-O1", "type": "node", "ref": "O1", "describes": "Card O1 self-hosted deployment and pivot audit are DONE" }
+      ]
+    },
+    "D1": {
+      "level": "card",
+      "title": "Architecture & AssetIR contract lock",
+      "owner": "technical_director",
+      "reviewer": "qa_lead",
+      "what_done_means": "PRODUCTION.md, studio/ROSTER.md, product/packages/types, and product/packages/ir compile cleanly and specify AssetIR, SkeletonIR, ClayMeshIR, MaterialBakeIR, and HeadlessRecipe.",
+      "criteria": [
+        { "id": "art-D1", "type": "artifact", "paths": ["PRODUCTION.md", "studio/ROSTER.md"], "describes": "Canonical architecture plan and roster exist" },
+        { "id": "grade-D1", "type": "grade", "path": "product/evidence/D1/D1.grade.json", "describes": "qa_lead grade verifying AssetIR/IR TypeScript schemas and M0 contract" }
+      ]
+    },
+    "D2": {
+      "level": "card",
+      "title": "Governance, anti-slop & sandbox threat baseline",
+      "owner": "security_ci_engineer",
+      "reviewer": "qa_lead",
+      "what_done_means": "check_repository.py, comment_rules.ts, anti_slop_lint.py, done_contract.py, CI workflow, and untrusted-code SSRF/watchdog threat baseline pass with zero violations.",
+      "criteria": [
+        { "id": "cmd-D2", "type": "command", "argv": ["python", "scripts/check_repository.py"], "describes": "Repository governance check exits 0" },
+        { "id": "grade-D2", "type": "grade", "path": "product/evidence/D2/D2.grade.json", "describes": "qa_lead grade verifying governance checks and security threat baseline" }
+      ]
+    },
+    "C1": {
+      "level": "card",
+      "title": "Zero-boilerplate Three/R3F/WebGPU sandbox",
+      "owner": "sandbox_runtime_engineer",
+      "reviewer": "qa_lead",
+      "what_done_means": "esbuild-wasm VFS, esm.sh singletons, dual three/webgpu/tsl and @react-three/fiber shims, Suspense barrier, frameloop=never stepping, and studio filter pass automated tests.",
+      "criteria": [
+        { "id": "grade-C1", "type": "grade", "path": "product/evidence/C1/C1.grade.json", "describes": "qa_lead grade for sandbox compilation, interception, and freeze tests" }
+      ]
+    },
+    "C2": {
+      "level": "card",
+      "title": "SkeletonIR, GPU vertex bake & dual-UV conditioning",
+      "owner": "geometry_skeleton_engineer",
+      "reviewer": "qa_lead",
+      "what_done_means": "GPU displacement readback, Batched/InstancedMesh unpack, det<0 CCW winding fix, SkeletonIR curve extraction, manifold-3d CSG, xatlas aBakeUv + xref remap, and MikkTSpace tangents pass tests.",
+      "criteria": [
+        { "id": "grade-C2", "type": "grade", "path": "product/evidence/C2/C2.grade.json", "describes": "qa_lead grade for SkeletonIR extraction, winding repair, and dual-UV conditioning" }
+      ]
+    },
+    "T1": {
+      "level": "card",
+      "title": "WebGPU+TSL & WebGL2 MRT PBR baker + JFA",
+      "owner": "shader_baker_engineer",
+      "reviewer": "qa_lead",
+      "what_done_means": "TSL vertexNode+mrtNode and WebGL2 MRT UV baking execute linearly with NoToneMapping, 2x-4x SSAA, RGBA32F JFA dilation, three-mesh-bvh AO, and unbakeable shader AST warnings.",
+      "criteria": [
+        { "id": "grade-T1", "type": "grade", "path": "product/evidence/T1/T1.grade.json", "describes": "qa_lead grade for TSL/WebGL2 PBR AOV baking and JFA seam dilation" }
+      ]
+    },
+    "T2": {
+      "level": "card",
+      "title": "14-view Khronos PBR Neutral visual parity gate",
+      "owner": "qa_lead",
+      "reviewer": "production_orchestrator",
+      "what_done_means": "Automated 14-view neutral-IBL parity harness measures NVIDIA FLIP, Silhouette IoU, CIEDE2000, SSIM, and World Normal angular error with Magma error heatmaps.",
+      "criteria": [
+        { "id": "grade-T2", "type": "grade", "path": "product/evidence/T2/T2.grade.json", "describes": "production_orchestrator grade for 14-view FLIP/IoU/DeltaE/Normal QA harness" }
+      ]
+    },
+    "E1": {
+      "level": "card",
+      "title": "Canonical GLB, gltfpack & HeadlessRecipe CLI",
+      "owner": "engine_export_engineer",
+      "reviewer": "qa_lead",
+      "what_done_means": "@gltf-transform dedup->flatten->weld->join->tangents->prune pipeline, gltfpack 1.3 presets, and deterministic HeadlessRecipe .mjs/CLI execution pass end-to-end.",
+      "criteria": [
+        { "id": "grade-E1", "type": "grade", "path": "product/evidence/E1/E1.grade.json", "describes": "qa_lead grade for canonical GLB conditioning and HeadlessRecipe CLI" }
+      ]
+    },
+    "E2": {
+      "level": "card",
+      "title": "Blender 5.2 adapter & multi-engine bundles",
+      "owner": "engine_export_engineer",
+      "reviewer": "qa_lead",
+      "what_done_means": "Headless Blender 5.2 bpy worker and engine preset packs produce valid UE5, Unity 6 glTFast/FBX, Godot 4, Roblox SurfaceAppearance, Web, and USDZ outputs verified against engine rules.",
+      "criteria": [
+        { "id": "grade-E2", "type": "grade", "path": "product/evidence/E2/E2.grade.json", "describes": "qa_lead grade for Blender 5.2 adapters and all 6 engine export bundles" }
+      ]
+    },
+    "A1": {
+      "level": "card",
+      "title": "Local RTX 5080 API, queue & WebGPU worker",
+      "owner": "backend_infra_engineer",
+      "reviewer": "qa_lead",
+      "what_done_means": "Fastify API, SQLite job store, SSE progress stream, and Playwright Chromium WebGPU/ANGLE worker execute deterministically on RTX 5080 and respect clean cloud-pivot ports.",
+      "criteria": [
+        { "id": "grade-A1", "type": "grade", "path": "product/evidence/A1/A1.grade.json", "describes": "qa_lead grade for local Fastify API, SSE stream, and RTX 5080 worker" }
+      ]
+    },
+    "A2": {
+      "level": "card",
+      "title": "Full-stack workbench UI & parity diff inspector",
+      "owner": "frontend_ui_engineer",
+      "reviewer": "qa_lead",
+      "what_done_means": "Workbench UI integrates Monaco editor, cross-origin sandbox viewport, shared-context views, UV/PBR inspector, FLIP Magma slider, and one-click multi-engine bundle export.",
+      "criteria": [
+        { "id": "grade-A2", "type": "grade", "path": "product/evidence/A2/A2.grade.json", "describes": "qa_lead grade for studio UI, shared WebGL views, and parity diff inspector" }
+      ]
+    },
+    "R1": {
+      "level": "card",
+      "title": "Untrusted code hardening & gold-set sweep",
+      "owner": "security_ci_engineer",
+      "reviewer": "qa_lead",
+      "what_done_means": "Chromium sandbox stays enabled with external egress blocked, TDR/loop/triangle watchdogs terminate pathological shaders cleanly, and gold-set Three/R3F/WebGPU assets pass >= 9.0.",
+      "criteria": [
+        { "id": "grade-R1", "type": "grade", "path": "product/evidence/R1/R1.grade.json", "describes": "qa_lead grade for adversarial sandbox tests and full gold-set parity sweep" }
+      ]
+    },
+    "O1": {
+      "level": "card",
+      "title": "Self-hosted deployment, probe & pivot audit",
+      "owner": "backend_infra_engineer",
+      "reviewer": "qa_lead",
+      "what_done_means": "Local Docker Compose / workstation launch script, RTX 5080 WebGPU+Vulkan startup probe, runbook, and cloud-pivot boundary verification pass end-to-end.",
+      "criteria": [
+        { "id": "grade-O1", "type": "grade", "path": "product/evidence/O1/O1.grade.json", "describes": "qa_lead grade for self-hosted startup, GPU probe, and pivot readiness" }
+      ]
+    }
+  }
+}

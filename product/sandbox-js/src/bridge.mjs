@@ -318,7 +318,8 @@ globalThis.__T2A_RUST_BRIDGE__ = {
       if (harness.renderer) harness.renderer.__t2aCaptureRenderer = prevCap;
     }
 
-    const doDs = downsample && res.ssaaFactor > 1;
+    const preDs = !!res.preDownsampled;
+    const doDs = !preDs && downsample && res.ssaaFactor > 1;
     const baseColor = doDs ? downsampleRgba(res.baseColor, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : res.baseColor;
     const normal = doDs ? downsampleNormal(res.normal, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : res.normal;
     const orm = doDs ? downsampleRgba(res.orm, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : res.orm;
@@ -336,7 +337,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
       rendererPath: res.rendererPath, width: res.width, height: res.height,
       bakeWidth: doDs ? res.width : res.bakeWidth, bakeHeight: doDs ? res.height : res.bakeHeight,
       ssaaFactor: res.ssaaFactor, originBottomLeft: res.originBottomLeft, usedMrt: res.usedMrt,
-      jfaPasses: res.jfaPasses, jfaApplied: !skipJfa, downsampled: doDs, channelsUploaded: !!uploadBase,
+      jfaPasses: res.jfaPasses, jfaApplied: !skipJfa, downsampled: doDs || preDs, channelsUploaded: !!uploadBase,
       baseColorIsSrgb: !!res.baseColorIsSrgb, ...(extraNames.length > 0 ? { extraChannels: extraNames } : {}),
       alphaMode: res.alphaMode, alphaCutoff: res.alphaCutoff, doubleSided: res.doubleSided,
       usesVertexColors: res.usesVertexColors, usesSourceUvTransform: res.usesSourceUvTransform,

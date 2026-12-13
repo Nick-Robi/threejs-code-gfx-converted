@@ -3,7 +3,14 @@ import { realPerformanceNow } from "./clock.mjs";
 import { BAKE_DEFAULTS, boostTexturesForBake, detectExtraExtensionChannels } from "./material_meta.mjs";
 import { applyOptionalAoToOrm } from "./ao_bvh.mjs";
 import { buildBakeScene, createBakeCamera, finalizeBakePayload } from "./bake_webgl2.mjs";
-import { WebGpuJfa, makeWgRt, toF32 } from "./bake_webgpu_jfa.mjs";
+import { MAX_RAW_AOV_TEXELS } from "./jfa_ao.mjs";
+import {
+  WebGpuJfa,
+  makeWgRt,
+  readWgChannelDownsampled,
+  readWgCoverageDownsampled,
+  readWgRtStriped,
+} from "./bake_webgpu_jfa.mjs";
 
 const EXTRA_FALLBACKS = {
   clearcoat: [0, 0, 0, 1], clearcoatNormal: [0.5, 0.5, 1, 1], transmission: [0, 0, 0, 1],
@@ -14,8 +21,12 @@ export async function createWebGpuBakeHandle(canvas, width, height) {
   const gpu = globalThis.navigator?.gpu;
   let device, isFallback = false, maxAtt = 4, maxBytes = 32, maxDim = 4096;
   const initDevice = async (adapter) => {
-    const reqBytes = Math.min(128, adapter.limits.maxColorAttachmentBytesPerSample ?? 32);
-    device = await adapter.requestDevice(reqBytes > 32 ? { requiredLimits: { maxColorAttachmentBytesPerSample: reqBytes } } : undefined);
+    const lim = adapter.limits ?? {};
+    const reqLimits = {};
+    if ((lim.maxColorAttachmentBytesPerSample ?? 32) > 32) reqLimits.maxColorAttachmentBytesPerSample = Math.min(128, lim.maxColorAttachmentBytesPerSample);
+    if ((lim.maxTextureDimension2D ?? 8192) > 8192) reqLimits.maxTextureDimension2D = Math.min(16384, lim.maxTextureDimension2D);
+    if ((lim.maxBufferSize ?? 268435456) > 268435456) reqLimits.maxBufferSize = Math.min(1073741824, lim.maxBufferSize);
+    device = await adapter.requestDevice(Object.keys(reqLimits).length > 0 ? { requiredLimits: reqLimits } : undefined);
     maxAtt = device.limits.maxColorAttachments;
     maxBytes = device.limits.maxColorAttachmentBytesPerSample;
     maxDim = device.limits.maxTextureDimension2D;
@@ -208,21 +219,39 @@ export class WebGpuBaker {
       }
 
       const tBakeEnd = realPerformanceNow();
-      let baseColor, normal, orm, emissive, jfaPasses = 0;
+      const streamDs = skipJfa && ssaaFactor > 1 && w * h > MAX_RAW_AOV_TEXELS;
+      let baseColor, normal, orm, emissive, coverage, jfaPasses = 0;
       const extraChannels = {};
-      if (skipJfa) {
+      if (streamDs) {
+        const covRes = await readWgCoverageDownsampled(r, covRt, w, h, covIdx, ssaaFactor);
+        coverage = covRes.coverage;
+        const readCh = (rt, idx, isNorm = false) => readWgChannelDownsampled(r, rt, w, h, idx, ssaaFactor, covRes.covMask, isNorm);
         if (usedMrt) {
-          baseColor = toF32(await r.readRenderTargetPixelsAsync(rts[0], 0, 0, w, h, 0));
-          normal = toF32(await r.readRenderTargetPixelsAsync(rts[0], 0, 0, w, h, 1));
-          orm = toF32(await r.readRenderTargetPixelsAsync(rts[0], 0, 0, w, h, 2));
-          emissive = toF32(await r.readRenderTargetPixelsAsync(rts[0], 0, 0, w, h, 3));
+          baseColor = await readCh(rts[0], 0);
+          normal = await readCh(rts[0], 1, true);
+          orm = await readCh(rts[0], 2);
+          emissive = await readCh(rts[0], 3);
         } else {
-          baseColor = toF32(await r.readRenderTargetPixelsAsync(rts[0], 0, 0, w, h, 0));
-          normal = toF32(await r.readRenderTargetPixelsAsync(rts[1], 0, 0, w, h, 0));
-          orm = toF32(await r.readRenderTargetPixelsAsync(rts[2], 0, 0, w, h, 0));
-          emissive = toF32(await r.readRenderTargetPixelsAsync(rts[3], 0, 0, w, h, 0));
+          baseColor = await readCh(rts[0], 0);
+          normal = await readCh(rts[1], 0, true);
+          orm = await readCh(rts[2], 0);
+          emissive = await readCh(rts[3], 0);
         }
-        for (const [name, rt] of extraRts.entries()) extraChannels[name] = toF32(await r.readRenderTargetPixelsAsync(rt, 0, 0, w, h, 0));
+        for (const [name, rt] of extraRts.entries()) extraChannels[name] = await readCh(rt, 0, name === "clearcoatNormal");
+      } else if (skipJfa) {
+        if (usedMrt) {
+          baseColor = await readWgRtStriped(r, rts[0], w, h, 0);
+          normal = await readWgRtStriped(r, rts[0], w, h, 1);
+          orm = await readWgRtStriped(r, rts[0], w, h, 2);
+          emissive = await readWgRtStriped(r, rts[0], w, h, 3);
+        } else {
+          baseColor = await readWgRtStriped(r, rts[0], w, h, 0);
+          normal = await readWgRtStriped(r, rts[1], w, h, 0);
+          orm = await readWgRtStriped(r, rts[2], w, h, 0);
+          emissive = await readWgRtStriped(r, rts[3], w, h, 0);
+        }
+        for (const [name, rt] of extraRts.entries()) extraChannels[name] = await readWgRtStriped(r, rt, w, h, 0);
+        coverage = await readWgRtStriped(r, covRt, w, h, covIdx);
       } else {
         await jfa.computeSeedMap(r, covTex);
         baseColor = await jfa.resolveAovToFloatArray(r, baseTex, [0, 0, 0, 1]);
@@ -231,20 +260,21 @@ export class WebGpuBaker {
         emissive = await jfa.resolveAovToFloatArray(r, emitTex, [0, 0, 0, 1]);
         for (const [name, rt] of extraRts.entries()) extraChannels[name] = await jfa.resolveAovToFloatArray(r, rt.texture, EXTRA_FALLBACKS[name]);
         jfaPasses = jfa.passCount;
+        coverage = await readWgRtStriped(r, covRt, w, h, covIdx);
       }
-      const coverage = toF32(await r.readRenderTargetPixelsAsync(covRt, 0, 0, w, h, covIdx));
+      const outBakeW = streamDs ? resolution : w, outBakeH = streamDs ? resolution : h;
       const tJfaEnd = realPerformanceNow();
       const originBottomLeft = !this.handle.isWebGpuBackend;
-      const aoRes = applyOptionalAoToOrm(bakeMeshes, orm, w, h, originBottomLeft, opts);
-      return finalizeBakePayload({
+      const aoRes = applyOptionalAoToOrm(bakeMeshes, orm, outBakeW, outBakeH, originBottomLeft, opts);
+      return Object.assign(finalizeBakePayload({
         materialId, sourceMaterial: material, isUnlit: nodes.isBasic,
         rendererPath: nodes.isBasic ? "unlit" : "webgpu-tsl",
-        resolution, bakeWidth: w, bakeHeight: h, ssaaFactor, originBottomLeft,
+        resolution, bakeWidth: outBakeW, bakeHeight: outBakeH, ssaaFactor, originBottomLeft,
         usedMrt, jfaPasses, baseColorIsSrgb: false,
         baseColor, normal, orm: aoRes.orm, emissive, coverage, extraChannels,
         bakeDurationMs: tBakeEnd - t0, jfaDurationMs: skipJfa ? 0 : tJfaEnd - tBakeEnd,
         aoDurationMs: aoRes.aoDurationMs, options: opts,
-      });
+      }), { preDownsampled: streamDs });
     } finally {
       restoreTex(); jfa?.dispose();
       for (const rt of rts) rt.dispose();

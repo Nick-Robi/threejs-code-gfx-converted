@@ -18,6 +18,8 @@ fn fixture_badge(desc: &GoldFixtureDescriptor) -> &'static str {
     match desc.id.as_str() {
         "07-abyssal-sunken-galleon" => "51k · TSL",
         "08-wasteland-war-interceptor" => "48k · TSL",
+        "09-celestial-armillary-chronometer" => "89k · TSL",
+        "10-karakuri-shogun-mecha-shrine" => "50k · R3F",
         _ => match desc.expected_renderer_mode {
             RendererMode::WebgpuTsl => "WebGPU+TSL",
             RendererMode::R3f => "R3F",

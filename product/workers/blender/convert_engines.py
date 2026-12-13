@@ -192,11 +192,26 @@ def _export_ue5(export_objs, materials, target_dir):
     }
 
 
+def _has_rotated_hierarchy_or_armature(export_objs):
+    for ob in export_objs:
+        if ob.type == "ARMATURE":
+            return True
+        cur = ob.parent
+        while cur is not None:
+            q = cur.matrix_local.to_quaternion()
+            if abs(q.w - 1.0) > 1e-4 and abs(q.w + 1.0) > 1e-4:
+                return True
+            cur = cur.parent
+    return False
+
+
 def _export_unity(export_objs, materials, target_dir):
     os.makedirs(target_dir, exist_ok=True)
     _select_only(export_objs)
     fbx_path = os.path.join(target_dir, "asset_unity.fbx")
-    bpy.ops.export_scene.fbx(filepath=fbx_path, apply_scale_options="FBX_SCALE_ALL", bake_space_transform=True, **FBX_COMMON)
+    # WHY(compat): Blender `export_scene.fbx` bake_space_transform corrupts child transforms under rotated parent pivots or armatures.
+    bake_space = not _has_rotated_hierarchy_or_armature(export_objs)
+    bpy.ops.export_scene.fbx(filepath=fbx_path, apply_scale_options="FBX_SCALE_ALL", bake_space_transform=bake_space, **FBX_COMMON)
     tex_info = packer.pack_unity_textures(materials, target_dir)
     return {
         "fbx": fbx_path, "textures": tex_info["materials"],
@@ -355,7 +370,8 @@ def main():
     if unknown:
         raise SystemExit(f"Unsupported target(s): {unknown}. Valid: {VALID_TARGETS}")
     report = run(args.input, args.out_dir, targets, args.roblox_studs, args.roblox_max_res, args.gltfpack)
-    print("@@JSON@@" + json.dumps(report))
+    sys.stdout.flush()
+    print("\n@@JSON@@" + json.dumps(report), flush=True)
     if not report["ok"]:
         raise SystemExit(1)
 

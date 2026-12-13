@@ -180,9 +180,12 @@ pub fn resolve_blender_script(script_name: &str, workers_dir: Option<&Path>) -> 
 }
 
 pub fn parse_blender_json_marker<T: DeserializeOwned>(stdout: &str) -> T2aResult<T> {
-    for line in stdout.lines().rev() {
-        if let Some(payload) = line.trim().strip_prefix(JSON_MARKER) {
-            return serde_json::from_str(payload).map_err(|err| {
+    if let Some(idx) = stdout.rfind(JSON_MARKER) {
+        let payload = &stdout[idx + JSON_MARKER.len()..];
+        // WHY(compat): Blender C++ teardown appends trailing stdout text after `JSON_MARKER` on payloads exceeding 8 KiB.
+        let mut stream = serde_json::Deserializer::from_str(payload).into_iter::<T>();
+        if let Some(res) = stream.next() {
+            return res.map_err(|err| {
                 T2aError::Export(format!("failed to parse Blender @@JSON@@ payload: {err}"))
             });
         }

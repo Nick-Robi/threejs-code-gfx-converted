@@ -115,6 +115,26 @@ pub fn gold_fixtures() -> Vec<GoldFixtureDescriptor> {
             expected_unbakeable_terms: Vec::new(),
             description: "High-poly pure-code WebGPU + TSL desert war-buggy with welded tubular steel roll-cage, louvered desert-armored body shell, spiked V-bull-bar, articulated double-wishbone suspension with helical coilover springs and slotted brakes, 4 deep-dish beadlock wheels with InstancedMesh mud-terrain tread lugs, exposed supercharged V8 blower with 8 heat-blued exhaust headers and side-pipes, twin cobalt nitro canisters, roof halogen spotlights, and LED brake bar.".to_string(),
         },
+        GoldFixtureDescriptor {
+            id: "09-celestial-armillary-chronometer".to_string(),
+            title: "Grand Celestial Armillary & Tourbillon Chronometer (WebGPU/TSL)".to_string(),
+            file_name: "09-celestial-armillary-chronometer.js".to_string(),
+            expected_renderer_mode: RendererMode::WebgpuTsl,
+            expected_source_kind: SourceInputKind::WebgpuTslJs,
+            expects_canvas_wrap: false,
+            expected_unbakeable_terms: Vec::new(),
+            description: "89k-triangle pure-code WebGPU + TSL horological armillary chronometer with octagonal Nero Marquina veined marble & rosewood pedestal, exposed 7-gear involute tourbillon movement with ruby jewel chatons and helical governor coils, drawRange-clipped sterling Vernier declination arc, triple nested gimballed zodiac/colure rings with InstancedMesh star-studs, GPU positionNode-displaced Helios corona sun, 5-planet heliocentric tellurion orrery, and brass sighting alidade telescope.".to_string(),
+        },
+        GoldFixtureDescriptor {
+            id: "10-karakuri-shogun-mecha-shrine".to_string(),
+            title: "Karakuri Shogun Mecha & Torii Docking Shrine (R3F + Drei)".to_string(),
+            file_name: "10-karakuri-shogun-mecha-shrine.tsx".to_string(),
+            expected_renderer_mode: RendererMode::R3f,
+            expected_source_kind: SourceInputKind::R3fTsx,
+            expects_canvas_wrap: false,
+            expected_unbakeable_terms: Vec::new(),
+            description: "High-poly React Three Fiber v9 + Drei Karakuri Shogun Mecha docked inside a vermilion Torii calibration shrine, featuring Maki-e gold-flecked urushi lacquer via onBeforeCompile, 1024px procedural CanvasTexture heraldic mon crest and folded Damascus hamon odachi katana, transmissive quartz plasma reactor, iridescent cryo-thruster bells, 20-ribbed suji-bachi kabuto with kuwagata horns, multi-material hidden group filtering, TransformControls drone child preservation, and Drei staging exclusion.".to_string(),
+        },
     ]
 }
 

@@ -11,7 +11,14 @@ import {
   extractMaterialFactors,
   hasSourceUvTransform,
 } from "./material_meta.mjs";
-import { WebGlJfa, fillConstantRgba } from "./jfa_ao.mjs";
+import {
+  MAX_RAW_AOV_TEXELS,
+  WebGlJfa,
+  accumulateChannelStrip,
+  accumulateCoverageStrip,
+  computeAlignedStripRows,
+  fillConstantRgba,
+} from "./jfa_ao.mjs";
 import { applyOptionalAoToOrm } from "./ao_bvh.mjs";
 import { classifyCategory, createPatchedBakeMaterial, usesDirectFragColor } from "./bake_webgl2_shaders.mjs";
 
@@ -184,10 +191,51 @@ export class WebGl2Baker {
       }
 
       const tBakeEnd = realPerformanceNow();
-      const px = w * h;
-      let baseColor, normal, orm, emissive, jfaPasses = 0;
+      const streamDs = skipJfa && ssaaFactor > 1 && w * h > MAX_RAW_AOV_TEXELS;
+      const outBakeW = streamDs ? resolution : w, outBakeH = streamDs ? resolution : h;
+      const px = outBakeW * outBakeH;
+      let baseColor, normal, orm, emissive, coverage, jfaPasses = 0;
       const extraChannels = {};
-      if (skipJfa) {
+      if (streamDs) {
+        const stepRows = computeAlignedStripRows(w, h, ssaaFactor);
+        const covMask = new Uint8Array(w * h);
+        coverage = new Float32Array(px * 4);
+        const stripF32 = new Float32Array(w * stepRows * 4);
+        const stripU8 = mrtRt ? new Uint8Array(w * stepRows * 4) : null;
+        for (let y0 = 0; y0 < h; y0 += stepRows) {
+          const rows = Math.min(stepRows, h - y0);
+          if (mrtRt && stripU8) {
+            this.renderer.readRenderTargetPixels(mrtRt, 0, y0, w, rows, stripU8, undefined, 4);
+            const n = w * rows * 4;
+            for (let i = 0; i < n; i += 1) stripF32[i] = (stripU8[i] ?? 0) / 255;
+          } else {
+            this.renderer.readRenderTargetPixels(singleRts[singleRts.length - 1], 0, y0, w, rows, stripF32);
+          }
+          accumulateCoverageStrip(stripF32, w, y0, rows, ssaaFactor, covMask, coverage);
+        }
+        const readGlTexDs = (tex, isNorm = false) => {
+          const out = new Float32Array(px * 4);
+          const rt = this.renderer.getRenderTarget(), tm = this.renderer.toneMapping, ac = this.renderer.autoClear;
+          this.renderer.toneMapping = THREE.NoToneMapping; this.renderer.autoClear = false;
+          try {
+            jfa.copyMat.uniforms.uSourceTex.value = tex; jfa.quad.material = jfa.copyMat;
+            this.renderer.setRenderTarget(jfa.resolveTarget); this.renderer.render(jfa.scene, jfa.camera);
+            for (let y0 = 0; y0 < h; y0 += stepRows) {
+              const rows = Math.min(stepRows, h - y0);
+              this.renderer.readRenderTargetPixels(jfa.resolveTarget, 0, y0, w, rows, stripF32);
+              accumulateChannelStrip(stripF32, w, y0, rows, ssaaFactor, covMask, out, isNorm);
+            }
+          } finally {
+            this.renderer.setRenderTarget(rt); this.renderer.toneMapping = tm; this.renderer.autoClear = ac;
+          }
+          return out;
+        };
+        baseColor = readGlTexDs(baseTex, false);
+        normal = normTex ? readGlTexDs(normTex, true) : fillConstantRgba(px, [0.5, 0.5, 1, 1]);
+        orm = ormTex ? readGlTexDs(ormTex, false) : fillConstantRgba(px, [1, 1, 0, 1]);
+        emissive = emitTex ? readGlTexDs(emitTex, false) : fillConstantRgba(px, [0, 0, 0, 1]);
+        for (const [name, rt] of extraRts.entries()) extraChannels[name] = readGlTexDs(rt.texture, name === "clearcoatNormal");
+      } else if (skipJfa) {
         baseColor = jfa.readTextureToFloatArray(this.renderer, baseTex);
         normal = normTex ? jfa.readTextureToFloatArray(this.renderer, normTex) : fillConstantRgba(px, [0.5, 0.5, 1, 1]);
         orm = ormTex ? jfa.readTextureToFloatArray(this.renderer, ormTex) : fillConstantRgba(px, [1, 1, 0, 1]);
@@ -202,28 +250,29 @@ export class WebGl2Baker {
         for (const [name, rt] of extraRts.entries()) extraChannels[name] = jfa.resolveAovToFloatArray(this.renderer, rt.texture, EXTRA_FALLBACKS[name]);
         jfaPasses = jfa.passCount;
       }
-      let coverage;
-      if (mrtRt) {
-        const u8 = new Uint8Array(px * 4);
-        this.renderer.readRenderTargetPixels(mrtRt, 0, 0, w, h, u8, undefined, 4);
-        coverage = new Float32Array(px * 4);
-        for (let i = 0; i < px * 4; i += 1) coverage[i] = (u8[i] ?? 0) / 255;
-      } else {
-        coverage = new Float32Array(px * 4);
-        this.renderer.readRenderTargetPixels(singleRts[singleRts.length - 1], 0, 0, w, h, coverage);
+      if (!streamDs) {
+        if (mrtRt) {
+          const u8 = new Uint8Array(px * 4);
+          this.renderer.readRenderTargetPixels(mrtRt, 0, 0, w, h, u8, undefined, 4);
+          coverage = new Float32Array(px * 4);
+          for (let i = 0; i < px * 4; i += 1) coverage[i] = (u8[i] ?? 0) / 255;
+        } else {
+          coverage = new Float32Array(px * 4);
+          this.renderer.readRenderTargetPixels(singleRts[singleRts.length - 1], 0, 0, w, h, coverage);
+        }
       }
       const tJfaEnd = realPerformanceNow();
-      const aoRes = applyOptionalAoToOrm(bakeMeshes, orm, w, h, true, opts);
-      return finalizeBakePayload({
+      const aoRes = applyOptionalAoToOrm(bakeMeshes, orm, outBakeW, outBakeH, true, opts);
+      return Object.assign(finalizeBakePayload({
         materialId, sourceMaterial: material, isUnlit,
         rendererPath: isUnlit ? "unlit" : "webgl2-mrt",
-        resolution, bakeWidth: w, bakeHeight: h, ssaaFactor, originBottomLeft: true,
+        resolution, bakeWidth: outBakeW, bakeHeight: outBakeH, ssaaFactor, originBottomLeft: true,
         usedMrt: useMrt, jfaPasses,
         baseColorIsSrgb: cat === "custom-shader" && detectCustomShaderIsSrgb(material),
         baseColor, normal, orm: aoRes.orm, emissive, coverage, extraChannels,
         bakeDurationMs: tBakeEnd - t0, jfaDurationMs: skipJfa ? 0 : tJfaEnd - tBakeEnd,
         aoDurationMs: aoRes.aoDurationMs, options: opts,
-      });
+      }), { preDownsampled: streamDs });
     } finally {
       restoreTex(); jfa.dispose(); mrtRt?.dispose();
       for (const rt of singleRts) rt.dispose();

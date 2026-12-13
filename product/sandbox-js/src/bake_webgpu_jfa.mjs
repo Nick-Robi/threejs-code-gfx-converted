@@ -1,10 +1,50 @@
 import { THREE_TSL, THREE_WEBGPU } from "./vendor_refs.mjs";
-import { computeJfaSteps } from "./jfa_ao.mjs";
+import {
+  accumulateChannelStrip,
+  accumulateCoverageStrip,
+  computeAlignedStripRows,
+  computeJfaSteps,
+} from "./jfa_ao.mjs";
 
 export function toF32(arr) {
   if (arr instanceof Float32Array) return arr;
   const out = new Float32Array(arr.length);
   for (let i = 0; i < arr.length; i += 1) out[i] = arr[i] ?? 0;
+  return out;
+}
+
+export async function readWgRtStriped(renderer, rt, w, h, attachmentIndex = 0) {
+  const out = new Float32Array(w * h * 4);
+  const stepRows = computeAlignedStripRows(w, h, 1);
+  for (let y0 = 0; y0 < h; y0 += stepRows) {
+    const rows = Math.min(stepRows, h - y0);
+    const chunk = toF32(await renderer.readRenderTargetPixelsAsync(rt, 0, y0, w, rows, attachmentIndex));
+    out.set(chunk.subarray(0, w * rows * 4), y0 * w * 4);
+  }
+  return out;
+}
+
+export async function readWgCoverageDownsampled(renderer, rt, w, h, attachmentIndex, factor) {
+  const nw = Math.floor(w / factor), nh = Math.floor(h / factor);
+  const covMask = new Uint8Array(w * h), outCov = new Float32Array(nw * nh * 4);
+  const stepRows = computeAlignedStripRows(w, h, factor);
+  for (let y0 = 0; y0 < h; y0 += stepRows) {
+    const rows = Math.min(stepRows, h - y0);
+    const chunk = toF32(await renderer.readRenderTargetPixelsAsync(rt, 0, y0, w, rows, attachmentIndex));
+    accumulateCoverageStrip(chunk, w, y0, rows, factor, covMask, outCov);
+  }
+  return { covMask, coverage: outCov };
+}
+
+export async function readWgChannelDownsampled(renderer, rt, w, h, attachmentIndex, factor, covMask, isNormal = false) {
+  const nw = Math.floor(w / factor), nh = Math.floor(h / factor);
+  const out = new Float32Array(nw * nh * 4);
+  const stepRows = computeAlignedStripRows(w, h, factor);
+  for (let y0 = 0; y0 < h; y0 += stepRows) {
+    const rows = Math.min(stepRows, h - y0);
+    const chunk = toF32(await renderer.readRenderTargetPixelsAsync(rt, 0, y0, w, rows, attachmentIndex));
+    accumulateChannelStrip(chunk, w, y0, rows, factor, covMask, out, isNormal);
+  }
   return out;
 }
 
@@ -103,7 +143,7 @@ export class WebGpuJfa {
       this.fallbackUniform.value.set(fb[0], fb[1], fb[2], fb[3]);
       this.quad.material = this.resolveMat;
       renderer.setRenderTarget(this.resolveTarget); await renderer.renderAsync(this.scene, this.camera);
-      return toF32(await renderer.readRenderTargetPixelsAsync(this.resolveTarget, 0, 0, this.width, this.height, 0));
+      return await readWgRtStriped(renderer, this.resolveTarget, this.width, this.height, 0);
     } finally {
       renderer.setRenderTarget(rt); renderer.toneMapping = tm; renderer.autoClear = ac;
     }

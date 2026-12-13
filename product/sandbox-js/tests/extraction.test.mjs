@@ -10,6 +10,7 @@ globalThis.__T2A_VENDOR__ = {
   "three/examples/jsm/environments/RoomEnvironment.js": {},
 };
 const { extractRawPartsFromScene } = await import("../src/scene_extract.mjs");
+const { accumulateChannelStrip, accumulateCoverageStrip } = await import("../src/jfa_ao.mjs");
 
 function extract(mesh, options) {
   const scene = new THREE.Scene();
@@ -54,4 +55,24 @@ test("expand world transforms and repeated normalized attributes", () => {
   assert.deepEqual(extract(mesh, { preserveInstancing: true }).map(part => part.worldMatrix.elements[12]), [10, 11, 12, 13]);
   mesh.geometry.setAttribute("shade", new THREE.InstancedBufferAttribute(new Uint8Array([255, 0]), 1, true, 2));
   assert.deepEqual(extract(mesh).map(part => part.geometry.attributes.shade.getX(3)), [1, 1, 0, 0]);
+});
+
+test("coverage-weighted strip SSAA downsampling avoids uncovered edge bleed", () => {
+  const covStrip = new Float32Array([
+    1, 1, 1, 1, 0, 0, 0, 0,
+    1, 1, 1, 1, 0, 0, 0, 0,
+  ]);
+  const colorStrip = new Float32Array([
+    0.8, 0.4, 0.2, 1, 0, 0, 0, 0,
+    0.8, 0.4, 0.2, 1, 0, 0, 0, 0,
+  ]);
+  const covMask = new Uint8Array(4);
+  const outCov = new Float32Array(4);
+  const outCol = new Float32Array(4);
+  accumulateCoverageStrip(covStrip, 2, 0, 2, 2, covMask, outCov);
+  accumulateChannelStrip(colorStrip, 2, 0, 2, 2, covMask, outCol, false);
+  assert.deepEqual([...outCov], [1, 1, 1, 1]);
+  assert.ok(Math.abs(outCol[0] - 0.8) < 1e-6);
+  assert.ok(Math.abs(outCol[1] - 0.4) < 1e-6);
+  assert.ok(Math.abs(outCol[2] - 0.2) < 1e-6);
 });

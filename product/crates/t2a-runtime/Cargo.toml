@@ -1,0 +1,28 @@
+[package]
+name = "t2a-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+t2a-export.workspace = true
+t2a-geom.workspace = true
+t2a-gpu.workspace = true
+t2a-ir.workspace = true
+t2a-qa.workspace = true
+t2a-sandbox.workspace = true
+t2a-types.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+zip.workspace = true
+
+[lints]
+workspace = true

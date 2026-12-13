@@ -1,0 +1,216 @@
+use std::path::PathBuf;
+
+use anyhow::{bail, Result};
+use clap::{Args, Parser, Subcommand};
+use t2a_types::{ClayTopologyMode, EngineTarget, SsaaFactor, TextureResolution};
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "three2asset",
+    version,
+    about = "Three2Asset local-first Three.js / R3F / WebGPU+TSL code-to-asset compiler"
+)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Commands,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Commands {
+    Convert(ConvertArgs),
+    Probe(ProbeArgs),
+    GoldSuite(GoldSuiteArgs),
+    Serve(ServeArgs),
+    EmitColabBatch(EmitColabBatchArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct ConvertArgs {
+    pub input: PathBuf,
+    #[arg(long, alias = "out-dir")]
+    pub out: PathBuf,
+    #[arg(long, alias = "resolution", default_value_t = 2048)]
+    pub res: u32,
+    #[arg(long, default_value_t = 2)]
+    pub ssaa: u8,
+    #[arg(long, default_value = "canonical-glb,ue5,unity,godot,roblox,web,usdz")]
+    pub targets: String,
+    #[arg(long, default_value_t = false, conflicts_with = "no_ao")]
+    pub bake_ao: bool,
+    #[arg(long, default_value_t = false)]
+    pub no_ao: bool,
+    #[arg(long, default_value_t = 64)]
+    pub ao_rays: u32,
+    #[arg(long, default_value = "hard-surface")]
+    pub clay_mode: String,
+    #[arg(long)]
+    pub quad_faces: Option<u32>,
+    #[arg(long, default_value_t = 512.0)]
+    pub texels_per_unit: f32,
+    #[arg(long, default_value_t = 40.0)]
+    pub crease_angle: f32,
+    #[arg(long, default_value_t = 1337)]
+    pub seed: i64,
+    #[arg(long, default_value_t = 0.0)]
+    pub freeze_time: f64,
+    #[arg(long, default_value_t = 0)]
+    pub freeze_frame: u32,
+    #[arg(long, default_value_t = 3.5714)]
+    pub roblox_stud_scale: f32,
+    #[arg(long, default_value_t = 20000)]
+    pub max_tris_per_part: u32,
+    #[arg(long, default_value_t = false)]
+    pub no_blender: bool,
+    #[arg(long, default_value_t = false)]
+    pub no_qa: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ProbeArgs {
+    #[arg(long, default_value_t = false)]
+    pub json: bool,
+    #[arg(long, default_value_t = 20000)]
+    pub timeout_ms: u64,
+}
+
+#[derive(Debug, Args)]
+pub struct GoldSuiteArgs {
+    #[arg(long, alias = "out")]
+    pub out_dir: PathBuf,
+    #[arg(long, alias = "resolution", default_value_t = 1024)]
+    pub res: u32,
+    #[arg(long, default_value_t = 2)]
+    pub ssaa: u8,
+    #[arg(long)]
+    pub fixtures: Option<String>,
+    #[arg(long, default_value_t = false)]
+    pub bake_ao: bool,
+    #[arg(long, default_value_t = false)]
+    pub no_blender: bool,
+    #[arg(long, default_value_t = false)]
+    pub strict: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ServeArgs {
+    #[arg(long, default_value = "127.0.0.1")]
+    pub host: String,
+    #[arg(long, default_value_t = 4170)]
+    pub port: u16,
+    #[arg(long, default_value = ".t2a-data")]
+    pub data_dir: PathBuf,
+    #[arg(long, default_value_t = false)]
+    pub no_blender: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct EmitColabBatchArgs {
+    #[arg(long, alias = "out-dir")]
+    pub out: PathBuf,
+    #[arg(long, default_value = "G4")]
+    pub gpu: String,
+    #[arg(long)]
+    pub fixtures: Option<String>,
+    #[arg(long, default_value_t = 2048)]
+    pub res: u32,
+    #[arg(long, default_value_t = 2)]
+    pub ssaa: u8,
+    #[arg(long, default_value_t = false)]
+    pub bake_ao: bool,
+    #[arg(long, default_value_t = 1800)]
+    pub timeout: u32,
+}
+
+pub fn parse_resolution(val: u32) -> Result<TextureResolution> {
+    TextureResolution::try_from(val).map_err(|msg| anyhow::anyhow!(msg))
+}
+
+pub fn parse_ssaa(val: u8) -> Result<SsaaFactor> {
+    SsaaFactor::try_from(val).map_err(|msg| anyhow::anyhow!(msg))
+}
+
+pub fn parse_clay_mode(raw: &str) -> Result<ClayTopologyMode> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "hard-surface" | "hardsurface" => Ok(ClayTopologyMode::HardSurface),
+        "manifold" => Ok(ClayTopologyMode::Manifold),
+        "quad" => Ok(ClayTopologyMode::Quad),
+        other => bail!("invalid --clay-mode '{other}'; expected hard-surface|manifold|quad"),
+    }
+}
+
+pub fn parse_targets(csv: &str) -> Result<Vec<EngineTarget>> {
+    let mut out = Vec::new();
+    for raw in csv.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let target = match raw.to_ascii_lowercase().as_str() {
+            "canonical-glb" | "canonical" | "glb" => EngineTarget::CanonicalGlb,
+            "ue5" | "unreal" => EngineTarget::Ue5,
+            "unity" => EngineTarget::Unity,
+            "godot" => EngineTarget::Godot,
+            "roblox" => EngineTarget::Roblox,
+            "web" => EngineTarget::Web,
+            "usdz" | "usd" => EngineTarget::Usdz,
+            "r3f" | "tsx" => EngineTarget::R3f,
+            other => bail!(
+                "invalid target '{other}'; expected canonical-glb|ue5|unity|godot|roblox|web|usdz|r3f"
+            ),
+        };
+        if !out.contains(&target) {
+            out.push(target);
+        }
+    }
+    if out.is_empty() {
+        bail!("--targets must specify at least one target");
+    }
+    Ok(out)
+}
+
+pub fn parse_fixture_list(raw: Option<&str>) -> Vec<String> {
+    raw.map(|s| {
+        s.split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .map(str::to_string)
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+pub fn resolve_convert_bake_ao(args: &ConvertArgs) -> bool {
+    // WHY(spec): ConversionOptions::default().bake_ao is true and recipe scripts pass --no-ao when disabling AO.
+    !args.no_ao
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn convert_ao_flag_matches_recipe_contract() {
+        let def = Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out"])
+            .expect("default convert args");
+        let Commands::Convert(a) = def.command else { panic!("expected convert") };
+        assert!(resolve_convert_bake_ao(&a));
+
+        let with_rays = Cli::try_parse_from([
+            "three2asset", "convert", "a.js", "--out-dir", "out", "--ao-rays", "64",
+        ])
+        .expect("recipe ao-rays args");
+        let Commands::Convert(a) = with_rays.command else { panic!("expected convert") };
+        assert!(resolve_convert_bake_ao(&a));
+        assert_eq!(a.ao_rays, 64);
+
+        let no_ao = Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out", "--no-ao"])
+            .expect("no-ao args");
+        let Commands::Convert(a) = no_ao.command else { panic!("expected convert") };
+        assert!(!resolve_convert_bake_ao(&a));
+
+        let explicit = Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out", "--bake-ao"])
+            .expect("explicit bake-ao args");
+        let Commands::Convert(a) = explicit.command else { panic!("expected convert") };
+        assert!(resolve_convert_bake_ao(&a));
+
+        assert!(
+            Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out", "--bake-ao", "--no-ao"]).is_err()
+        );
+    }
+}

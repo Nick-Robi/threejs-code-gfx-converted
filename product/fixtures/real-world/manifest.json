@@ -1,0 +1,151 @@
+{
+  "schemaVersion": "1.0.0",
+  "count": 16,
+  "provenanceFile": "product/fixtures/real-world/references/PROVENANCE.json",
+  "artifacts": [
+    {
+      "slug": "01-medieval-plate-knight",
+      "category": "humanoids",
+      "file": "product/fixtures/real-world/01-medieval-plate-knight.js",
+      "referenceImage": "product/fixtures/real-world/references/01-medieval-plate-knight.jpg",
+      "rendererMode": "webgpu-tsl",
+      "entryShape": "factory",
+      "title": "Etched Gothic Field Plate Armor"
+    },
+    {
+      "slug": "02-apollo-astronaut-suit",
+      "category": "humanoids",
+      "file": "product/fixtures/real-world/02-apollo-astronaut-suit.tsx",
+      "referenceImage": "product/fixtures/real-world/references/02-apollo-astronaut-suit.jpg",
+      "rendererMode": "r3f",
+      "entryShape": "r3f-bare",
+      "title": "Apollo A7L Lunar EVA Spacesuit"
+    },
+    {
+      "slug": "03-vintage-sport-biplane",
+      "category": "vehicles",
+      "file": "product/fixtures/real-world/03-vintage-sport-biplane.js",
+      "referenceImage": "product/fixtures/real-world/references/03-vintage-sport-biplane.jpg",
+      "rendererMode": "webgpu-tsl",
+      "entryShape": "factory",
+      "title": "Arrow Sport A2-60 Radial Biplane"
+    },
+    {
+      "slug": "04-classic-steam-locomotive",
+      "category": "vehicles",
+      "file": "product/fixtures/real-world/04-classic-steam-locomotive.tsx",
+      "referenceImage": "product/fixtures/real-world/references/04-classic-steam-locomotive.jpg",
+      "rendererMode": "r3f",
+      "entryShape": "r3f-bare",
+      "title": "BR 9F 92220 Evening Star Locomotive"
+    },
+    {
+      "slug": "05-solitary-oak-tree",
+      "category": "plants",
+      "file": "product/fixtures/real-world/05-solitary-oak-tree.js",
+      "referenceImage": "product/fixtures/real-world/references/05-solitary-oak-tree.jpg",
+      "rendererMode": "webgpu-tsl",
+      "entryShape": "factory",
+      "title": "Frosted Solitary Winter Meadow Oak"
+    },
+    {
+      "slug": "06-potted-bonsai-pine",
+      "category": "plants",
+      "file": "product/fixtures/real-world/06-potted-bonsai-pine.tsx",
+      "referenceImage": "product/fixtures/real-world/references/06-potted-bonsai-pine.jpg",
+      "rendererMode": "r3f",
+      "entryShape": "r3f-bare",
+      "title": "Glazed Ceramic Potted Bonsai"
+    },
+    {
+      "slug": "07-icelandic-basalt-seastack",
+      "category": "environments",
+      "file": "product/fixtures/real-world/07-icelandic-basalt-seastack.js",
+      "referenceImage": "product/fixtures/real-world/references/07-icelandic-basalt-seastack.jpg",
+      "rendererMode": "webgpu-tsl",
+      "entryShape": "factory",
+      "title": "Valahnukamol Basalt Sea Stack"
+    },
+    {
+      "slug": "08-ibiza-cliff-beach-cove",
+      "category": "environments",
+      "file": "product/fixtures/real-world/08-ibiza-cliff-beach-cove.tsx",
+      "referenceImage": "product/fixtures/real-world/references/08-ibiza-cliff-beach-cove.jpg",
+      "rendererMode": "r3f",
+      "entryShape": "r3f-bare",
+      "title": "Pou des Lleo Coastal Cliff & Beach Cove"
+    },
+    {
+      "slug": "09-coastal-stone-lighthouse",
+      "category": "buildings",
+      "file": "product/fixtures/real-world/09-coastal-stone-lighthouse.js",
+      "referenceImage": "product/fixtures/real-world/references/09-coastal-stone-lighthouse.jpg",
+      "rendererMode": "webgpu-tsl",
+      "entryShape": "factory",
+      "title": "Saint-Martin-de-Re Harbor Lighthouse"
+    },
+    {
+      "slug": "10-kofukuji-wooden-pagoda",
+      "category": "buildings",
+      "file": "product/fixtures/real-world/10-kofukuji-wooden-pagoda.tsx",
+      "referenceImage": "product/fixtures/real-world/references/10-kofukuji-wooden-pagoda.jpg",
+      "rendererMode": "r3f",
+      "entryShape": "r3f-bare",
+      "title": "Kofuku-ji Five-Story Timber Pagoda"
+    },
+    {
+      "slug": "11-green-sea-turtle",
+      "category": "animals",
+      "file": "product/fixtures/real-world/11-green-sea-turtle.js",
+      "referenceImage": "product/fixtures/real-world/references/11-green-sea-turtle.jpg",
+      "rendererMode": "webgpu-tsl",
+      "entryShape": "factory",
+      "title": "Pacific Green Sea Turtle"
+    },
+    {
+      "slug": "12-great-horned-owl",
+      "category": "animals",
+      "file": "product/fixtures/real-world/12-great-horned-owl.tsx",
+      "referenceImage": "product/fixtures/real-world/references/12-great-horned-owl.jpg",
+      "rendererMode": "r3f",
+      "entryShape": "r3f-bare",
+      "title": "Joshua Tree Great Horned Owl"
+    },
+    {
+      "slug": "13-stationary-steam-engine",
+      "category": "machinery",
+      "file": "product/fixtures/real-world/13-stationary-steam-engine.js",
+      "referenceImage": "product/fixtures/real-world/references/13-stationary-steam-engine.jpg",
+      "rendererMode": "webgpu-tsl",
+      "entryShape": "factory",
+      "title": "Fitchburg 150 HP Horizontal Mill Engine"
+    },
+    {
+      "slug": "14-stal-steam-turbine",
+      "category": "machinery",
+      "file": "product/fixtures/real-world/14-stal-steam-turbine.tsx",
+      "referenceImage": "product/fixtures/real-world/references/14-stal-steam-turbine.jpg",
+      "rendererMode": "r3f",
+      "entryShape": "r3f-bare",
+      "title": "STAL Double-Rotation Steam Turbine"
+    },
+    {
+      "slug": "15-gothic-longsword",
+      "category": "fantasy",
+      "file": "product/fixtures/real-world/15-gothic-longsword.js",
+      "referenceImage": "product/fixtures/real-world/references/15-gothic-longsword.jpg",
+      "rendererMode": "webgpu-tsl",
+      "entryShape": "factory",
+      "title": "15th-Century Hand-and-a-Half Longsword"
+    },
+    {
+      "slug": "16-gilded-arcane-chalice",
+      "category": "fantasy",
+      "file": "product/fixtures/real-world/16-gilded-arcane-chalice.tsx",
+      "referenceImage": "product/fixtures/real-world/references/16-gilded-arcane-chalice.jpg",
+      "rendererMode": "r3f",
+      "entryShape": "r3f-bare",
+      "title": "Engraved Ceremonial Pewter Chalice"
+    }
+  ]
+}

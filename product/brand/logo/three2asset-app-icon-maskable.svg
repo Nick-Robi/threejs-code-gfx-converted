@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Three2Asset Maskable App Icon">
+  <title>Three2Asset Maskable App Icon</title>
+  <defs>
+    <linearGradient id="t2a-m-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1A212E"/>
+      <stop offset="100%" stop-color="#0B0E14"/>
+    </linearGradient>
+    <linearGradient id="t2a-m-bronze" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F2BC6B"/>
+      <stop offset="50%" stop-color="#E5A040"/>
+      <stop offset="100%" stop-color="#B06E1D"/>
+    </linearGradient>
+    <linearGradient id="t2a-m-ice" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#A9D0E8"/>
+      <stop offset="100%" stop-color="#659CC2"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#t2a-m-bg)"/>
+  <polygon points="256,110 374.94,178.67 256,247.34 137.06,178.67" fill="#EAF0F6"/>
+  <polygon points="256,110 374.94,178.67 256,247.34" fill="#CBD7E4"/>
+  <path fill-rule="evenodd" d="M129.56,191.66 L248.5,260.33 L248.5,397.67 L129.56,329 Z M154.54,234.92 L154.54,314.58 L223.52,354.41 L223.52,274.75 Z" fill="url(#t2a-m-ice)"/>
+  <polygon points="171.19,256.9 210.44,307.03 171.19,311.83 171.19,296.04 189.03,294.67 171.19,272.69" fill="#B8DBF0"/>
+  <polygon points="263.5,260.33 382.44,191.66 382.44,329 263.5,397.67" fill="url(#t2a-m-bronze)"/>
+  <polygon points="263.5,260.33 382.44,191.66 382.44,257.58 263.5,326.25" fill="#F6CA83" fill-opacity="0.28"/>
+</svg>

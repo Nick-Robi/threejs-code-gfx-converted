@@ -1,0 +1,68 @@
+pub mod blender;
+pub mod blender_plan;
+pub mod channel_packer;
+pub mod engine_scripts;
+pub mod glb_accessors;
+pub mod glb_extensions;
+pub mod glb_materials;
+pub mod glb_validate;
+pub mod glb_writer;
+pub mod gltfpack;
+pub mod packager;
+pub mod pixel_ops;
+pub mod r3f_component;
+pub mod recipe;
+pub mod skeleton_math;
+pub mod skeleton_nodes;
+
+pub const CRATE_NAME: &str = "t2a-export";
+
+pub fn crate_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+pub use blender::{
+    discover_blender, parse_blender_json_marker, plan_export_partitions, resolve_blender_script,
+    run_blender_asset_audit, run_blender_convert_engines, run_blender_quad_clay_bake,
+    BlenderAuditRequest, BlenderBridgeConfig, BlenderConvertReport, BlenderConvertRequest,
+    BlenderQuadBakeReport, BlenderQuadBakeRequest, ExportPartitionPlan, GltfpackPartitionJob,
+    DEFAULT_WIN_BLENDER_52,
+};
+pub use channel_packer::{
+    downscale_rgba_box_max_res, extract_grayscale_channel, flip_normal_green_dx,
+    pack_roblox_textures, pack_ue5_orm_image, pack_ue5_textures, pack_unity_hdrp_mask_map,
+    pack_unity_textures, pack_unity_urp_metallic_smoothness, resize_rgba_box,
+    verify_roblox_uv0_bounds, RobloxMaterialPacked, RobloxPackedTextures, Ue5PackedTextures,
+    UnityPackedTextures, UvBoundsReport, ROBLOX_DEFAULT_MAX_RES,
+};
+pub use engine_scripts::{
+    allocate_unique_material_names, render_ue5_interchange_script,
+    render_unity_import_postprocessor, sanitize_material_stem, write_ue5_interchange_script,
+    write_unity_import_postprocessor,
+};
+pub use glb_validate::validate_canonical_glb;
+pub use glb_writer::{
+    write_canonical_glb, write_canonical_glb_to_file, CanonicalGlbInput, CanonicalGlbOutput,
+};
+pub use gltfpack::{
+    build_gltfpack_args, discover_gltfpack, guard_reject_vrm, needs_long_path_staging,
+    run_gltfpack_preset, validate_gltfpack_args, GltfpackOptions, GltfpackRunResult,
+    WINDOWS_LONG_PATH_THRESHOLD,
+};
+pub use packager::{
+    build_and_write_manifest, collect_allowlisted_bundle_files, is_allowed_bundle_rel_path,
+    package_deterministic_zip, BundleManifestInput, CollectedBundleFiles, ZipPackageResult,
+    ALLOWED_TOP_LEVEL_DIRS, ALLOWED_TOP_LEVEL_FILES,
+};
+pub use r3f_component::{
+    render_r3f_component_tsx, sanitize_component_name, write_r3f_component_bundle,
+    R3fComponentBundle,
+};
+pub use recipe::{
+    build_cli_command, build_headless_recipe, render_reproduce_ps1, render_reproduce_sh,
+    write_recipe_bundle, RecipeBuildInput, RecipeBundlePaths,
+};
+pub use skeleton_nodes::{
+    append_skeleton_nodes, append_skeleton_nodes_detailed, compute_parent_relative_trs,
+    rigid_inverse_local, spine_sample_frame_quat, trs_to_mat4, SkeletonBuildOutput,
+};

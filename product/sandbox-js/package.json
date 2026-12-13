@@ -1,0 +1,24 @@
+{
+  "name": "three2asset-sandbox-js",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@react-three/drei": "10.7.9",
+    "@react-three/fiber": "9.8.2",
+    "maath": "0.10.8",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "simplex-noise": "4.0.3",
+    "three": "0.187.0",
+    "three-custom-shader-material": "6.4.0",
+    "three-mesh-bvh": "0.10.0",
+    "three-stdlib": "2.36.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

@@ -1,0 +1,29 @@
+mod args;
+mod commands;
+
+use anyhow::Result;
+use clap::Parser;
+use tracing_subscriber::EnvFilter;
+
+use crate::args::{Cli, Commands};
+use crate::commands::{
+    run_convert, run_emit_colab_batch, run_gold_suite_cmd, run_probe, run_serve,
+};
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
+    let _ = tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(filter)
+        .try_init();
+
+    let cli = Cli::parse();
+    match cli.command {
+        Commands::Convert(args) => run_convert(args).await,
+        Commands::Probe(args) => run_probe(args).await,
+        Commands::GoldSuite(args) => run_gold_suite_cmd(args).await,
+        Commands::Serve(args) => run_serve(args).await,
+        Commands::EmitColabBatch(args) => run_emit_colab_batch(args),
+    }
+}

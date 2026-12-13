@@ -1,0 +1,79 @@
+[workspace]
+resolver = "2"
+members = [
+    "product/crates/t2a-types",
+    "product/crates/t2a-ir",
+    "product/crates/t2a-sandbox",
+    "product/crates/t2a-geom",
+    "product/crates/t2a-gpu",
+    "product/crates/t2a-qa",
+    "product/crates/t2a-export",
+    "product/crates/t2a-runtime",
+    "product/crates/t2a-server",
+    "product/crates/t2a-cli",
+    "product/crates/t2a-studio",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+t2a-types = { path = "product/crates/t2a-types" }
+t2a-ir = { path = "product/crates/t2a-ir" }
+t2a-sandbox = { path = "product/crates/t2a-sandbox" }
+t2a-geom = { path = "product/crates/t2a-geom" }
+t2a-gpu = { path = "product/crates/t2a-gpu" }
+t2a-qa = { path = "product/crates/t2a-qa" }
+t2a-export = { path = "product/crates/t2a-export" }
+t2a-runtime = { path = "product/crates/t2a-runtime" }
+t2a-server = { path = "product/crates/t2a-server" }
+
+anyhow = "1.0.105"
+async-trait = "0.1.92"
+axum = { version = "0.8.9", features = ["macros"] }
+base64 = "0.23.1"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+chrono = { version = "0.4.45", features = ["serde"] }
+clap = { version = "4.6.10", features = ["derive"] }
+eframe = "0.38.0"
+egui = "0.38.0"
+egui-wgpu = "0.38.0"
+futures-util = "0.3.34"
+glam = { version = "0.34.3", features = ["serde", "bytemuck"] }
+gltf = "1.4.1"
+gltf-json = { version = "1.4.1", features = ["extras", "names", "extensions", "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_ior", "KHR_materials_transmission", "KHR_materials_volume", "KHR_materials_specular", "KHR_texture_transform"] }
+hex = "0.4.3"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
+mikktspace = "0.3.0"
+nalgebra = "0.35.0"
+oxc_allocator = "0.162.0"
+oxc_ast = "0.162.0"
+oxc_ast_visit = "0.162.0"
+oxc_codegen = "0.162.0"
+oxc_parser = "0.162.0"
+oxc_semantic = "0.162.0"
+oxc_span = "0.162.0"
+oxc_transformer = "0.162.0"
+pollster = "1.0.3"
+rayon = "1.12.0"
+rfd = "0.18.0"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-tungstenite = "0.30.0"
+tower-http = { version = "0.7.1", features = ["cors", "fs", "trace"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+url = "2.5.9"
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+wgpu = "30.0.2"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

@@ -1,0 +1,18 @@
+[package]
+name = "t2a-geom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+bytemuck.workspace = true
+glam.workspace = true
+mikktspace.workspace = true
+nalgebra.workspace = true
+rayon.workspace = true
+t2a-ir.workspace = true
+t2a-types.workspace = true
+
+[lints]
+workspace = true

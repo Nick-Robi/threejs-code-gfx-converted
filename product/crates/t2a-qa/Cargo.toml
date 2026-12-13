@@ -1,0 +1,18 @@
+[package]
+name = "t2a-qa"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+image.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
+t2a-types.workspace = true
+
+[dev-dependencies]
+t2a-ir.workspace = true
+
+[lints]
+workspace = true

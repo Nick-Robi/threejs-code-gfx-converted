@@ -285,3 +285,30 @@ fn thin_chamfered_slab_stays_planar_not_cylindrical() {
         uv.metadata.chart_count
     );
 }
+
+#[test]
+fn two_triangle_opposing_fold_splits_without_zero_area_uv_faces() {
+    let pos = vec![
+        0.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        0.0, 1.0, 0.0,
+        0.0, -1.0, 0.01,
+    ];
+    let idx = vec![0, 1, 2, 0, 1, 3];
+    let parts = vec![make_part("folded_pair", "mat_foil", pos, idx)];
+    let uv = unwrap_and_pack_dual_uv(
+        &parts,
+        &DualUvOptions {
+            chart_angle_deg: 179.0,
+            max_chart_deviation_deg: 85.0,
+            ..DualUvOptions::default()
+        },
+    );
+    let sub = &uv.submeshes[0];
+    for tri in sub.indices.as_chunks::<3>().0 {
+        let (a, b, c) = (tri[0] as usize * 2, tri[1] as usize * 2, tri[2] as usize * 2);
+        let area2 = (sub.bake_uvs[b] - sub.bake_uvs[a]) * (sub.bake_uvs[c + 1] - sub.bake_uvs[a + 1])
+            - (sub.bake_uvs[b + 1] - sub.bake_uvs[a + 1]) * (sub.bake_uvs[c] - sub.bake_uvs[a]);
+        assert!(area2 > 1.0e-7, "expected positive UV area on both folded triangles, got {area2}");
+    }
+}

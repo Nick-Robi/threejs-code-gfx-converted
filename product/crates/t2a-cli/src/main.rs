@@ -7,7 +7,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::args::{Cli, Commands};
 use crate::commands::{
-    run_convert, run_emit_colab_batch, run_gold_suite_cmd, run_probe, run_serve,
+    run_convert, run_emit_colab_batch, run_gold_suite_cmd, run_probe, run_render_glb, run_serve,
 };
 
 #[tokio::main]
@@ -25,5 +25,6 @@ async fn main() -> Result<()> {
         Commands::GoldSuite(args) => run_gold_suite_cmd(args).await,
         Commands::Serve(args) => run_serve(args).await,
         Commands::EmitColabBatch(args) => run_emit_colab_batch(args),
+        Commands::RenderGlb(args) => run_render_glb(args).await,
     }
 }

@@ -162,7 +162,7 @@ async fn live_axum_routes_sse_artifacts_and_security() {
     assert_eq!(fixtures_res.status, 200);
     let fixtures_json: Value = serde_json::from_slice(&fixtures_res.body).expect("fixtures JSON");
     let fixtures_arr = fixtures_json["fixtures"].as_array().expect("fixtures array");
-    assert_eq!(fixtures_arr.len(), 10, "expected all 10 Gold+Hero fixtures");
+    assert_eq!(fixtures_arr.len(), 18, "expected all 18 Gold+Ultra-HD fixtures");
     assert!(fixtures_arr.iter().any(|f| f["id"] == "01-kitbash-turret"));
     assert!(fixtures_arr.iter().any(|f| f["id"] == "08-wasteland-war-interceptor"));
     assert!(fixtures_arr.iter().any(|f| f["id"] == "09-celestial-armillary-chronometer"));

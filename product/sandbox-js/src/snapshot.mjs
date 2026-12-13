@@ -1,3 +1,5 @@
+import { sanitizeSceneGeometries } from "./clock.mjs";
+
 function countObjectTriangles(obj) {
   const geo = obj && obj.geometry;
   if (!geo || !geo.attributes || !geo.attributes.position) return 0;
@@ -25,6 +27,7 @@ function primaryMaterial(obj) {
 export function extractHarnessSceneSnapshot(h, virtualMs) {
   const ns = h.THREE, sc = h.scene;
   if (!ns || !sc) throw new Error("Sandbox did not produce or render a Three.js Scene.");
+  sanitizeSceneGeometries(sc);
   sc.updateMatrixWorld(true);
   h.nodeMap.clear();
   const nodes = [];

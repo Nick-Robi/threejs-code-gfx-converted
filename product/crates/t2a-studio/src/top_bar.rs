@@ -18,8 +18,16 @@ fn fixture_badge(desc: &GoldFixtureDescriptor) -> &'static str {
     match desc.id.as_str() {
         "07-abyssal-sunken-galleon" => "51k · TSL",
         "08-wasteland-war-interceptor" => "48k · TSL",
-        "09-celestial-armillary-chronometer" => "89k · TSL",
-        "10-karakuri-shogun-mecha-shrine" => "50k · R3F",
+        "09-celestial-armillary-chronometer" => "UHD · TSL",
+        "10-karakuri-shogun-mecha-shrine" => "UHD · R3F",
+        "11-abyssal-elder-wyrm-bust" => "UHD · TSL",
+        "12-gothic-cathedral-rose-reliquary" => "UHD · R3F",
+        "13-radial-aviation-engine-cutaway" => "UHD · TSL",
+        "14-ancient-juniper-bonsai-terrarium" => "UHD · R3F",
+        "15-artisan-bespoke-chronograph-sneaker" => "UHD · R3F",
+        "16-baroque-damascus-flintlock-pistol" => "UHD · TSL",
+        "17-artisanal-espresso-grouphead-station" => "UHD · R3F",
+        "18-cassini-deep-space-probe-bus" => "UHD · TSL",
         _ => match desc.expected_renderer_mode {
             RendererMode::WebgpuTsl => "WebGPU+TSL",
             RendererMode::R3f => "R3F",

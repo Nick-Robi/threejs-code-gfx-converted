@@ -149,6 +149,42 @@ export function computeAssetBounds(meshes, framingBounds) {
   return box;
 }
 
+export function findDenseMacroTarget(meshes, center, radius) {
+  const cell = Math.max(0.02, radius * 0.16);
+  const counts = new Map(), sums = new Map(), v = new THREE.Vector3(), im = new THREE.Matrix4(), wm = new THREE.Matrix4();
+  const pushPt = (pt) => {
+    const dx = pt.x - center.x, dy = pt.y - (center.y + radius * 0.08), dz = pt.z - center.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (!Number.isFinite(dist) || dist > radius * 0.72) return;
+    const kx = Math.round(pt.x / cell), ky = Math.round(pt.y / cell), kz = Math.round(pt.z / cell);
+    const key = `${kx},${ky},${kz}`;
+    const w = 1 + (pt.z >= center.z - radius * 0.1 ? 0.35 : 0);
+    counts.set(key, (counts.get(key) || 0) + w);
+    let s = sums.get(key);
+    if (!s) { s = [0, 0, 0, 0]; sums.set(key, s); }
+    s[0] += pt.x; s[1] += pt.y; s[2] += pt.z; s[3] += 1;
+  };
+  for (const m of meshes) {
+    const pos = m.geometry?.attributes?.position;
+    if (!pos || pos.count === 0) continue;
+    const step = Math.max(1, Math.floor(pos.count / 1200));
+    if (m.isInstancedMesh && typeof m.count === "number") {
+      const iStep = Math.max(1, Math.floor(m.count / 48));
+      for (let i = 0; i < m.count; i += iStep) {
+        m.getMatrixAt(i, im); wm.multiplyMatrices(m.matrixWorld, im);
+        for (let k = 0; k < pos.count; k += step) pushPt(v.fromBufferAttribute(pos, k).applyMatrix4(wm));
+      }
+    } else {
+      for (let k = 0; k < pos.count; k += step) pushPt(v.fromBufferAttribute(pos, k).applyMatrix4(m.matrixWorld));
+    }
+  }
+  let bestKey = null, bestScore = -1;
+  for (const [k, sc] of counts.entries()) if (sc > bestScore) { bestScore = sc; bestKey = k; }
+  if (!bestKey) return center.clone();
+  const s = sums.get(bestKey);
+  return new THREE.Vector3(s[0] / s[3], s[1] / s[3], s[2] / s[3]);
+}
+
 export function buildViewCamera(spec, center, radius, w, h) {
   const dir = new THREE.Vector3(spec.direction[0], spec.direction[1], spec.direction[2]).normalize();
   const aspect = w / h;

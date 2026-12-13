@@ -4,7 +4,7 @@ use std::sync::{Arc, RwLock};
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
@@ -119,14 +119,23 @@ async fn handle_asset(
 async fn handle_upload(
     State(state): State<Arc<ServerState>>,
     AxumPath(token): AxumPath<String>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> StatusCode {
     let key = token.trim_start_matches('/').to_string();
-    state
+    let append = headers
+        .get("x-t2a-upload-append")
+        .and_then(|v| v.to_str().ok())
+        == Some("1");
+    let mut guard = state
         .uploads
         .write()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(key, body.to_vec());
+        .unwrap_or_else(|e| e.into_inner());
+    if append {
+        guard.entry(key).or_default().extend_from_slice(&body);
+    } else {
+        guard.insert(key, body.to_vec());
+    }
     StatusCode::OK
 }
 

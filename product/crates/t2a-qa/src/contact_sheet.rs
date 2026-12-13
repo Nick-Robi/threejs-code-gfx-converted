@@ -225,7 +225,7 @@ fn blit_tile(canvas: &mut RgbImage, src: &RgbImage, dst_x: i32, dst_y: i32) {
     if src.dimensions() == (TILE_SIZE, TILE_SIZE) {
         imageops::overlay(canvas, src, i64::from(dst_x), i64::from(dst_y));
     } else {
-        let resized = imageops::resize(src, TILE_SIZE, TILE_SIZE, FilterType::Triangle);
+        let resized = imageops::resize(src, TILE_SIZE, TILE_SIZE, FilterType::Lanczos3);
         imageops::overlay(canvas, &resized, i64::from(dst_x), i64::from(dst_y));
     }
 }

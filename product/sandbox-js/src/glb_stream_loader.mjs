@@ -1,0 +1,99 @@
+import { GLTFLoader, THREE } from "./vendor_refs.mjs";
+import { realFetch } from "./clock.mjs";
+
+const GL_FILTERS = {
+  9728: "NearestFilter",
+  9729: "LinearFilter",
+  9984: "NearestMipmapNearestFilter",
+  9985: "LinearMipmapNearestFilter",
+  9986: "NearestMipmapLinearFilter",
+  9987: "LinearMipmapLinearFilter",
+};
+const GL_WRAPS = {
+  33071: "ClampToEdgeWrapping",
+  33648: "MirroredRepeatWrapping",
+  10497: "RepeatWrapping",
+};
+
+export async function loadGlbForRenderer(url, renderer) {
+  const loader = new GLTFLoader();
+  const deferred = new Map();
+  loader.register((parser) => ({
+    name: "T2A_STREAMING_TEXTURES",
+    loadTexture(textureIndex) {
+      const json = parser.json;
+      const texDef = json.textures?.[textureIndex];
+      const srcIdx = texDef?.source;
+      const srcDef = srcIdx !== undefined ? json.images?.[srcIdx] : null;
+      if (!srcDef || typeof srcDef.uri !== "string" || srcDef.bufferView !== undefined) return null;
+      if (deferred.has(textureIndex)) return Promise.resolve(deferred.get(textureIndex).tex);
+      const tex = new THREE.Texture();
+      tex.flipY = false;
+      tex.name = texDef.name || srcDef.name || "";
+      const samp = (json.samplers && texDef.sampler !== undefined ? json.samplers[texDef.sampler] : null) || {};
+      tex.magFilter = THREE[GL_FILTERS[samp.magFilter]] || THREE.LinearFilter;
+      tex.minFilter = THREE[GL_FILTERS[samp.minFilter]] || THREE.LinearMipmapLinearFilter;
+      tex.wrapS = THREE[GL_WRAPS[samp.wrapS]] || THREE.RepeatWrapping;
+      tex.wrapT = THREE[GL_WRAPS[samp.wrapT]] || THREE.RepeatWrapping;
+      tex.generateMipmaps = tex.minFilter !== THREE.NearestFilter && tex.minFilter !== THREE.LinearFilter;
+      parser.associations.set(tex, { textures: textureIndex });
+      deferred.set(textureIndex, { tex, uri: srcDef.uri });
+      return Promise.resolve(tex);
+    },
+  }));
+
+  const gltf = await loader.loadAsync(url);
+  const loadedTextures = new Set();
+  if (deferred.size > 0 && renderer && typeof renderer.initTexture === "function") {
+    const rawAniso = typeof renderer.getMaxAnisotropy === "function"
+      ? renderer.getMaxAnisotropy()
+      : typeof renderer.capabilities?.getMaxAnisotropy === "function"
+        ? renderer.capabilities.getMaxAnisotropy()
+        : 16;
+    const targetAniso = Math.min(16, Math.max(1, Math.floor(rawAniso || 1)));
+    const allTexBySource = new Map();
+    gltf.scene.traverse((obj) => {
+      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+      for (const mat of mats) {
+        for (const val of Object.values(mat)) {
+          if (val && val.isTexture && val.source) {
+            let set = allTexBySource.get(val.source);
+            if (!set) { set = new Set(); allTexBySource.set(val.source, set); }
+            set.add(val);
+            loadedTextures.add(val);
+          }
+        }
+      }
+    });
+    const uriBySource = new Map();
+    for (const { tex, uri } of deferred.values()) uriBySource.set(tex.source, uri);
+    // WHY(platform): Chromium Blink PartitionAlloc caps live SkBitmaps at ~4 GiB; upload and close one 8K ImageBitmap at a time.
+    for (const [source, uri] of uriBySource.entries()) {
+      const resp = await (realFetch || fetch)(uri);
+      if (!resp.ok) throw new Error(`Failed to stream GLB texture ${uri}: HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const bmp = await createImageBitmap(blob, {
+        imageOrientation: "none",
+        premultiplyAlpha: "none",
+        colorSpaceConversion: "none",
+      });
+      const bw = bmp.width, bh = bmp.height;
+      const group = allTexBySource.get(source) || new Set();
+      for (const t of group) {
+        if (t.generateMipmaps) t.anisotropy = targetAniso;
+        t.version += 1;
+      }
+      source.data = bmp;
+      source.needsUpdate = true;
+      for (const t of group) renderer.initTexture(t);
+      source.data = { width: bw, height: bh };
+      bmp.close();
+    }
+  }
+  return {
+    gltf,
+    disposeTextures() {
+      for (const t of loadedTextures) t.dispose();
+    },
+  };
+}

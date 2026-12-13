@@ -39,3 +39,4 @@ pub use queue::{
     is_terminal_status, EnrichedJobRecord, JobEventSubscription, JobManager, JobManagerConfig,
 };
 pub use store::{JobOutputUpdate, SqliteJobStore, StoredJobRow};
+pub use t2a_sandbox::capture_glb_showcase_renders as render_glb_showcase;

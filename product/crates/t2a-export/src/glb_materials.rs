@@ -43,16 +43,29 @@ fn ensure_default_sampler(root: &mut json::Root) -> json::Index<Sampler> {
     })
 }
 
+fn channel_is_srgb(kind: BakeChannelKind) -> bool {
+    matches!(
+        kind,
+        BakeChannelKind::BaseColor
+            | BakeChannelKind::Emissive
+            | BakeChannelKind::Sheen
+            | BakeChannelKind::Specular
+            | BakeChannelKind::Unlit
+    )
+}
+
 fn embed_png_texture(
     root: &mut json::Root,
     bin: &mut Vec<u8>,
-    image_cache: &mut HashMap<String, json::Index<json::Texture>>,
+    image_cache: &mut HashMap<(String, bool), json::Index<json::Texture>>,
     sampler_idx: json::Index<Sampler>,
     label: &str,
+    is_srgb: bool,
     png_bytes: &[u8],
 ) -> json::Index<json::Texture> {
-    let digest = sha256_hex(png_bytes);
-    if let Some(&existing) = image_cache.get(&digest) {
+    // WHY(compat): Blender glTF import sets `colorspace_settings` per Image; never alias sRGB and Non-Color slots on identical PNG bytes.
+    let key = (sha256_hex(png_bytes), is_srgb);
+    if let Some(&existing) = image_cache.get(&key) {
         return existing;
     }
     let (offset, len) = push_aligned_bytes(bin, png_bytes);
@@ -81,7 +94,7 @@ fn embed_png_texture(
         extensions: None,
         extras: None,
     });
-    image_cache.insert(digest, tex_idx);
+    image_cache.insert(key, tex_idx);
     tex_idx
 }
 
@@ -116,7 +129,15 @@ pub fn append_materials(
                     continue;
                 }
                 let label = format!("{unique_name}_{kind:?}");
-                let t_idx = embed_png_texture(root, bin, &mut image_cache, s_idx, &label, png_bytes);
+                let t_idx = embed_png_texture(
+                    root,
+                    bin,
+                    &mut image_cache,
+                    s_idx,
+                    &label,
+                    channel_is_srgb(*kind),
+                    png_bytes,
+                );
                 channel_textures.insert(*kind, t_idx);
             }
         }

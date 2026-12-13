@@ -171,7 +171,7 @@ fn syntax_highlighter_classifies_tsl_js_tokens_losslessly() {
 #[test]
 fn studio_state_transitions_and_filter_overrides() {
     let mut state = StudioState::new(Some("04-shader-stylized-orb"));
-    assert_eq!(state.fixtures.len(), 10);
+    assert_eq!(state.fixtures.len(), 18);
     assert!(state.analysis.as_ref().is_some_and(|a| !a.diagnostics.is_empty()));
     state.load_fixture("09-celestial-armillary-chronometer");
     assert!(state.analysis.as_ref().is_some_and(|a| a.features.has_web_gpu_tsl));

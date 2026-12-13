@@ -1,5 +1,5 @@
 import { THREE } from "./vendor_refs.mjs";
-import { isObjectVisible } from "./clock.mjs";
+import { isObjectVisible, sanitizeSceneGeometries } from "./clock.mjs";
 import { detectSymmetryPairs, extractPrimitiveSpine, spineToJoints } from "./skeleton_spines.mjs";
 
 const PIVOT_RE = /(?:pivot|joint|hinge|gimbal|turret|yaw|pitch|roll|socket|mount|attach|cradle)/i;
@@ -11,9 +11,11 @@ function computeLocalBounds(geo) {
   let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   for (let i = 0; i < pos.count; i += 1) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (!Number.isFinite(x + y + z)) continue;
     if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z;
     if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
   }
+  if (!Number.isFinite(minX + minY + minZ + maxX + maxY + maxZ)) return { min: [0, 0, 0], max: [0, 0, 0] };
   return { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] };
 }
 
@@ -28,7 +30,8 @@ function unionBoxList(boxes) {
 }
 
 function boxToJson(box) {
-  return box.isEmpty() ? null : { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] };
+  if (box.isEmpty() || !Number.isFinite(box.min.x + box.min.y + box.min.z + box.max.x + box.max.y + box.max.z)) return null;
+  return { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] };
 }
 
 function decomposeTrs(mat) {
@@ -106,6 +109,7 @@ function computePivotNormalization(retained, unitScale, normalizePivot) {
 }
 
 export function extractSkeletonFromScene(scene, opts = {}) {
+  sanitizeSceneGeometries(scene);
   scene.updateMatrixWorld(true);
   const unitScale = opts.unitScale ?? 1, normalizePivot = opts.normalizePivot ?? true, includeInvisible = opts.includeInvisible ?? false;
   const retained = collectRetainedSet(scene, opts.assetNodeIds, includeInvisible);

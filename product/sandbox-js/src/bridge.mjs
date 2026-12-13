@@ -18,7 +18,7 @@ import { buildMaterialSummary } from "./material_meta.mjs";
 import { downsampleNormal, downsampleRgba } from "./jfa_ao.mjs";
 import { WebGl2Baker } from "./bake_webgl2.mjs";
 import { WebGpuBaker, createWebGpuBakeHandle } from "./bake_webgpu.mjs";
-import { captureGlbBytes, captureGlbViews, captureLiveViews } from "./capture.mjs";
+import { captureGlbBytes, captureGlbViews, captureLiveViews, captureShowcaseViews } from "./capture.mjs";
 import { installHarness } from "./harness.mjs";
 import {
   buildAssetIdSet,
@@ -66,7 +66,7 @@ function disposeCurrentBakeSession() {
   state.bakeSession = null;
   for (const g of s.disposableGeos) g.dispose();
   s.ownedGlRenderer?.dispose();
-  s.webgpuHandle?.renderer?.dispose();
+  s.ownedWgRenderer?.dispose();
 }
 
 globalThis.__T2A_RUST_BRIDGE__ = {
@@ -176,6 +176,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
   async captureLiveViews(opts = {}) { return captureLiveViews(opts); },
   async captureGlbViews(url, opts = {}) { return captureGlbViews(url, opts); },
   async captureGlbBytes(b64, opts = {}) { return captureGlbBytes(b64, opts); },
+  async captureShowcaseViews(url, opts = {}) { return captureShowcaseViews(url, opts); },
   async probeGpu() { return probeHostGpu(); },
 
   async extractRawScene(opts = {}) {
@@ -268,7 +269,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
     const list = [...groups.values()];
     state.bakeSession = {
       groups: list, disposableGeos, allMeshes, options: Object.assign({ skipBrowserJfa: true }, payload.options || {}),
-      ownedGlRenderer: null, webgpuHandle: null, glBaker: null, wgBaker: null,
+      ownedGlRenderer: null, ownedWgRenderer: null, webgpuHandle: null, glBaker: null, wgBaker: null,
     };
     return { groupCount: list.length, materialIds: list.map((g) => g.materialId) };
   },
@@ -283,10 +284,13 @@ globalThis.__T2A_RUST_BRIDGE__ = {
     const skipJfa = opts.skipBrowserJfa ?? sess.options.skipBrowserJfa ?? true;
     const bakeAo = !!(opts.browserBakeAo ?? sess.options.browserBakeAo ?? false);
     const downsample = !!(opts.browserDownsample ?? sess.options.browserDownsample ?? !skipJfa);
+    const uploadBase = opts.uploadBaseUrl ?? sess.options.uploadBaseUrl ?? null;
+    const canStreamUpload = !!(uploadBase && skipJfa && !bakeAo && !downsample);
     const bakeOpts = {
       resolution, ssaaFactor, skipJfa: !!skipJfa, bakeAo, aoRayCount: Number(sess.options.aoRayCount ?? 64),
       forceMultipass: !!sess.options.forceMultipass, occluderMeshes: sess.allMeshes,
       sourceCode: sess.options.sourceCode, entryFile: sess.options.entryFile,
+      onChannelReady: canStreamUpload ? (chanName, buf) => uploadChannelBinary(uploadBase, index, chanName, buf) : null,
     };
 
     const prevCap = harness.renderer?.__t2aCaptureRenderer;
@@ -295,9 +299,25 @@ globalThis.__T2A_RUST_BRIDGE__ = {
     try {
       if (grp.isNodeMat) {
         if (!sess.wgBaker) {
-          const c = document.createElement("canvas"); c.width = Math.min(bakeDim, 1024); c.height = Math.min(bakeDim, 1024);
-          sess.webgpuHandle = await createWebGpuBakeHandle(c, c.width, c.height);
-          sess.webgpuHandle.renderer.__t2aCaptureRenderer = true;
+          const liveWg = harness.isWebGpu && harness.renderer?.isWebGPURenderer ? harness.renderer : null;
+          const liveDev = liveWg?.backend?.device ?? null;
+          const liveMaxDim = liveDev?.limits?.maxTextureDimension2D ?? 0;
+          if (liveWg && liveDev && liveMaxDim >= bakeDim) {
+            sess.webgpuHandle = {
+              renderer: liveWg,
+              backendName: liveWg.backend?.constructor?.name ?? "WebGPUBackend",
+              isWebGpuBackend: liveWg.backend?.isWebGPUBackend === true || liveWg.backend?.constructor?.name === "WebGPUBackend",
+              isFallbackAdapter: false,
+              maxColorAttachments: liveDev.limits.maxColorAttachments ?? 4,
+              maxColorAttachmentBytesPerSample: liveDev.limits.maxColorAttachmentBytesPerSample ?? 32,
+              maxTextureDimension2D: liveMaxDim,
+            };
+          } else {
+            const c = document.createElement("canvas"); c.width = Math.min(bakeDim, 1024); c.height = Math.min(bakeDim, 1024);
+            sess.webgpuHandle = await createWebGpuBakeHandle(c, c.width, c.height);
+            sess.webgpuHandle.renderer.__t2aCaptureRenderer = true;
+            sess.ownedWgRenderer = sess.webgpuHandle.renderer;
+          }
           sess.wgBaker = new WebGpuBaker(sess.webgpuHandle);
         }
         res = await sess.wgBaker.bakeNodeMaterialMeshes(grp.meshes, grp.material, bakeOpts, grp.materialId);
@@ -312,26 +332,28 @@ globalThis.__T2A_RUST_BRIDGE__ = {
             sess.glBaker = new WebGl2Baker(sess.ownedGlRenderer);
           }
         }
-        res = sess.glBaker.bakeMaterialMeshes(grp.meshes, grp.material, bakeOpts, grp.materialId);
+        res = await sess.glBaker.bakeMaterialMeshes(grp.meshes, grp.material, bakeOpts, grp.materialId);
       }
     } finally {
       if (harness.renderer) harness.renderer.__t2aCaptureRenderer = prevCap;
     }
 
+    const streamed = !!res.streamedChannels;
     const preDs = !!res.preDownsampled;
-    const doDs = !preDs && downsample && res.ssaaFactor > 1;
+    const doDs = !streamed && !preDs && downsample && res.ssaaFactor > 1;
     const baseColor = doDs ? downsampleRgba(res.baseColor, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : res.baseColor;
     const normal = doDs ? downsampleNormal(res.normal, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : res.normal;
     const orm = doDs ? downsampleRgba(res.orm, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : res.orm;
     const emissive = doDs ? downsampleRgba(res.emissive, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : res.emissive;
     const coverage = doDs ? downsampleRgba(res.coverage, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : res.coverage;
     const extraBufs = {}, extraNames = Object.keys(res.extraChannels || {});
-    for (const k of extraNames) {
-      const raw = res.extraChannels[k];
-      extraBufs[k] = doDs ? (k === "clearcoatNormal" ? downsampleNormal(raw, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : downsampleRgba(raw, res.bakeWidth, res.bakeHeight, res.ssaaFactor)) : raw;
+    if (!streamed) {
+      for (const k of extraNames) {
+        const raw = res.extraChannels[k];
+        extraBufs[k] = doDs ? (k === "clearcoatNormal" ? downsampleNormal(raw, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : downsampleRgba(raw, res.bakeWidth, res.bakeHeight, res.ssaaFactor)) : raw;
+      }
     }
 
-    const uploadBase = opts.uploadBaseUrl ?? sess.options.uploadBaseUrl ?? null;
     const meta = {
       materialId: res.materialId, materialName: res.materialName, sourceMaterialType: res.sourceMaterialType,
       rendererPath: res.rendererPath, width: res.width, height: res.height,
@@ -349,12 +371,14 @@ globalThis.__T2A_RUST_BRIDGE__ = {
     };
 
     if (uploadBase) {
-      await uploadChannelBinary(uploadBase, index, "baseColor", baseColor);
-      await uploadChannelBinary(uploadBase, index, "normal", normal);
-      await uploadChannelBinary(uploadBase, index, "orm", orm);
-      await uploadChannelBinary(uploadBase, index, "emissive", emissive);
-      await uploadChannelBinary(uploadBase, index, "coverage", coverage);
-      for (const k of extraNames) await uploadChannelBinary(uploadBase, index, k, extraBufs[k]);
+      if (!streamed) {
+        await uploadChannelBinary(uploadBase, index, "baseColor", baseColor);
+        await uploadChannelBinary(uploadBase, index, "normal", normal);
+        await uploadChannelBinary(uploadBase, index, "orm", orm);
+        await uploadChannelBinary(uploadBase, index, "emissive", emissive);
+        await uploadChannelBinary(uploadBase, index, "coverage", coverage);
+        for (const k of extraNames) await uploadChannelBinary(uploadBase, index, k, extraBufs[k]);
+      }
       return meta;
     }
     const extraB64 = {};

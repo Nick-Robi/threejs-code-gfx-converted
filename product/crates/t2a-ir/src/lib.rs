@@ -3,6 +3,7 @@ mod ast_visitor;
 pub mod fixtures;
 pub mod glsl_scan;
 pub mod hash;
+pub mod local_imports;
 pub mod profiles;
 pub mod studio_classifier;
 pub mod transpile;
@@ -17,6 +18,7 @@ pub use hash::{
     canonicalize_json, derive_asset_id, hash_headless_recipe, hash_source_code,
     normalize_source_newlines, sha256_hex, RecipeHashInput,
 };
+pub use local_imports::collect_imported_local_files;
 pub use profiles::{
     build_recommended_options, default_conversion_options, default_parity_thresholds,
     derive_asset_name_from_file, engine_target_profile, is_pinned_vendor_specifier,

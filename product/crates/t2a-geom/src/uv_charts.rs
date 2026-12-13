@@ -166,8 +166,12 @@ fn refine_and_project_chart(
     let too_stretched = tris.len() > 32 && (w / h).max(h / w) > ctx.opts.max_chart_aspect;
     let too_grazing = tris.len() > 12 && grazing_area > sum_area_3d * 0.08;
 
-    if depth < 6 && tris.len() > 2 && (has_flipped || self_overlap || too_deep || too_stretched || too_grazing) {
-        if depth <= 1 && (has_flipped || self_overlap || too_deep || too_grazing) {
+    let must_unfold = tris.len() > 1 && ((has_flipped && depth < 16) || (self_overlap && depth < 7));
+    let should_refine =
+        depth < 7 && tris.len() > 2 && (too_deep || too_stretched || too_grazing);
+
+    if must_unfold || should_refine {
+        if depth <= 1 && tris.len() >= 12 && (has_flipped || self_overlap || too_deep || too_grazing) {
             if let Some((cyl, cu, cv, cw, ch)) = try_fit_cylindrical_chart(
                 ctx.positions, ctx.indices, &tris, ctx.face_normals, ctx.face_areas,
             ) {
@@ -188,11 +192,7 @@ fn refine_and_project_chart(
         if left.is_empty() || right.is_empty() {
             left.clear();
             right.clear();
-            let (axis, pivot) = if w >= h {
-                (u_axis, 0.5 * (min_u + max_u))
-            } else {
-                (v_axis, 0.5 * (min_v + max_v))
-            };
+            let (axis, pivot) = if w >= h { (u_axis, 0.5 * (min_u + max_u)) } else { (v_axis, 0.5 * (min_v + max_v)) };
             for &f in &tris {
                 let base = f as usize * 3;
                 let mut sum = 0.0f32;
@@ -200,11 +200,7 @@ fn refine_and_project_chart(
                     let vi = ctx.indices[base + c] as usize * 3;
                     sum += GVec3::from_slice(&ctx.positions[vi..vi + 3]).dot(axis);
                 }
-                if sum / 3.0 <= pivot {
-                    left.push(f);
-                } else {
-                    right.push(f);
-                }
+                if sum / 3.0 <= pivot { left.push(f); } else { right.push(f); }
             }
         }
         if left.is_empty() || right.is_empty() {
@@ -217,13 +213,8 @@ fn refine_and_project_chart(
     }
 
     out.push(ProjectedChart {
-        part_idx: ctx.part_idx,
-        tris,
-        projection: ChartProjection::Planar { u_axis, v_axis },
-        min_u,
-        min_v,
-        metric_w: w,
-        metric_h: h,
+        part_idx: ctx.part_idx, tris, projection: ChartProjection::Planar { u_axis, v_axis },
+        min_u, min_v, metric_w: w, metric_h: h,
     });
 }
 

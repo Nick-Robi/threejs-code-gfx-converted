@@ -316,3 +316,28 @@ fn headless_recipe_and_deterministic_zip_allowlist() {
     assert!(!names.iter().any(|n| n.starts_with("qa-work") || n.starts_with("tmp-scratch") || n == "unlisted.txt"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn glb_image_dedup_never_aliases_srgb_and_linear_slots() {
+    let sub = make_watertight_cube_submesh("cube_cs", "m_cs", false);
+    let mut mat = make_baked_pbr_material("m_cs", "SameBytes", false);
+    let identical_png = encode_solid_png(8, 8, [255, 255, 255, 255]);
+    mat.textures_by_channel.clear();
+    mat.textures_by_channel.insert(BakeChannelKind::BaseColor, identical_png.clone());
+    mat.textures_by_channel.insert(BakeChannelKind::Orm, identical_png);
+    let skeleton = make_test_skeleton();
+    let glb = write_canonical_glb(&CanonicalGlbInput {
+        asset_name: "ColorSpaceTest",
+        skeleton: &skeleton,
+        submeshes: &[sub],
+        materials: &[mat],
+        generator: None,
+        include_source_uv: true,
+    })
+    .expect("canonical glb");
+    let doc = gltf::Gltf::from_slice(&glb.bytes).expect("parse glb");
+    let gmat = doc.materials().next().expect("material");
+    let bc_img = gmat.pbr_metallic_roughness().base_color_texture().unwrap().texture().source().index();
+    let mr_img = gmat.pbr_metallic_roughness().metallic_roughness_texture().unwrap().texture().source().index();
+    assert_ne!(bc_img, mr_img, "sRGB BaseColor and Non-Color ORM must not alias one glTF Image");
+}

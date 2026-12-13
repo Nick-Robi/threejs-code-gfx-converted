@@ -87,6 +87,7 @@ pub fn condition_raw_scene(
     let uv_opts = DualUvOptions {
         atlas_width: res,
         atlas_height: res,
+        padding_px: (res / 512).clamp(4, 16),
         ..DualUvOptions::default()
     };
     let mut uv_out = unwrap_and_pack_dual_uv(&topology_parts, &uv_opts);

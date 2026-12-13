@@ -19,7 +19,42 @@ export function fillConstantRgba(pixelCount, rgba) {
 }
 
 export const MAX_RAW_AOV_TEXELS = 4096 * 4096;
+export const MAX_TILE_DIM = 8192;
 export const STRIP_MAX_BYTES = 64 * 1024 * 1024;
+
+export function computeUvTileGrid(w, h, factor = 1, maxTileDim = MAX_TILE_DIM) {
+  const step = Math.max(factor, maxTileDim - (maxTileDim % factor));
+  const tilesX = Math.max(1, Math.ceil(w / step)), tilesY = Math.max(1, Math.ceil(h / step));
+  const specs = [];
+  for (let ty = 0; ty < tilesY; ty += 1) {
+    const y0 = ty * step, tileH = Math.min(step, h - y0);
+    for (let tx = 0; tx < tilesX; tx += 1) {
+      const x0 = tx * step, tileW = Math.min(step, w - x0);
+      specs.push({
+        tx, ty, x0, y0, tileW, tileH,
+        outX0: Math.floor(x0 / factor), outY0: Math.floor(y0 / factor),
+        outW: Math.floor(tileW / factor), outH: Math.floor(tileH / factor),
+      });
+    }
+  }
+  return { step, tilesX, tilesY, specs };
+}
+
+export function uvTileScaleBias(spec, fullW, fullH, originBottomLeft) {
+  const u0 = spec.x0 / fullW, u1 = (spec.x0 + spec.tileW) / fullW;
+  const vBot = originBottomLeft ? spec.y0 / fullH : 1 - (spec.y0 + spec.tileH) / fullH;
+  const vTop = originBottomLeft ? (spec.y0 + spec.tileH) / fullH : 1 - spec.y0 / fullH;
+  const sx = 2 / (u1 - u0), sy = 2 / (vTop - vBot);
+  return [sx, sy, -1 - u0 * sx, -1 - vBot * sy];
+}
+
+export function blitTileRgba(tile, tileW, tileH, dst, dstW, dstX0, dstY0) {
+  const rowLen = tileW * 4;
+  for (let r = 0; r < tileH; r += 1) {
+    const srcOff = r * rowLen;
+    dst.set(tile.subarray(srcOff, srcOff + rowLen), ((dstY0 + r) * dstW + dstX0) * 4);
+  }
+}
 
 export function computeAlignedStripRows(w, h, factor = 1) {
   const rawRows = Math.max(factor, Math.floor(STRIP_MAX_BYTES / Math.max(16, w * 16)));
@@ -262,7 +297,17 @@ export class WebGlJfa {
       this.copyMat.uniforms.uSourceTex.value = srcTex; this.quad.material = this.copyMat;
       renderer.setRenderTarget(this.resolveTarget); renderer.render(this.scene, this.camera);
       const out = new Float32Array(this.width * this.height * 4);
-      renderer.readRenderTargetPixels(this.resolveTarget, 0, 0, this.width, this.height, out);
+      const stepRows = computeAlignedStripRows(this.width, this.height, 1);
+      if (stepRows >= this.height) {
+        renderer.readRenderTargetPixels(this.resolveTarget, 0, 0, this.width, this.height, out);
+      } else {
+        const strip = new Float32Array(this.width * stepRows * 4);
+        for (let y0 = 0; y0 < this.height; y0 += stepRows) {
+          const rows = Math.min(stepRows, this.height - y0);
+          renderer.readRenderTargetPixels(this.resolveTarget, 0, y0, this.width, rows, strip);
+          out.set(strip.subarray(0, this.width * rows * 4), y0 * this.width * 4);
+        }
+      }
       return out;
     } finally {
       renderer.setRenderTarget(rt); renderer.toneMapping = tm; renderer.autoClear = ac;

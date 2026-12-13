@@ -173,10 +173,11 @@ pub async fn run_gold_suite(opts: &GoldSuiteOptions) -> T2aResult<GoldSuiteRepor
         let mut pipe_req = PipelineRunRequest::new(
             format!("gold-{}", loaded.descriptor.id),
             loaded.source,
-            loaded.descriptor.file_name.clone(),
+            loaded.entry_rel_path,
             conv_opts,
             run_dir,
         );
+        pipe_req.extra_files = loaded.extra_files;
         pipe_req.asset_name = Some(loaded.descriptor.id.clone());
         pipe_req.enable_blender = false;
 

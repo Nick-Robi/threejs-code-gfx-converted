@@ -22,6 +22,7 @@ pub enum Commands {
     GoldSuite(GoldSuiteArgs),
     Serve(ServeArgs),
     EmitColabBatch(EmitColabBatchArgs),
+    RenderGlb(RenderGlbArgs),
 }
 
 #[derive(Debug, Args)]
@@ -63,6 +64,10 @@ pub struct ConvertArgs {
     pub no_blender: bool,
     #[arg(long, default_value_t = false)]
     pub no_qa: bool,
+    #[arg(long, default_value_t = 512)]
+    pub capture_res: u32,
+    #[arg(long)]
+    pub hero_res: Option<u32>,
 }
 
 #[derive(Debug, Args)]
@@ -119,6 +124,15 @@ pub struct EmitColabBatchArgs {
     pub bake_ao: bool,
     #[arg(long, default_value_t = 1800)]
     pub timeout: u32,
+}
+
+#[derive(Debug, Args)]
+pub struct RenderGlbArgs {
+    pub input: PathBuf,
+    #[arg(long, alias = "out-dir")]
+    pub out: PathBuf,
+    #[arg(long, alias = "resolution", default_value_t = 2048)]
+    pub res: u32,
 }
 
 pub fn parse_resolution(val: u32) -> Result<TextureResolution> {

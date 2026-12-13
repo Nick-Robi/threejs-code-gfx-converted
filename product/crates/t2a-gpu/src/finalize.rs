@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+use rayon::prelude::*;
 use t2a_types::{
     BakeChannelKind, BakedMaterialIr, ConditionedSubmeshData, EncodedMaterialTextures,
     MaterialAlphaMode, MaterialRendererPath, RawBakedAovBuffers, T2aError, T2aResult,
@@ -217,35 +218,56 @@ impl MaterialFinalizer {
             meta.pbr.extensions.emissive_strength.unwrap_or(1.0)
         };
 
-        let mut textures_by_channel = BTreeMap::new();
-        let mut channels = Vec::new();
-        let mut push_png = |kind: BakeChannelKind, rgba: Vec<u8>| -> T2aResult<()> {
-            let png = encode_rgba8_png(&rgba, out_w, out_h)?;
-            channels.push(make_descriptor(&meta.material_id, &opts.uri_prefix, kind, out_w, out_h, meta.ssaa_factor, &png));
-            textures_by_channel.insert(kind, png);
-            Ok(())
-        };
-
         let base_kind = if is_unlit { BakeChannelKind::Unlit } else { BakeChannelKind::BaseColor };
-        push_png(base_kind, encode_linear_rgba_to_u8(&base_f, !meta.base_color_is_srgb, 1.0, force_opaque))?;
+        let mut jobs: Vec<(BakeChannelKind, &[f32], bool, f32, bool)> = vec![(
+            base_kind,
+            base_f.as_slice(),
+            !meta.base_color_is_srgb,
+            1.0,
+            force_opaque,
+        )];
         if !is_unlit {
-            push_png(BakeChannelKind::Normal, encode_linear_rgba_to_u8(&norm_f, false, 1.0, true))?;
-            push_png(BakeChannelKind::Orm, encode_linear_rgba_to_u8(&orm_f, false, 1.0, true))?;
+            jobs.push((BakeChannelKind::Normal, norm_f.as_slice(), false, 1.0, true));
+            jobs.push((BakeChannelKind::Orm, orm_f.as_slice(), false, 1.0, true));
         }
         if has_emissive || opts.include_empty_emissive {
-            push_png(BakeChannelKind::Emissive, encode_linear_rgba_to_u8(&emit_f, true, emissive_scale, true))?;
+            jobs.push((BakeChannelKind::Emissive, emit_f.as_slice(), true, emissive_scale, true));
         }
-        if let Some(cov_data) = cov_f {
-            push_png(BakeChannelKind::Coverage, encode_linear_rgba_to_u8(&cov_data, false, 1.0, false))?;
+        if let Some(ref cov_data) = cov_f {
+            jobs.push((BakeChannelKind::Coverage, cov_data.as_slice(), false, 1.0, false));
         }
-        for (kind, data) in extra_f {
-            let rgba = encode_linear_rgba_to_u8(
-                &data,
+        for &(kind, ref data) in &extra_f {
+            jobs.push((
+                kind,
+                data.as_slice(),
                 channel_uses_srgb_rgb(kind),
                 1.0,
                 extra_channel_force_opaque(kind),
-            );
-            push_png(kind, rgba)?;
+            ));
+        }
+        let encoded_channels = jobs
+            .into_par_iter()
+            .map(|(kind, floats, srgb, scale, opaque)| -> T2aResult<_> {
+                let rgba = encode_linear_rgba_to_u8(floats, srgb, scale, opaque);
+                let png = encode_rgba8_png(&rgba, out_w, out_h)?;
+                let desc = make_descriptor(
+                    &meta.material_id,
+                    &opts.uri_prefix,
+                    kind,
+                    out_w,
+                    out_h,
+                    meta.ssaa_factor,
+                    &png,
+                );
+                Ok((kind, desc, png))
+            })
+            .collect::<T2aResult<Vec<_>>>()?;
+
+        let mut textures_by_channel = BTreeMap::new();
+        let mut channels = Vec::with_capacity(encoded_channels.len());
+        for (kind, desc, png) in encoded_channels {
+            channels.push(desc);
+            textures_by_channel.insert(kind, png);
         }
 
         let mut extensions = meta.pbr.extensions.clone();

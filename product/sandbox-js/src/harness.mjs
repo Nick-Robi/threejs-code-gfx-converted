@@ -254,8 +254,15 @@ export function installHarness(rawConfig) {
     if (!ns || !ns.WebGPURenderer || !navigator.gpu) return h.createHostWebGLRenderer(w, ht);
     const adapter = await navigator.gpu.requestAdapter();
     if (!adapter) return h.createHostWebGLRenderer(w, ht);
+    const lim = adapter.limits ?? {};
+    const reqLimits = {};
+    if ((lim.maxColorAttachmentBytesPerSample ?? 32) > 32) reqLimits.maxColorAttachmentBytesPerSample = Math.min(128, lim.maxColorAttachmentBytesPerSample);
+    if ((lim.maxTextureDimension2D ?? 8192) > 8192) reqLimits.maxTextureDimension2D = Math.min(16384, lim.maxTextureDimension2D);
+    if ((lim.maxBufferSize ?? 268435456) > 268435456) reqLimits.maxBufferSize = Math.min(2147483648, lim.maxBufferSize);
+    if ((lim.maxStorageBufferBindingSize ?? 134217728) > 134217728) reqLimits.maxStorageBufferBindingSize = Math.min(1073741824, lim.maxStorageBufferBindingSize);
     let device = null;
-    try { device = await adapter.requestDevice(); } catch { return h.createHostWebGLRenderer(w, ht); }
+    try { device = await adapter.requestDevice(Object.keys(reqLimits).length > 0 ? { requiredLimits: reqLimits } : undefined); }
+    catch { try { device = await adapter.requestDevice(); } catch { return h.createHostWebGLRenderer(w, ht); } }
     const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = ht;
     (document.getElementById("t2a-root") || document.body).appendChild(canvas);
     const r = new ns.WebGPURenderer({ canvas, device, antialias: false, alpha: true });

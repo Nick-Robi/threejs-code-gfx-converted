@@ -161,10 +161,10 @@ fn select_best_adapter() -> Option<wgpu::Adapter> {
 fn build_safe_limits(adapter_limits: &wgpu::Limits) -> wgpu::Limits {
     wgpu::Limits {
         max_texture_dimension_2d: adapter_limits.max_texture_dimension_2d.min(16_384),
-        max_buffer_size: adapter_limits.max_buffer_size.min(1024 * 1024 * 1024),
+        max_buffer_size: adapter_limits.max_buffer_size.min(2 * 1024 * 1024 * 1024),
         max_storage_buffer_binding_size: adapter_limits
             .max_storage_buffer_binding_size
-            .min(512 * 1024 * 1024),
+            .min(2_147_483_644),
         max_compute_workgroups_per_dimension: adapter_limits.max_compute_workgroups_per_dimension,
         ..wgpu::Limits::default()
     }

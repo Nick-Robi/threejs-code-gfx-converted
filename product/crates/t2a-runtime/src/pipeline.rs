@@ -9,10 +9,10 @@ use t2a_ir::{
     derive_asset_name_from_file, sanitize_entry_rel_path, validate_asset_ir,
     validate_conversion_options,
 };
-use t2a_qa::{evaluate_parity_directories_with_options, ParityEvalOptions};
+use t2a_qa::{evaluate_parity_directories_with_options, ParityEvalOptions, DEFAULT_PPD};
 use t2a_sandbox::{
-    capture_glb_views, CaptureViewsOptions, ExtractSceneOptions, SandboxLaunchOptions,
-    SandboxSession,
+    capture_glb_showcase_renders, capture_glb_views, CaptureViewsOptions, ExtractSceneOptions,
+    SandboxLaunchOptions, SandboxSession,
 };
 use t2a_types::{
     AssetIr, Box3Bounds, EngineTarget, JobEvent, JobStage, JobStatus, ParityComparisonMode,
@@ -186,9 +186,11 @@ pub async fn run_conversion_pipeline(
         capture_glb_views(&export_out.canonical_glb_path, &cand_dir, &cand_opts).await?;
 
         let thresholds = default_parity_thresholds(ParityComparisonMode::SameRenderer);
+        let scaled_ppd = DEFAULT_PPD * (f64::from(req.capture_width.max(128)) / 512.0);
         let eval_opts = ParityEvalOptions {
             asset_id: asset_id.clone(),
             target: EngineTarget::CanonicalGlb,
+            ppd: scaled_ppd,
             ..ParityEvalOptions::default()
         };
         let qa_ref = ref_dir.clone();
@@ -209,6 +211,20 @@ pub async fn run_conversion_pipeline(
         (Some(report), sheet.is_file().then_some(sheet))
     } else {
         (None, None)
+    };
+
+    let showcase_render_paths = if let Some(hero_res) = req.hero_render_res.filter(|&r| r >= 256) {
+        ensure_not_cancelled(cancel, "showcase-renders")?;
+        let renders_dir = req.output_dir.join("renders");
+        capture_glb_showcase_renders(
+            &export_out.canonical_glb_path,
+            &renders_dir,
+            hero_res,
+            candidate_framing_bounds,
+        )
+        .await?
+    } else {
+        Vec::new()
     };
 
     ensure_not_cancelled(cancel, "package")?;
@@ -250,6 +266,7 @@ pub async fn run_conversion_pipeline(
         zip_sha256: zip_res.sha256,
         parity_report,
         contact_sheet_path,
+        showcase_render_paths,
         blender_audit: export_out.blender_audit,
         recipe,
         gpu_adapter: bake_out.native_gpu,

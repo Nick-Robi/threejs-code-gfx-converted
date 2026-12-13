@@ -52,6 +52,7 @@ pub struct PipelineRunRequest {
     pub enable_blender: bool,
     pub capture_width: u32,
     pub capture_height: u32,
+    pub hero_render_res: Option<u32>,
     pub start_seq: u64,
     pub cancel_token: Option<CancelToken>,
 }
@@ -75,6 +76,7 @@ impl PipelineRunRequest {
             enable_blender: true,
             capture_width: 512,
             capture_height: 512,
+            hero_render_res: None,
             start_seq: 1,
             cancel_token: None,
         }
@@ -95,6 +97,8 @@ pub struct PipelineRunResult {
     pub parity_report: Option<ParityReport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contact_sheet_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub showcase_render_paths: Vec<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blender_audit: Option<BlenderAuditReport>,
     pub recipe: HeadlessRecipe,

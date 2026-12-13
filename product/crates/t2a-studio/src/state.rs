@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -68,6 +68,7 @@ pub struct StudioState {
     pub selected_fixture_id: String,
     pub entry_file: String,
     pub source_code: String,
+    pub extra_files: BTreeMap<String, String>,
     pub active_code_line: usize,
     pub analysis: Option<StaticCodeAnalysisResult>,
     pub analysis_error: Option<String>,
@@ -118,6 +119,7 @@ impl StudioState {
             selected_fixture_id: default_id.clone(),
             entry_file: "scene.tsx".to_string(),
             source_code: String::new(),
+            extra_files: BTreeMap::new(),
             active_code_line: 0,
             analysis: None,
             analysis_error: None,
@@ -168,8 +170,13 @@ impl StudioState {
         self.selected_fixture_id = fixture_id.to_string();
         match load_gold_fixture_source(fixture_id) {
             Ok(loaded) => {
-                self.entry_file = loaded.descriptor.file_name;
+                self.entry_file = if loaded.extra_files.is_empty() {
+                    loaded.descriptor.file_name
+                } else {
+                    loaded.entry_rel_path
+                };
                 self.source_code = loaded.source;
+                self.extra_files = loaded.extra_files;
                 self.active_code_line = 0;
                 self.reanalyze_code();
             }
@@ -297,6 +304,7 @@ impl StudioState {
             source_code: self.source_code.clone(),
             entry_file: self.entry_file.clone(),
             options: self.options.clone(),
+            extra_files: self.extra_files.clone(),
         }
     }
 

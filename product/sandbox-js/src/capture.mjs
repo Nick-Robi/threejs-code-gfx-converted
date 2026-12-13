@@ -1,6 +1,7 @@
-import { GLTFLoader, RoomEnvironment, THREE, THREE_WEBGPU } from "./vendor_refs.mjs";
+import { RoomEnvironment, THREE, THREE_WEBGPU } from "./vendor_refs.mjs";
 import { fromBase64, realSetTimeout } from "./clock.mjs";
 import { createWebGpuBakeHandle } from "./bake_webgpu.mjs";
+import { loadGlbForRenderer } from "./glb_stream_loader.mjs";
 import { boostTexturesForBake } from "./material_meta.mjs";
 import {
   VIEW_SPECS,
@@ -10,6 +11,7 @@ import {
   createWebGlDiagnosticMaterial,
   createWebGpuDiagnosticMaterial,
   encodeFloatFrameToPng,
+  findDenseMacroTarget,
   readWebGlCanvasToPng,
 } from "./capture_helpers.mjs";
 
@@ -225,30 +227,118 @@ export async function captureLiveViews(opts = {}) {
 }
 
 export async function captureGlbViews(url, opts = {}) {
-  const gltf = await new GLTFLoader().loadAsync(url);
-  const scene = new THREE.Scene(); scene.add(gltf.scene);
+  const w = opts.width || 512, ht = opts.height || 512;
   if (opts.useWebGpu) {
     const h = globalThis.__T2A_HARNESS__;
     if (h && h.isWebGpu && h.renderer && h.renderer.isWebGPURenderer) {
-      try { return await renderSceneViews(scene, h.renderer, true, opts, true); } catch {
+      let loaded = null;
+      try {
+        loaded = await loadGlbForRenderer(url, h.renderer);
+        const scene = new THREE.Scene(); scene.add(loaded.gltf.scene);
+        return await renderSceneViews(scene, h.renderer, true, opts, true);
+      } catch {
         // WHY(compat): Fall through from `renderSceneViews` to fresh WebGPU device or WebGL2 if live renderer cannot render GLB.
-      }
+      } finally { loaded?.disposeTextures(); }
     }
-    const w = opts.width || 512, ht = opts.height || 512;
     const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = ht; document.body.appendChild(canvas);
     try {
       const handle = await createWebGpuBakeHandle(canvas, w, ht);
-      try { return await renderSceneViews(scene, handle.renderer, true, opts, true); }
-      finally { handle.renderer.dispose(); }
+      let loaded = null;
+      try {
+        loaded = await loadGlbForRenderer(url, handle.renderer);
+        const scene = new THREE.Scene(); scene.add(loaded.gltf.scene);
+        return await renderSceneViews(scene, handle.renderer, true, opts, true);
+      } finally {
+        loaded?.disposeTextures();
+        handle.renderer.dispose();
+      }
     } catch {
       // WHY(compat): Fall back to `captureWebGlWithRecovery` WebGL2 capture if WebGPU device creation fails on this host.
     } finally { canvas.remove(); }
   }
-  return captureWebGlWithRecovery(scene, opts, null, true);
+  const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = ht; document.body.appendChild(canvas);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
+  renderer.__t2aCaptureRenderer = true; renderer.setPixelRatio(1); renderer.setSize(w, ht, false);
+  let loaded = null;
+  try {
+    loaded = await loadGlbForRenderer(url, renderer);
+    const scene = new THREE.Scene(); scene.add(loaded.gltf.scene);
+    return await renderSceneViews(scene, renderer, false, opts, true);
+  } finally {
+    loaded?.disposeTextures();
+    renderer.dispose();
+    canvas.remove();
+  }
 }
 
 export async function captureGlbBytes(b64, opts = {}) {
   const url = URL.createObjectURL(new Blob([fromBase64(b64)], { type: "model/gltf-binary" }));
   try { return await captureGlbViews(url, opts); }
   finally { URL.revokeObjectURL(url); }
+}
+
+export async function captureShowcaseViews(url, opts = {}) {
+  const w = opts.width || 2048, h = opts.height || 2048;
+  const bgHex = typeof opts.backgroundHex === "number" ? opts.backgroundHex : 0x12161f;
+  const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h; document.body.appendChild(canvas);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
+  renderer.__t2aCaptureRenderer = true; renderer.setPixelRatio(1); renderer.setSize(w, h, false);
+  renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.06;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  const loaded = await loadGlbForRenderer(url, renderer);
+  const scene = new THREE.Scene();
+  scene.add(loaded.gltf.scene);
+  scene.updateMatrixWorld(true);
+  const meshes = collectRenderableMeshes(scene, new Set());
+  const bounds = computeAssetBounds(meshes, opts.framingBounds);
+  const sphere = new THREE.Sphere(); bounds.getBoundingSphere(sphere);
+  const center = sphere.center.clone(), radius = Math.max(0.05, sphere.radius);
+  const macroTarget = findDenseMacroTarget(meshes, center, radius);
+  const maxAniso = typeof renderer.capabilities?.getMaxAnisotropy === "function" ? renderer.capabilities.getMaxAnisotropy() : 16;
+  const restoreAniso = [], seenMats = new Set();
+  for (const m of meshes) {
+    const arr = Array.isArray(m.material) ? m.material : [m.material];
+    for (const mat of arr) if (mat && !seenMats.has(mat)) { seenMats.add(mat); restoreAniso.push(boostTexturesForBake(mat, maxAniso)); }
+  }
+  const pmrem = new THREE.PMREMGenerator(renderer), roomEnv = new RoomEnvironment(), envRt = pmrem.fromScene(roomEnv, 0.035);
+  scene.environment = envRt.texture;
+  scene.background = new THREE.Color(bgHex);
+  renderer.setClearColor(bgHex, 1);
+
+  const keyLight = new THREE.DirectionalLight(0xfff6ea, 1.45);
+  const fillLight = new THREE.DirectionalLight(0xbad4ff, 0.42);
+  const rimLight = new THREE.DirectionalLight(0xffe8c8, 1.05);
+  scene.add(keyLight, fillLight, rimLight);
+
+  const outCanvas = document.createElement("canvas"); outCanvas.width = w; outCanvas.height = h;
+  const outCtx = outCanvas.getContext("2d");
+  const scratch = new Uint8Array(w * h * 4);
+  const shots = [
+    { fileName: "hero_three_quarter.png", view: "hero-three-quarter", target: center, rad: radius * 0.80, fov: 30, dir: [0.58, 0.34, 0.74], exp: 1.06, envInt: 0.92, key: [2.6, 3.2, 2.4, 1.45], fill: [-2.8, 1.4, 1.8, 0.42], rim: [-1.8, 2.4, -2.8, 1.05] },
+    { fileName: "macro_detail.png", view: "macro-detail", target: macroTarget, rad: radius * 0.31, fov: 24, dir: [0.46, 0.24, 0.85], exp: 1.08, envInt: 0.90, key: [2.4, 2.8, 2.6, 1.55], fill: [-2.6, 1.2, 1.6, 0.40], rim: [-1.5, 2.2, -2.5, 1.10] },
+    { fileName: "macro_raking_normal.png", view: "macro-raking-normal", target: macroTarget, rad: radius * 0.29, fov: 23, dir: [-0.38, 0.20, 0.90], exp: 1.12, envInt: 0.42, key: [3.4, 0.55, 0.65, 2.75], fill: [-2.4, 0.9, 1.5, 0.24], rim: [0.4, 2.5, -2.6, 1.35] },
+  ];
+  const frames = [];
+  try {
+    for (const s of shots) {
+      scene.environmentIntensity = s.envInt;
+      renderer.toneMappingExposure = s.exp;
+      keyLight.position.set(center.x + s.key[0] * radius, center.y + s.key[1] * radius, center.z + s.key[2] * radius); keyLight.intensity = s.key[3];
+      fillLight.position.set(center.x + s.fill[0] * radius, center.y + s.fill[1] * radius, center.z + s.fill[2] * radius); fillLight.intensity = s.fill[3];
+      rimLight.position.set(center.x + s.rim[0] * radius, center.y + s.rim[1] * radius, center.z + s.rim[2] * radius); rimLight.intensity = s.rim[3];
+      const cam = buildViewCamera({ projection: "perspective", direction: s.dir, up: [0, 1, 0], fovDeg: s.fov }, s.target, s.rad, w, h);
+      renderer.setRenderTarget(null); renderer.render(scene, cam);
+      frames.push({ fileName: s.fileName, view: s.view, dataUrl: readWebGlCanvasToPng(renderer, outCanvas, outCtx, scratch, w, h) });
+    }
+  } finally {
+    for (const r of restoreAniso) r();
+    loaded.disposeTextures();
+    envRt.dispose(); pmrem.dispose(); roomEnv.dispose();
+    renderer.dispose(); canvas.remove();
+  }
+  return {
+    width: w, height: h,
+    assetBounds: { min: [bounds.min.x, bounds.min.y, bounds.min.z], max: [bounds.max.x, bounds.max.y, bounds.max.z] },
+    imagesByPass: { lit: frames },
+  };
 }

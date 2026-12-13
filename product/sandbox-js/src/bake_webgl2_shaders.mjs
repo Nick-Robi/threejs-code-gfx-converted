@@ -3,6 +3,7 @@ import { THREE } from "./vendor_refs.mjs";
 const VERT_HEADER = `
 attribute vec2 aBakeUv;
 attribute vec4 aBakeTangent;
+uniform vec4 uT2aUvScaleBias;
 varying vec3 vT2aGeoNormal;
 varying vec3 vT2aGeoTangent;
 varying float vT2aTangentSign;
@@ -71,6 +72,8 @@ vec3 t2aProjectToTangentSpace(vec3 perturbedN) {
   vec3 tVec; vec3 bVec; vec3 gN;
   t2aComputeBakeTbn(tVec, bVec, gN);
   vec3 pN = normalize(perturbedN);
+  float nDot = dot(pN, gN);
+  if (nDot < 0.0) pN -= 2.0 * nDot * gN;
   return normalize(vec3(dot(pN, tVec), dot(pN, bVec), dot(pN, gN))) * 0.5 + 0.5;
 }
 vec2 t2aProjectAnisoToBakeTangent(vec3 anisoWorld) {
@@ -194,7 +197,7 @@ export function usesDirectFragColor(mat) {
 function appendUvGlPos(src, extraLines = "") {
   const last = src.lastIndexOf("}");
   if (last === -1) return src;
-  return src.slice(0, last) + `\n${extraLines}\n  gl_Position = vec4(aBakeUv * 2.0 - 1.0, 0.0, 1.0);\n}` + src.slice(last + 1);
+  return src.slice(0, last) + `\n${extraLines}\n  gl_Position = vec4(aBakeUv * uT2aUvScaleBias.xy + uT2aUvScaleBias.zw, 0.0, 1.0);\n}` + src.slice(last + 1);
 }
 
 function insertAfterVersion(src, header) {
@@ -202,12 +205,14 @@ function insertAfterVersion(src, header) {
   return m ? m[1] + header + src.slice(m[1].length) : header + src;
 }
 
-function patchCustomShaderMaterial(cloned, orig) {
+function patchCustomShaderMaterial(cloned, orig, scaleBiasUniform) {
   const isGlsl3 = orig.isRawShaderMaterial === true && cloned.glslVersion === THREE.GLSL3;
-  const attrDecl = isGlsl3 ? "in vec2 aBakeUv;\n" : "attribute vec2 aBakeUv;\n";
+  const attrDecl = (isGlsl3 ? "in vec2 aBakeUv;\n" : "attribute vec2 aBakeUv;\n") + "uniform vec4 uT2aUvScaleBias;\n";
   let vs = cloned.vertexShader;
   let fs = cloned.fragmentShader;
   if (!/\baBakeUv\b/.test(vs)) vs = insertAfterVersion(vs, attrDecl);
+  else if (!/\buT2aUvScaleBias\b/.test(vs)) vs = insertAfterVersion(vs, "uniform vec4 uT2aUvScaleBias;\n");
+  cloned.uniforms = Object.assign({}, cloned.uniforms || {}, { uT2aUvScaleBias: scaleBiasUniform });
   const usesCamPos = !orig.isRawShaderMaterial && /\bcameraPosition\b/.test(fs + "\n" + vs);
   let extraVert = "";
   if (usesCamPos) {
@@ -269,20 +274,21 @@ vec4 t2aCovVal = vec4(1.0, 1.0, 1.0, 1.0);
 ${outBlock}`;
 }
 
-export function createPatchedBakeMaterial(orig, cat, useMrt, chanUniform) {
+export function createPatchedBakeMaterial(orig, cat, useMrt, chanUniform, scaleBiasUniform = { value: new THREE.Vector4(2, 2, -1, -1) }) {
   const mat = orig.clone();
   const origObc = orig.onBeforeCompile;
   const cacheKey = orig.customProgramCacheKey?.() ?? orig.type;
   mat.side = THREE.DoubleSide; mat.depthTest = false; mat.depthWrite = false;
   mat.transparent = false; mat.blending = THREE.NoBlending; mat.alphaTest = 0;
   if (cat === "custom-shader") {
-    patchCustomShaderMaterial(mat, orig);
+    patchCustomShaderMaterial(mat, orig, scaleBiasUniform);
     return mat;
   }
   mat.customProgramCacheKey = () => `t2a-uvbake-${cat}-${useMrt ? "mrt5" : "mp"}-${cacheKey}`;
   mat.onBeforeCompile = (shader, r) => {
     if (typeof origObc === "function" && origObc !== THREE.Material.prototype.onBeforeCompile) origObc.call(mat, shader, r);
     shader.uniforms.uT2aBakeChannel = chanUniform;
+    shader.uniforms.uT2aUvScaleBias = scaleBiasUniform;
     shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>\n${VERT_HEADER}`);
     const isLit = cat === "pbr-standard" || cat === "classic-lit";
     if (isLit && shader.vertexShader.includes("#include <worldpos_vertex>")) {

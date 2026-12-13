@@ -51,12 +51,35 @@ def _trace_source(socket, depth=8):
             if res[0] is not None: return res
     return None, None, None
 
-def read_image_rgba(image):
+def read_image_rgba(image, cache=None):
+    if image is None: return None
+    key = image.name
+    if cache is not None and key in cache: return cache[key]
     w, h = int(image.size[0]), int(image.size[1])
     if w <= 0 or h <= 0: return None
     buf = np.empty(w * h * 4, dtype=np.float32)
     image.pixels.foreach_get(buf)
-    return buf.reshape((h, w, 4))
+    arr = buf.reshape((h, w, 4))
+    if cache is not None: cache[key] = arr
+    return arr
+
+def _packed_png8_bytes(img, hw):
+    pf = getattr(img, "packed_file", None) if img is not None else None
+    if pf is None or (int(img.size[1]), int(img.size[0])) != hw: return None
+    raw = bytes(pf.data)
+    return raw if len(raw) >= 26 and raw[:8] == b"\x89PNG\r\n\x1a\n" and raw[12:16] == b"IHDR" and raw[24] == 8 else None
+
+def _socket_png_passthrough(socket, hw):
+    img, ch, fac = _trace_source(socket)
+    return _packed_png8_bytes(img, hw) if (img is not None and ch is None and fac is None) else None
+
+def _orm_png_passthrough(occ_sock, rgh_sock, met_sock, hw):
+    o_img, o_ch, o_fac = _trace_source(occ_sock)
+    r_img, r_ch, r_fac = _trace_source(rgh_sock)
+    m_img, m_ch, m_fac = _trace_source(met_sock)
+    if o_img is not None and o_img == r_img == m_img and (o_ch, r_ch, m_ch) == (0, 1, 2) and o_fac is None and r_fac is None and m_fac is None:
+        return _packed_png8_bytes(o_img, hw)
+    return None
 
 def resize_rgba(arr, target_h, target_w, is_normal=False):
     src_h, src_w = arr.shape[:2]
@@ -91,21 +114,26 @@ def save_png(arr_rgba, out_path, colorspace="Non-Color", alpha=True):
         bpy.data.images.remove(img)
     return out_path
 
-def _save_rel(arr, tex_dir, fname, out_dir, cs="Non-Color", alpha=False):
-    return os.path.relpath(save_png(arr, os.path.join(tex_dir, fname), cs, alpha), out_dir)
+def _save_rel(arr, tex_dir, fname, out_dir, cs="Non-Color", alpha=False, raw_png=None):
+    out_path = os.path.join(tex_dir, fname)
+    if raw_png is not None:
+        os.makedirs(os.path.dirname(out_path), exist_ok=True)
+        with open(out_path, "wb") as fh: fh.write(raw_png)
+        return os.path.relpath(out_path, out_dir)
+    return os.path.relpath(save_png(arr() if callable(arr) else arr, out_path, cs, alpha), out_dir)
 
-def _extract_channel(socket, hw, default_val):
+def _extract_channel(socket, hw, default_val, cache=None):
     img, ch, fac = _trace_source(socket)
-    rgba = read_image_rgba(img) if img is not None else None
+    rgba = read_image_rgba(img, cache) if img is not None else None
     if rgba is None: return np.full(hw, float(_socket_scalar(socket, default_val) if socket else default_val), dtype=np.float32)
     plane = resize_rgba(rgba, hw[0], hw[1])[:, :, ch if ch is not None else 0]
     if isinstance(fac, (int, float)): plane = plane * float(fac)
     elif isinstance(fac, tuple): plane = plane * float(fac[ch if ch is not None else 0])
     return np.clip(plane, 0.0, 1.0).astype(np.float32)
 
-def _extract_rgba(socket, hw, default_rgba, is_normal=False):
+def _extract_rgba(socket, hw, default_rgba, is_normal=False, cache=None):
     img, _, fac = _trace_source(socket)
-    rgba = read_image_rgba(img) if img is not None else None
+    rgba = read_image_rgba(img, cache) if img is not None else None
     if rgba is None:
         out = np.empty((hw[0], hw[1], 4), dtype=np.float32)
         out[:, :] = _socket_rgba(socket, default_rgba) if socket else default_rgba
@@ -114,7 +142,7 @@ def _extract_rgba(socket, hw, default_rgba, is_normal=False):
     if isinstance(fac, tuple) and not is_normal: out = out * np.array(fac, dtype=np.float32)[None, None, :]
     return np.clip(out, 0.0, 1.0).astype(np.float32)
 
-def extract_material_channels(mat, safe_name=None):
+def extract_material_channels(mat, safe_name=None, lazy=False):
     nt = mat.node_tree if mat and mat.node_tree else None
     bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None) if nt else None
     occ_sock = next((n.inputs["Occlusion"] for n in nt.nodes if n.type == "GROUP" and n.node_tree and "Occlusion" in n.inputs), None) if nt else None
@@ -126,18 +154,31 @@ def extract_material_channels(mat, safe_name=None):
         if img is not None and img.size[0] > 0 and img.size[1] > 0:
             found_tex, max_w, max_h = True, max(max_w, int(img.size[0])), max(max_h, int(img.size[1]))
     hw = (max_h, max_w) if found_tex else (64, 64)
+    bc_sock = bsdf.inputs.get("Base Color") if bsdf else None
+    nm_sock = bsdf.inputs.get("Normal") if bsdf else None
+    rg_sock = bsdf.inputs.get("Roughness") if bsdf else None
+    mt_sock = bsdf.inputs.get("Metallic") if bsdf else None
     em_sock = bsdf.inputs.get("Emission Color") if bsdf else None
     em_str = _socket_scalar(bsdf.inputs.get("Emission Strength"), 1.0) if (bsdf and "Emission Strength" in bsdf.inputs) else 1.0
     em_img, _, _ = _trace_source(em_sock)
     em_def = _socket_rgba(em_sock, (0.0, 0.0, 0.0, 1.0)) if em_sock else (0.0, 0.0, 0.0, 1.0)
     has_em = em_str > 0.0 and (em_img is not None or any(c > 1e-4 for c in em_def[:3]))
+    cache = {}
+    wrap = (lambda fn: fn) if lazy else (lambda fn: fn())
     return {
         "name": safe_name or sanitize_name(mat.name), "raw_name": mat.name, "resolution": [hw[1], hw[0]],
-        "base_color": _extract_rgba(bsdf.inputs.get("Base Color") if bsdf else None, hw, (0.8, 0.8, 0.8, 1.0)),
-        "normal_gl": _extract_rgba(bsdf.inputs.get("Normal") if bsdf else None, hw, (0.5, 0.5, 1.0, 1.0), is_normal=True),
-        "ao": _extract_channel(occ_sock, hw, 1.0), "roughness": _extract_channel(bsdf.inputs.get("Roughness") if bsdf else None, hw, 0.5),
-        "metallic": _extract_channel(bsdf.inputs.get("Metallic") if bsdf else None, hw, 0.0),
-        "emissive": _extract_rgba(em_sock, hw, (0.0, 0.0, 0.0, 1.0)) if has_em else None,
+        "base_color": wrap(lambda: _extract_rgba(bc_sock, hw, (0.8, 0.8, 0.8, 1.0), cache=cache)),
+        "normal_gl": wrap(lambda: _extract_rgba(nm_sock, hw, (0.5, 0.5, 1.0, 1.0), is_normal=True, cache=cache)),
+        "ao": wrap(lambda: _extract_channel(occ_sock, hw, 1.0, cache=cache)),
+        "roughness": wrap(lambda: _extract_channel(rg_sock, hw, 0.5, cache=cache)),
+        "metallic": wrap(lambda: _extract_channel(mt_sock, hw, 0.0, cache=cache)),
+        "emissive": (wrap(lambda: _extract_rgba(em_sock, hw, (0.0, 0.0, 0.0, 1.0), cache=cache)) if has_em else None),
+        "raw_png": {
+            "base_color": _socket_png_passthrough(bc_sock, hw),
+            "normal_gl": _socket_png_passthrough(nm_sock, hw),
+            "orm": _orm_png_passthrough(occ_sock, rg_sock, mt_sock, hw),
+            "emissive": _socket_png_passthrough(em_sock, hw) if (has_em and abs(em_str - 1.0) <= 1e-4) else None,
+        },
     }
 
 def _gray(plane):
@@ -208,28 +249,35 @@ def _write_unity_postprocessor(out_dir):
 def pack_ue5_textures(materials, out_dir):
     tex_dir, manifest, seen = os.path.join(out_dir, "textures"), {}, set()
     for mat in materials:
-        ch = extract_material_channels(mat, _unique_name(mat.name, seen))
-        stem, normal_dx = f"T_{ch['name']}", ch["normal_gl"].copy()
+        ch = extract_material_channels(mat, _unique_name(mat.name, seen), lazy=True)
+        raw = ch["raw_png"]
+        stem, normal_dx = f"T_{ch['name']}", ch["normal_gl"]().copy()
         normal_dx[:, :, 1] = 1.0 - normal_dx[:, :, 1]
-        orm = np.stack([ch["ao"], ch["roughness"], ch["metallic"], np.ones_like(ch["ao"], dtype=np.float32)], axis=-1)
-        entry = {"base_color": _save_rel(ch["base_color"], tex_dir, f"{stem}_BaseColor.png", out_dir, "sRGB", True), "normal_dx": _save_rel(normal_dx, tex_dir, f"{stem}_Normal_DX.png", out_dir), "orm": _save_rel(orm, tex_dir, f"{stem}_ORM.png", out_dir)}
-        if ch["emissive"] is not None: entry["emissive"] = _save_rel(ch["emissive"], tex_dir, f"{stem}_Emissive.png", out_dir, "sRGB", False)
+        mk_orm = lambda: np.stack([a := ch["ao"](), ch["roughness"](), ch["metallic"](), np.ones_like(a, dtype=np.float32)], axis=-1)
+        entry = {
+            "base_color": _save_rel(ch["base_color"], tex_dir, f"{stem}_BaseColor.png", out_dir, "sRGB", True, raw["base_color"]),
+            "normal_dx": _save_rel(normal_dx, tex_dir, f"{stem}_Normal_DX.png", out_dir),
+            "orm": _save_rel(mk_orm, tex_dir, f"{stem}_ORM.png", out_dir, raw_png=raw["orm"]),
+        }
+        if ch["emissive"] is not None: entry["emissive"] = _save_rel(ch["emissive"], tex_dir, f"{stem}_Emissive.png", out_dir, "sRGB", False, raw["emissive"])
         manifest[ch["name"]] = entry
     return {"materials": manifest, "import_script": _write_ue5_script(out_dir, manifest)}
 
 def pack_unity_textures(materials, out_dir):
     tex_dir, manifest, seen = os.path.join(out_dir, "textures"), {}, set()
     for mat in materials:
-        ch = extract_material_channels(mat, _unique_name(mat.name, seen))
-        stem, zeros, smooth = f"T_{ch['name']}", np.zeros_like(ch["roughness"], dtype=np.float32), 1.0 - ch["roughness"]
+        ch = extract_material_channels(mat, _unique_name(mat.name, seen), lazy=True)
+        raw = ch["raw_png"]
+        ao, rgh, met = ch["ao"](), ch["roughness"](), ch["metallic"]()
+        stem, zeros, smooth = f"T_{ch['name']}", np.zeros_like(rgh, dtype=np.float32), 1.0 - rgh
         entry = {
-            "base_map": _save_rel(ch["base_color"], tex_dir, f"{stem}_BaseMap.png", out_dir, "sRGB", True),
-            "normal_gl": _save_rel(ch["normal_gl"], tex_dir, f"{stem}_Normal_GL.png", out_dir),
-            "urp_metallic_smoothness": _save_rel(np.stack([ch["metallic"], zeros, zeros, smooth], axis=-1), tex_dir, f"{stem}_MetallicSmoothness.png", out_dir, "Non-Color", True),
-            "urp_ao": _save_rel(_gray(ch["ao"]), tex_dir, f"{stem}_AO.png", out_dir),
-            "hdrp_mask_map": _save_rel(np.stack([ch["metallic"], ch["ao"], zeros, smooth], axis=-1), tex_dir, f"{stem}_MaskMap.png", out_dir, "Non-Color", True),
+            "base_map": _save_rel(ch["base_color"], tex_dir, f"{stem}_BaseMap.png", out_dir, "sRGB", True, raw["base_color"]),
+            "normal_gl": _save_rel(ch["normal_gl"], tex_dir, f"{stem}_Normal_GL.png", out_dir, raw_png=raw["normal_gl"]),
+            "urp_metallic_smoothness": _save_rel(np.stack([met, zeros, zeros, smooth], axis=-1), tex_dir, f"{stem}_MetallicSmoothness.png", out_dir, "Non-Color", True),
+            "urp_ao": _save_rel(_gray(ao), tex_dir, f"{stem}_AO.png", out_dir),
+            "hdrp_mask_map": _save_rel(np.stack([met, ao, zeros, smooth], axis=-1), tex_dir, f"{stem}_MaskMap.png", out_dir, "Non-Color", True),
         }
-        if ch["emissive"] is not None: entry["emissive"] = _save_rel(ch["emissive"], tex_dir, f"{stem}_Emissive.png", out_dir, "sRGB", False)
+        if ch["emissive"] is not None: entry["emissive"] = _save_rel(ch["emissive"], tex_dir, f"{stem}_Emissive.png", out_dir, "sRGB", False, raw["emissive"])
         manifest[ch["name"]] = entry
     return {"materials": manifest, "postprocessor_script": _write_unity_postprocessor(out_dir)}
 

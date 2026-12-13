@@ -27,8 +27,8 @@ fn all_eight_gold_fixtures_load_analyze_and_transpile_cleanly() {
     let dir = resolve_fixtures_dir().expect("resolve product/fixtures");
     let discovered = discover_fixtures_in(&dir).expect("discover fixtures");
     let gold = gold_fixtures();
-    assert_eq!(gold.len(), 10, "expected all 10 registered gold fixtures");
-    assert!(discovered.len() >= 10, "expected at least 10 discovered fixtures");
+    assert_eq!(gold.len(), 18, "expected all 18 registered gold + ultra-HD fixtures");
+    assert!(discovered.len() >= 18, "expected at least 18 discovered fixtures");
 
     for desc in gold {
         let loaded = load_gold_fixture_source(&desc.id).expect("load fixture");
@@ -66,6 +66,17 @@ fn all_eight_gold_fixtures_load_analyze_and_transpile_cleanly() {
         )
         .expect("transpile fixture");
         assert_valid_browser_esm(&transpiled.code, &desc.id);
+        for (rel, extra_src) in &loaded.extra_files {
+            let extra_tx = transpile_to_browser_esm(
+                extra_src,
+                &TranspileOptions {
+                    entry_file: rel.clone(),
+                    allow_unpinned_imports: false,
+                },
+            )
+            .expect("transpile imported local helper");
+            assert_valid_browser_esm(&extra_tx.code, rel);
+        }
 
         if desc.expected_renderer_mode == RendererMode::R3f {
             assert!(
@@ -182,13 +193,13 @@ fn fixture_specific_ast_features_and_entry_shapes_match_spec() {
     assert!(a09.unbakeable_terms.is_empty());
 
     let f10 = load_gold_fixture_source("10-karakuri-shogun-mecha-shrine").unwrap();
+    assert!(!f10.extra_files.is_empty(), "expected multi-file detail imports on f10");
     let a10 = analyze_code_capabilities(&f10.source, &f10.descriptor.file_name).unwrap();
     assert_eq!(a10.renderer_mode, RendererMode::R3f);
     assert_eq!(a10.source_kind, SourceInputKind::R3fTsx);
     assert_eq!(a10.entry_shape, EntryCodeShape::R3fCanvas);
     assert!(a10.features.has_canvas_tag);
-    assert!(a10.features.has_canvas_texture);
-    assert!(a10.features.has_on_before_compile);
+    assert!(a10.features.has_physical_material);
     assert!(a10.features.has_transmission);
     assert!(a10.unbakeable_terms.is_empty());
 

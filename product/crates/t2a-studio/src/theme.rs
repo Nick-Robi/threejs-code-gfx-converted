@@ -20,7 +20,7 @@ pub const BG_GUTTER: Color32 = Color32::from_rgb(17, 19, 23);
 pub const BORDER: Color32 = Color32::from_rgb(42, 45, 52);
 pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(32, 35, 41);
 pub const BORDER_STRONG: Color32 = Color32::from_rgb(60, 65, 75);
-// WHY(spec): Pure neutral white 10% outline avoids tinted edge halos on dark image frames.
+// WHY(invariant): Pure neutral white 10% `IMAGE_OUTLINE` avoids tinted edge halos on dark image frames.
 pub const IMAGE_OUTLINE: Color32 = Color32::from_rgba_premultiplied(26, 26, 26, 26);
 
 pub const BRONZE: Color32 = Color32::from_rgb(229, 160, 64);

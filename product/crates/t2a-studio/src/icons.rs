@@ -165,7 +165,7 @@ pub fn draw_icon(painter: &Painter, rect: Rect, kind: IconKind, color: Color32) 
             painter.circle_filled(pt(rect, 0.28, 0.68), 1.4, color);
         }
         IconKind::Play => {
-            // WHY(spec): Optical right shift (+0.05) centers triangular play glyph visually.
+            // WHY(invariant): Optical right shift (+0.05) centers `IconKind::Play` triangular glyph visually inside button bounds.
             painter.add(Shape::convex_polygon(
                 vec![pt(rect, 0.26, 0.16), pt(rect, 0.86, 0.50), pt(rect, 0.26, 0.84)],
                 color,

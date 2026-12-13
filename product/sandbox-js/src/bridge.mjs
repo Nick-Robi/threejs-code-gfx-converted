@@ -203,7 +203,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
     finally { if (harness.renderer) harness.renderer.__t2aCaptureRenderer = prevCap; }
 
     for (const p of extracted.parts) {
-      // WHY(invariant): WebGPU UV-raster overrides vertexNode and skips positionNode, so bake at displaced local coords.
+      // WHY(invariant): WebGPU UV-raster overrides vertexNode and skips positionNode, so bake at displaced `aT2aBakeLocalPos` coords.
       if (p.material?.isNodeMaterial && (p.displacedVertexCount ?? 0) > 0) {
         const pos = p.geometry.getAttribute("position"), norm = p.geometry.getAttribute("normal");
         if (pos) p.geometry.setAttribute("aT2aBakeLocalPos", new THREE.BufferAttribute(readFloatAttr(pos), 3));

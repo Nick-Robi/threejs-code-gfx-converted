@@ -274,7 +274,7 @@ fn append_no_ligature(job: &mut LayoutJob, text: &str, fmt: TextFormat) {
             if start < i {
                 job.append(&text[start..i], 0.0, fmt.clone());
             }
-            // WHY(spec): Individual punctuation sections stop GeistMono calt ligatures (=> / -- / /=) from eating adjacent spaces.
+            // WHY(compat): Individual `LayoutSection` punctuation runs stop GeistMono calt ligatures (=> / -- / /=) from eating spaces.
             let s = job.text.len();
             job.text.push_str(&text[i..i + ch_len]);
             job.sections.push(LayoutSection::new(ByteIndex(s)..ByteIndex(job.text.len()), fmt.clone()));

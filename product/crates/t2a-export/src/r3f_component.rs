@@ -33,7 +33,7 @@ pub fn sanitize_component_name(raw: &str) -> String {
 }
 
 fn sanitize_three_node_name(raw: &str) -> String {
-    // WHY(compat): Mirror Three.js PropertyBinding.sanitizeNodeName so useGLTF nodes keys match runtime.
+    // WHY(compat): `sanitize_three_node_name` mirrors Three.js PropertyBinding.sanitizeNodeName so useGLTF node keys match runtime.
     raw.chars()
         .filter(|c| !matches!(c, '[' | ']' | '.' | ':' | '/'))
         .map(|c| if c.is_whitespace() { '_' } else { c })
@@ -274,7 +274,7 @@ pub fn render_r3f_component_tsx(
     asset_name: &str,
     glb_rel_path: &str,
 ) -> T2aResult<(String, String)> {
-    // WHY(compat): Meshopt-packed R3F GLBs declare KHR_mesh_quantization/EXT_meshopt_compression unknown to strict gltf::from_slice.
+    // WHY(compat): Meshopt-packed R3F GLBs declare meshopt extensions unknown to strict gltf validation, requiring `from_slice_without_validation`.
     let doc = gltf::Gltf::from_slice_without_validation(glb_bytes)
         .map_err(|err| T2aError::Export(format!("failed to parse GLB for R3F component: {err}")))?;
     let comp = sanitize_component_name(asset_name);

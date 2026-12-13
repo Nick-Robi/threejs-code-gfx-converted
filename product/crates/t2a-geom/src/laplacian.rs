@@ -205,7 +205,7 @@ fn contract_component(
         for i in 0..m {
             let vn = v_next[i];
             if vn.x.is_finite() && vn.y.is_finite() && vn.z.is_finite() {
-                // WHY(invariant): Contraction is a convex neighbor average so vertices must remain inside component AABB.
+                // WHY(invariant): Contraction is a convex neighbor average so `v_next` vertices must remain inside component AABB.
                 curr[i] = DVec3::new(vn.x, vn.y, vn.z).clamp(lo, hi);
             }
             let ratio = (init_areas[i].max(1.0e-12) / curr_areas[i].max(1.0e-12)).sqrt();

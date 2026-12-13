@@ -162,7 +162,7 @@ export function buildBakeSubmesh(ns, sub, mat, origWorldMat, invPivotMat) {
     if (sub.tangentsB64) {
       const wt = new Float32Array(fromBase64(sub.tangentsB64).buffer);
       const inv3 = new THREE.Matrix3().setFromMatrix4(origWorldMat.clone().invert());
-      // WHY(spec): Keep baked MikkTSpace tangents on aBakeTangent so Three.js decodes source maps in source UV space.
+      // WHY(compat): Keep baked MikkTSpace tangents on `aBakeTangent` so Three.js decodes source maps in source UV space.
       geo.setAttribute("aBakeTangent", new ns.BufferAttribute(transformTangents(wt, inv3), 4));
     }
   } else {

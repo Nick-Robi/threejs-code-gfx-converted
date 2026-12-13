@@ -90,7 +90,7 @@ fn collect_imported_local_files(
     let Ok(entry_canon) = fs::canonicalize(entry_path) else {
         return (fallback_name, BTreeMap::new());
     };
-    // WHY(invariant): Walk only the actual relative import graph so unrelated sibling files never break transpilation.
+    // WHY(invariant): Walk only imports from `analyze_code_capabilities` so unrelated sibling files never break transpilation.
     let mut visited: HashSet<PathBuf> = HashSet::from([entry_canon.clone()]);
     let mut collected: Vec<(PathBuf, String)> = Vec::new();
     let mut queue: VecDeque<(PathBuf, String)> =

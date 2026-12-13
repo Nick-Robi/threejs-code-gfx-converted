@@ -156,7 +156,7 @@ fn run_mikk_on_tris(
         tri_ids,
         corner_tangents: vec![[0.0; 4]; tri_ids.len() * 3],
     };
-    // WHY(spec): MikkTSpace must run strictly after triangulation and winding repair on aBakeUv.
+    // WHY(spec): glTF MikkTSpace must run strictly after triangulation and winding repair on aBakeUv.
     let _generated = mikktspace::generate_tangents(&mut mesh);
     mesh.corner_tangents
 }
@@ -184,7 +184,7 @@ pub fn generate_mikktspace_tangents(
         vec![(0..fcount as u32).collect()]
     };
 
-    // WHY(perf): Parallelizing MikkTSpace across disjoint UV islands cuts 50k-tri runtime from 2.3s to 0.3s in debug.
+    // WHY(perf): Parallelizing MikkTSpace across disjoint UV islands cuts 50k-tri runtime from 2.3s to 0.3s on x86-64 debug.
     let island_results: Vec<(&[u32], Vec<[f32; 4]>)> = islands
         .par_iter()
         .map(|tri_ids| {

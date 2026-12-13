@@ -196,7 +196,7 @@ pub fn build_gltfpack_args(
             v
         }
         EngineTarget::R3f => {
-            // WHY(compat): Drei useGLTF includes MeshoptDecoder without KTX2Loader; -noq avoids synthetic unnamed dequantization child nodes.
+            // WHY(compat): Drei useGLTF includes MeshoptDecoder without KTX2Loader; `-noq` avoids synthetic unnamed dequantization child nodes.
             ["-cc", "-noq", "-kn", "-km", "-ke"]
                 .into_iter()
                 .map(str::to_string)

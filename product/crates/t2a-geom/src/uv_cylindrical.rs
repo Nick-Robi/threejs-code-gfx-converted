@@ -170,7 +170,7 @@ pub fn try_fit_cylindrical_chart(
             + dir.z * (dir.x * n_cov[2] as f32 + dir.y * n_cov[4] as f32 + dir.z * n_cov[5] as f32))
             / total_a
     };
-    // WHY(invariant): Require normal spread around both radial axes so planar sheets never unwrap cylindrically.
+    // WHY(invariant): Require `q_dir` normal spread around both radial axes so planar sheets never unwrap cylindrically.
     if q_dir(x_axis).min(q_dir(y_axis)) < 0.14 {
         return None;
     }
@@ -207,7 +207,7 @@ pub fn try_fit_cylindrical_chart(
             low_align_area += a;
         }
     }
-    // WHY(invariant): Reject flat/boxy shells (like RoundedBox wings) whose face normals do not point radially from the axis.
+    // WHY(invariant): Reject flat/boxy shells via `align_sum` when face normals do not point radially from the axis.
     if (align_sum.abs() as f32) / total_a < 0.92 || low_align_area / total_a > 0.12 {
         return None;
     }
@@ -254,7 +254,7 @@ pub fn try_fit_cylindrical_chart(
         return None;
     }
     if neg_count > 0 {
-        // WHY(invariant): Keep cylindrical UV orientation positive so bake derivatives never reflect tangent frames.
+        // WHY(invariant): Keep cylindrical UV orientation positive via `y_axis` so bake derivatives never reflect tangent frames.
         params.y_axis = -params.y_axis;
     }
     for &f in tris {
@@ -322,7 +322,7 @@ pub fn extract_cylindrical_components(
                 }
             }
         }
-        // WHY(perf): Fit smooth cylindrical shells before planar deviation splitting chops them into grazing strips.
+        // WHY(invariant): Run `try_fit_cylindrical_chart` on smooth cylindrical shells before planar splitting chops them into grazing strips.
         if let Some((cyl, cu, cv, cw, ch)) = try_fit_cylindrical_chart(
             input.positions,
             input.indices,

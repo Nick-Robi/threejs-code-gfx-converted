@@ -128,7 +128,7 @@ impl MaterialFinalizer {
         let lin_desc = SsaaDispatchDesc { in_width: bake_w, in_height: bake_h, factor, is_normal: false, flip_y };
         let norm_desc = SsaaDispatchDesc { is_normal: true, ..lin_desc };
 
-        // WHY(perf): Reuse one input and one output buffer across all channels via queue.write_buffer to cap peak VRAM.
+        // WHY(invariant): Reuse `in_buf` and `out_buf` across all channels via queue.write_buffer to cap peak VRAM.
         let in_buf = make_storage_rw_buf(ctx, "t2a-fin-chan-in", in_bytes);
         let out_buf = make_out_buf(ctx, "t2a-fin-chan-out", out_bytes);
 

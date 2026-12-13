@@ -125,7 +125,7 @@ function buildTslAovNodes(mat, hasBakeTangent, hasSourceUv) {
       const it = T.clamp(T.float(mat.iridescenceThicknessNode ?? T.materialIridescenceThickness).sub(T.float(minT)).div(T.float(Math.max(1e-4, maxT - minT))), T.float(0), T.float(1));
       extraNodes.iridescence = T.vec4(ir, it, T.float(0), T.float(1));
     } else if (name === "anisotropy") {
-      // WHY(spec): Three.js r187 materialAnisotropy is a vec2 encoding map+rotation*strength in source UV tangent space.
+      // WHY(compat): Three.js r187 `materialAnisotropy` is a vec2 encoding map+rotation*strength in source UV tangent space.
       const rawV = mat.anisotropyNode ? T.vec2(mat.anisotropyNode) : T.materialAnisotropy;
       const astr = T.clamp(T.length(rawV), T.float(0), T.float(1));
       const srcDir = T.select(astr.greaterThan(1e-5), rawV.div(astr), T.vec2(1, 0));

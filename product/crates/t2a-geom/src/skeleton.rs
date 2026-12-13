@@ -247,7 +247,7 @@ pub fn build_three_tier_skeleton(
     };
 
     let world_bounds = &pivot.normalized_bounds;
-    // WHY(invariant): Clamp pre-displacement analytical spine samples and joints inside post-displacement bounds.
+    // WHY(invariant): Clamp pre-displacement analytical spine samples and joints inside post-displacement `normalized_bounds`.
     let mut primitive_spines: Vec<AnalyticalPrimitiveSpine> = raw
         .primitive_spines
         .iter()

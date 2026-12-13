@@ -171,7 +171,7 @@ function wrapDreiStudioComponent(name, Comp, preserveChildren = false) {
     });
     if (preserveChildren && props && props.children !== undefined && props.children !== null) {
       const { children, ...rest } = props;
-      // WHY(invariant): Keep user asset children inside TransformControls marked as asset while excluding gizmos.
+      // WHY(invariant): Keep user asset children inside TransformControls marked via `three2assetStudio` while excluding gizmos.
       const assetWrap = React.createElement(
         "group",
         { name: "t2a_asset_children_" + name, userData: { three2assetStudio: "asset" } },

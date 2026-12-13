@@ -176,7 +176,7 @@ pub fn parse_fixture_list(raw: Option<&str>) -> Vec<String> {
 }
 
 pub fn resolve_convert_bake_ao(args: &ConvertArgs) -> bool {
-    // WHY(spec): ConversionOptions::default().bake_ao is true and recipe scripts pass --no-ao when disabling AO.
+    // WHY(compat): `ConversionOptions` defaults `bake_ao` to true and recipe scripts pass `--no-ao` when disabling AO.
     !args.no_ao
 }
 

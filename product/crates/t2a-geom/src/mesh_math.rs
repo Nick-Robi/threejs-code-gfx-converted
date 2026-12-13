@@ -230,7 +230,7 @@ pub fn compute_crease_normals(
         };
     }
 
-    // WHY(invariant): Non-indexed meshes duplicate corner positions so crease smoothing requires spatial welding.
+    // WHY(invariant): Non-indexed meshes duplicate corner positions so crease smoothing requires `build_position_weld_ids` spatial welding.
     let (weld_ids, wcount) = build_position_weld_ids(positions);
     let mut face_normals = vec![GVec3::Y; fcount];
     let mut face_areas = vec![0.0f32; fcount];

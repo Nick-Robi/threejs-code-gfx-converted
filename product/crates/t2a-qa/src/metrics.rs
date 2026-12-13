@@ -58,7 +58,7 @@ pub fn extract_foreground_mask(img: &DynamicImage) -> Vec<bool> {
 
 pub fn extract_foreground_mask_rgba(img: &RgbaImage) -> Vec<bool> {
     let raw = img.as_raw();
-    // WHY(compat): `t2a-sandbox` canvas captures emit opaque RGBA8 (`a=255`) white-on-black masks; 128 matches exact 50% AA coverage.
+    // WHY(compat): `t2a-sandbox` canvas captures emit opaque RGBA8 white-on-black masks; `ALPHA_FOREGROUND_THRESHOLD` matches 50% AA coverage.
     let has_transparency = raw.par_chunks_exact(4).any(|px| px[3] < 255);
     if has_transparency {
         raw.par_chunks_exact(4)
@@ -181,7 +181,7 @@ fn decode_normal_unit(rgb: [u8; 3]) -> Option<[f64; 3]> {
 
 #[inline]
 fn normal_angle_deg(a: [f64; 3], b: [f64; 3]) -> f64 {
-    // WHY(spec): atan2(|a x b|, a . b) matches acos(dot) in [0, 180] deg without acos precision loss near 0 deg.
+    // WHY(spec): IEEE 754 atan2(|a x b|, a . b) matches acos(dot) in [0, 180] deg without acos precision loss near 0 deg.
     let cx = a[1] * b[2] - a[2] * b[1];
     let cy = a[2] * b[0] - a[0] * b[2];
     let cz = a[0] * b[1] - a[1] * b[0];

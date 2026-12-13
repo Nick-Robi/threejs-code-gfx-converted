@@ -120,7 +120,7 @@ def _uv_audit(bm):
         for i in range(1, len(pts) - 1):
             t = (pts[0], pts[i], pts[i + 1])
             d = [(t[(k + 1) % 3].x - t[k].x) * (cy - t[k].y) - (t[(k + 1) % 3].y - t[k].y) * (cx - t[k].x) for k in range(3)]
-            # WHY(invariant): Strict interior inequality prevents shared quad edges on 1/128 grid lines from counting as overlap.
+            # WHY(invariant): Strict interior inequality on `inside` prevents shared quad edges on 1/128 grid lines from counting as overlap.
             inside |= ((d[0] > 1e-12) & (d[1] > 1e-12) & (d[2] > 1e-12)) | ((d[0] < -1e-12) & (d[1] < -1e-12) & (d[2] < -1e-12))
         win, ov = owner[x0:x1, y0:y1], ov_mask[x0:x1, y0:y1]
         ov |= inside & (win >= 0) & (win != f.index); win[inside & (win < 0)] = f.index
@@ -179,7 +179,7 @@ def _is_gltf_helper_object(obj):
 
 def run(input_path="", profile="game", eps=0.001, tol=0.002, max_tris=300000, max_uv_overlap=10.0):
     _load_scene(input_path)
-    # WHY(compat): Blender's glTF importer creates a bone display Icosphere in glTF_not_exported for skinned GLBs.
+    # WHY(compat): Blender glTF import creates a bone display Icosphere filtered by `_is_gltf_helper_object` on skinned GLBs.
     sev, obs = PROFILES[profile], [o for o in bpy.context.scene.objects if o.type == "MESH" and not _is_gltf_helper_object(o)]
     if not obs: raise ValueError("No mesh objects found to audit")
     errors, warnings, per, hard_caps, skipped = [], [], {}, set(), []

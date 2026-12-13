@@ -60,7 +60,7 @@ def _is_gltf_helper_object(obj):
 
 
 def _mesh_objects():
-    # WHY(compat): Blender's glTF importer creates an Icosphere in glTF_not_exported as a bone display shape.
+    # WHY(compat): Blender glTF import creates a bone display Icosphere filtered by `_is_gltf_helper_object` in glTF_not_exported.
     return [o for o in bpy.context.scene.objects if o.type == "MESH" and not _is_gltf_helper_object(o)]
 
 

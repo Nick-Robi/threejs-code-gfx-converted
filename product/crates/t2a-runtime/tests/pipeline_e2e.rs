@@ -32,7 +32,7 @@ async fn e2e_kitbash_turret_all_seven_stages_and_parity_pass() {
     let out_dir = temp_dir("turret-e2e");
     let fixture = load_gold_fixture_source("01-kitbash-turret").expect("load turret fixture");
 
-    // WHY(compat): 512x1 avoids WebGL2 anisotropy=1 mip-blur divergence on turret_hull's repeat(2,2) CanvasTexture.
+    // WHY(compat): 512x1 `ConversionOptions` avoids WebGL2 anisotropy=1 mip-blur divergence on turret_hull's repeat(2,2) CanvasTexture.
     let options = ConversionOptions {
         targets: vec![
             EngineTarget::CanonicalGlb,

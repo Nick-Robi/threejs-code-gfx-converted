@@ -221,7 +221,7 @@ pub(crate) fn claim_unique_node_name(
     used: &mut std::collections::BTreeSet<String>,
     base: &str,
 ) -> String {
-    // WHY(compat): Keep glTF node names unique so Three.js GLTFLoader does not rename mesh nodes behind R3F useGLTF.
+    // WHY(compat): Keep `claim_unique_node_name` glTF node names unique so Three.js GLTFLoader does not rename mesh nodes.
     if used.insert(base.to_string()) {
         return base.to_string();
     }

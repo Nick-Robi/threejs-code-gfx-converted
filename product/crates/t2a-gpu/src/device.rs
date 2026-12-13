@@ -227,7 +227,7 @@ impl GpuContext {
                 required_features: requested_features,
                 required_limits: safe_limits,
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
-                // WHY(platform): MemoryUsage avoids 256 MB Vulkan slabs that OOM 512 MB iGPUs on 2048px+ AOVs.
+                // WHY(platform): MemoryUsage avoids 256 MB Vulkan slabs on Windows and Linux that OOM 512 MB iGPUs on 2048px+ AOVs.
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
                 trace: wgpu::Trace::Off,
             };

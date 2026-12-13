@@ -107,7 +107,7 @@ pub fn compute_cotangent_laplacian(verts: &[DVec3], tris: &[[usize; 3]]) -> (Csr
     for r in 0..n {
         let d = diag_sum[r];
         if d > 1.0e-12 {
-            // WHY(invariant): Row-normalized L = I - D^-1 W bounds spectrum to [0, 2] so PCG never diverges on sliver meshes.
+            // WHY(invariant): Row-normalized L = I - D^-1 W via `diag_sum` bounds spectrum to [0, 2] so PCG never diverges on sliver meshes.
             let inv_d = 1.0 / d;
             rows[r].push((r, d));
             rows[r].sort_unstable_by_key(|&(c, _)| c);

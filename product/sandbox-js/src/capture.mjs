@@ -34,7 +34,7 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
       const isStudio = !!(obj.isLight || obj.isCamera || obj.isHelper || (obj.type && obj.type.endsWith("Helper")));
       const isRend = !!(obj.isMesh || obj.isInstancedMesh || obj.isBatchedMesh || obj.isLine || obj.isPoints || obj.isSprite);
       const shouldHide = inclIds ? (isRend || isStudio) && !inclIds.has(id) : exclIds.has(id);
-      // WHY(invariant): Never hide a container ancestor of an asset override (e.g. TransformControls wrapping asset meshes).
+      // WHY(invariant): Never hide an `assetAncestors` container ancestor of an asset override (e.g. TransformControls wrapping meshes).
       if (shouldHide && !assetAncestors.has(obj)) {
         excluded.add(obj); savedVis.set(obj, obj.visible); obj.visible = false;
       }
@@ -88,7 +88,7 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
     for (const mat of arr) {
       if (mat && !boostedMats.has(mat)) {
         boostedMats.add(mat);
-        // WHY(invariant): Anisotropic filtering makes ref vs baked comparison invariant to UV aspect reparameterization.
+        // WHY(invariant): Anisotropic filtering via `boostTexturesForBake` makes ref vs baked comparison invariant to UV aspect ratios.
         restoreAniso.push(boostTexturesForBake(mat, maxAniso));
       }
     }
@@ -104,7 +104,7 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
       const mapMat = (m) => {
         if (!m) return m;
         if (pass === "lit") {
-          // WHY(compat): MeshToonMaterial ignores scene.environment PMREM so supply neutral ambient when lights are stripped.
+          // WHY(compat): `MeshToonMaterial` ignores scene.environment PMREM so supply neutral ambient when lights are stripped.
           if (!isGlbCapture && !isWebGpu && (m.isMeshToonMaterial || m.type === "MeshToonMaterial")) {
             if (matCache.has(m)) return matCache.get(m);
             const litToon = m.clone();
@@ -231,7 +231,7 @@ export async function captureGlbViews(url, opts = {}) {
     const h = globalThis.__T2A_HARNESS__;
     if (h && h.isWebGpu && h.renderer && h.renderer.isWebGPURenderer) {
       try { return await renderSceneViews(scene, h.renderer, true, opts, true); } catch {
-        // WHY(compat): Fall through to fresh WebGPU device or WebGL2 if live renderer cannot render GLB.
+        // WHY(compat): Fall through from `renderSceneViews` to fresh WebGPU device or WebGL2 if live renderer cannot render GLB.
       }
     }
     const w = opts.width || 512, ht = opts.height || 512;
@@ -241,7 +241,7 @@ export async function captureGlbViews(url, opts = {}) {
       try { return await renderSceneViews(scene, handle.renderer, true, opts, true); }
       finally { handle.renderer.dispose(); }
     } catch {
-      // WHY(compat): Fallback to WebGL2 capture if WebGPU device creation fails on this host.
+      // WHY(compat): Fall back to `captureWebGlWithRecovery` WebGL2 capture if WebGPU device creation fails on this host.
     } finally { canvas.remove(); }
   }
   return captureWebGlWithRecovery(scene, opts, null, true);

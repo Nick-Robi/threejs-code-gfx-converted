@@ -189,7 +189,7 @@ fn filter_opponent_planes(planes: &OpponentPlanes, w: usize, h: usize, ppd: f64)
     let (kcz1, s1) = build_csf_kernel_1d(CSF_B1_BLUE_YELLOW, radius, ppd);
     let (kcz2, s2) = build_csf_kernel_1d(CSF_B2_BLUE_YELLOW, radius, ppd);
 
-    // WHY(spec): NVIDIA FLIP HPG 2020 models blue-yellow CSF as a 2-Gaussian sum; separating each term avoids 2D cross-term artifacts.
+    // WHY(invariant): NVIDIA FLIP HPG 2020 models blue-yellow CSF as a 2-Gaussian sum; separating `build_csf_kernel_1d` avoids 2D cross-terms.
     let w1 = CSF_A1_BLUE_YELLOW * (PI / CSF_B1_BLUE_YELLOW) * s1 * s1;
     let w2 = CSF_A2_BLUE_YELLOW * (PI / CSF_B2_BLUE_YELLOW) * s2 * s2;
     let alpha1 = w1 / (w1 + w2);

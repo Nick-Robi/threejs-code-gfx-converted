@@ -104,7 +104,7 @@ export function extractPrimitiveSpine(geo, nodeId, spineId, worldMat, pivot) {
   if (geo.type === "CylinderGeometry") {
     const rt = Number(p.radiusTop ?? 1), rb = Number(p.radiusBottom ?? 1), h = Number(p.height ?? 1);
     const cnt = Math.max(2, Math.min(12, Number(p.heightSegments ?? 1) + 1));
-    // WHY(invariant): Geometries translated or scaled after construction must sample along actual boundingBox extents.
+    // WHY(invariant): Geometries translated or scaled after construction must run `sampleLinearSpine` along actual boundingBox extents.
     const cx = bb ? 0.5 * (bb.min.x + bb.max.x) : 0, cz = bb ? 0.5 * (bb.min.z + bb.max.z) : 0;
     const y0 = bb ? bb.min.y : -h * 0.5, y1 = bb ? bb.max.y : h * 0.5;
     const samples = sampleLinearSpine(new THREE.Vector3(cx, y0, cz), new THREE.Vector3(cx, y1, cz), Array.from({ length: cnt }, (_, i) => rb + ((rt - rb) * i) / (cnt - 1)), worldMat, pivot);

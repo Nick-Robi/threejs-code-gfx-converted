@@ -223,7 +223,7 @@ pub(crate) fn build_material_extensions(
             ext_ir.anisotropy_strength.unwrap_or(0.0).clamp(0.0, 1.0)
         };
         obj.insert("anisotropyStrength".to_string(), json_val!(aniso_strength));
-        // WHY(spec): Baked anisotropyTexture already encodes anisotropyRotation in tangent space; omit to avoid double-rotation.
+        // WHY(spec): glTF KHR_materials_anisotropy anisotropyTexture already encodes rotation in tangent space; omit anisotropyRotation.
         if aniso_tex.is_none() {
             if let Some(rot) = ext_ir.anisotropy_rotation {
                 obj.insert("anisotropyRotation".to_string(), json_val!(rot));

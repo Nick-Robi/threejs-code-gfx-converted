@@ -232,7 +232,7 @@ pub fn show_pipeline_rail_and_tabs(ui: &mut Ui, state: &mut StudioState) {
 
     ui.add_space(6.0);
 
-    // WHY(spec): Concentric corner radii (outer 6px = inner 4px + 2px padding) keep segmented controls crisp.
+    // WHY(invariant): Concentric `CornerRadius` (outer 6px = inner 4px + 2px padding) keeps segmented controls crisp.
     Frame::NONE
         .fill(BG_PANEL)
         .stroke(Stroke::new(1.0, BORDER))

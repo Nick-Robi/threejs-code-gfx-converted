@@ -180,7 +180,7 @@ pub fn append_materials(
             alpha_cutoff,
             alpha_mode,
             double_sided: mat.double_sided,
-            // WHY(compat): Unique sanitized material names match Unity/UE5/Roblox packers and R3F useGLTF lookup.
+            // WHY(compat): Unique sanitized `unique_name` material names match Unity/UE5/Roblox packers and R3F lookup.
             name: Some(unique_name.clone()),
             pbr_metallic_roughness: pbr,
             normal_texture: normal_tex.map(|index| NormalTexture {

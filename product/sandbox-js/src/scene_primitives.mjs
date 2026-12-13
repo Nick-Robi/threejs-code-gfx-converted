@@ -30,7 +30,7 @@ export function bakeMorphTargetsInPlace(mesh, geo) {
     }
     newPos[i * 3] = x; newPos[i * 3 + 1] = y; newPos[i * 3 + 2] = z;
     if (newNorm) {
-      // WHY(spec): Three.js only scales base normals by morphTargetBaseInfluence when morphAttributes.normal exists.
+      // WHY(compat): Three.js only scales base normals by `baseWeight` morphTargetBaseInfluence when morphAttributes.normal exists.
       let nx = norm.getX(i) * baseWeight, ny = norm.getY(i) * baseWeight, nz = norm.getZ(i) * baseWeight;
       for (let t = 0; t < Math.min(influences.length, normTargets.length); t += 1) {
         const w = influences[t] || 0;
@@ -152,7 +152,7 @@ export function buildLineRibbonGeometry(lineObj) {
     }
     for (let s = 0; s < 4; s += 1) {
       const sn = (s + 1) % 4;
-      // WHY(invariant): Outward CCW winding for right-handed (u, v, d) frame so DoubleSide does not flip normals inward.
+      // WHY(invariant): Outward CCW `indices` winding for right-handed (u, v, d) frame so DoubleSide does not flip normals inward.
       indices.push(base + s, base + 4 + sn, base + 4 + s, base + s, base + sn, base + 4 + sn);
     }
   }

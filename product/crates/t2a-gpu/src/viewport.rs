@@ -1,0 +1,348 @@
+use std::sync::Arc;
+
+use t2a_types::{Box3Bounds, MaterialAlphaMode, SkeletonIr, T2aError, T2aResult};
+use wgpu::util::DeviceExt;
+
+pub use crate::camera::OrbitCamera;
+use crate::color::encode_rgba8_png;
+use crate::device::GpuContext;
+use crate::glb_loader::{load_glb_bytes, LoadedGlbScene};
+use crate::skeleton_overlay::build_skeleton_overlay_vertices;
+use crate::viewport_pipelines::{GpuMaterial, SceneUniform, ViewportPipelines};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ShadingMode {
+    PbrNeutral = 0,
+    Wireframe = 1,
+    WorldNormal = 2,
+    FlatClay = 3,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewportRenderParams {
+    pub shading_mode: ShadingMode,
+    pub show_grid: bool,
+    pub show_skeleton_xray: bool,
+    pub xray_opacity: f32,
+    pub exposure: f32,
+    pub clear_color: [f64; 4],
+}
+
+impl Default for ViewportRenderParams {
+    fn default() -> Self {
+        Self {
+            shading_mode: ShadingMode::PbrNeutral,
+            show_grid: true,
+            show_skeleton_xray: false,
+            xray_opacity: 0.92,
+            exposure: 1.0,
+            clear_color: [0.043, 0.055, 0.078, 1.0],
+        }
+    }
+}
+
+struct GpuPrimitive {
+    vertex_buf: wgpu::Buffer,
+    index_buf: wgpu::Buffer,
+    index_count: u32,
+    material_index: usize,
+}
+
+struct DepthTarget {
+    width: u32,
+    height: u32,
+    _texture: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
+pub struct ViewportRenderer {
+    device: Arc<wgpu::Device>,
+    queue: Arc<wgpu::Queue>,
+    color_format: wgpu::TextureFormat,
+    pipes: ViewportPipelines,
+    depth_target: Option<DepthTarget>,
+    materials: Vec<GpuMaterial>,
+    primitives: Vec<GpuPrimitive>,
+    scene_bounds: Option<Box3Bounds>,
+    skeleton_buf: Option<wgpu::Buffer>,
+    skeleton_vertex_count: u32,
+}
+
+impl ViewportRenderer {
+    pub fn new(device: Arc<wgpu::Device>, queue: Arc<wgpu::Queue>, color_format: wgpu::TextureFormat) -> Self {
+        let pipes = ViewportPipelines::new(&device, &queue, color_format);
+        Self {
+            device,
+            queue,
+            color_format,
+            pipes,
+            depth_target: None,
+            materials: Vec::new(),
+            primitives: Vec::new(),
+            scene_bounds: None,
+            skeleton_buf: None,
+            skeleton_vertex_count: 0,
+        }
+    }
+
+    pub fn color_format(&self) -> wgpu::TextureFormat {
+        self.color_format
+    }
+
+    pub fn scene_bounds(&self) -> Option<Box3Bounds> {
+        self.scene_bounds
+    }
+
+    pub fn load_scene(&mut self, scene: &LoadedGlbScene) -> Box3Bounds {
+        self.materials = scene
+            .materials
+            .iter()
+            .map(|m| self.pipes.upload_material(&self.device, &self.queue, m))
+            .collect();
+        self.primitives = scene
+            .primitives
+            .iter()
+            .filter(|p| !p.vertices.is_empty() && !p.indices.is_empty())
+            .map(|p| GpuPrimitive {
+                vertex_buf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("t2a-vp-vbuf"),
+                    contents: bytemuck::cast_slice(&p.vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }),
+                index_buf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("t2a-vp-ibuf"),
+                    contents: bytemuck::cast_slice(&p.indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                }),
+                index_count: p.indices.len() as u32,
+                material_index: p.material_index.min(self.materials.len().saturating_sub(1)),
+            })
+            .collect();
+        self.scene_bounds = Some(scene.bounds);
+        scene.bounds
+    }
+
+    pub fn load_glb(&mut self, glb_bytes: &[u8]) -> T2aResult<Box3Bounds> {
+        Ok(self.load_scene(&load_glb_bytes(glb_bytes)?))
+    }
+
+    pub fn set_skeleton(&mut self, skeleton: Option<&SkeletonIr>) {
+        let verts = skeleton.map(build_skeleton_overlay_vertices).unwrap_or_default();
+        if verts.is_empty() {
+            self.skeleton_buf = None;
+            self.skeleton_vertex_count = 0;
+        } else {
+            self.skeleton_vertex_count = verts.len() as u32;
+            self.skeleton_buf = Some(self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("t2a-vp-xray-vbuf"),
+                contents: bytemuck::cast_slice(&verts),
+                usage: wgpu::BufferUsages::VERTEX,
+            }));
+        }
+    }
+
+    fn ensure_depth(&mut self, width: u32, height: u32) {
+        if self.depth_target.as_ref().is_some_and(|d| d.width == width && d.height == height) {
+            return;
+        }
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("t2a-vp-depth"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.depth_target = Some(DepthTarget { width, height, _texture: texture, view });
+    }
+
+    fn draw_primitive<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, prim: &'a GpuPrimitive, pipe: &'a wgpu::RenderPipeline, mat_bg: &'a wgpu::BindGroup) {
+        pass.set_pipeline(pipe);
+        pass.set_bind_group(0, &self.pipes.scene_bg, &[]);
+        pass.set_bind_group(1, mat_bg, &[]);
+        pass.set_vertex_buffer(0, prim.vertex_buf.slice(..));
+        pass.set_index_buffer(prim.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..prim.index_count, 0, 0..1);
+    }
+
+    pub fn render_to_view(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        target_view: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+        camera: &OrbitCamera,
+        params: &ViewportRenderParams,
+    ) {
+        let (w, h) = (width.max(1), height.max(1));
+        self.ensure_depth(w, h);
+        let depth_ref = &self.depth_target.as_ref().expect("depth target initialized").view;
+        let eye = camera.eye_position();
+        let grid_cell = if camera.distance > 18.0 { 4.0 } else if camera.distance > 6.0 { 1.0 } else { 0.5 };
+        let uniform = SceneUniform {
+            view_proj: camera.view_proj(w as f32 / h as f32).to_cols_array_2d(),
+            camera_pos: [eye.x, eye.y, eye.z, grid_cell],
+            flags: [
+                params.shading_mode as u32,
+                u32::from(!self.color_format.is_srgb()),
+                u32::from(self.pipes.wireframe_pipe.is_none()),
+                0,
+            ],
+            overlay_params: [
+                params.xray_opacity.clamp(0.0, 1.0),
+                0.0,
+                (camera.distance * 12.0).max(24.0),
+                params.exposure.max(0.05),
+            ],
+        };
+        self.queue.write_buffer(&self.pipes.scene_uniform_buf, 0, bytemuck::bytes_of(&uniform));
+
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("t2a-vp-render-pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: params.clear_color[0],
+                        g: params.clear_color[1],
+                        b: params.clear_color[2],
+                        a: params.clear_color[3],
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth_ref,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+
+        for prim in &self.primitives {
+            let mat = &self.materials[prim.material_index];
+            if mat.alpha_mode == MaterialAlphaMode::Blend {
+                continue;
+            }
+            let pipe = if params.shading_mode == ShadingMode::Wireframe {
+                self.pipes.wireframe_pipe.as_ref().unwrap_or(&self.pipes.double_sided_pipe)
+            } else if mat.double_sided {
+                &self.pipes.double_sided_pipe
+            } else {
+                &self.pipes.opaque_pipe
+            };
+            self.draw_primitive(&mut pass, prim, pipe, &mat.bind_group);
+        }
+
+        if params.show_grid {
+            pass.set_pipeline(&self.pipes.grid_pipe);
+            pass.set_bind_group(0, &self.pipes.scene_bg, &[]);
+            pass.draw(0..6, 0..1);
+        }
+
+        for prim in &self.primitives {
+            let mat = &self.materials[prim.material_index];
+            if mat.alpha_mode != MaterialAlphaMode::Blend {
+                continue;
+            }
+            let pipe = if params.shading_mode == ShadingMode::Wireframe {
+                self.pipes.wireframe_pipe.as_ref().unwrap_or(&self.pipes.blend_pipe)
+            } else {
+                &self.pipes.blend_pipe
+            };
+            self.draw_primitive(&mut pass, prim, pipe, &mat.bind_group);
+        }
+
+        if params.show_skeleton_xray && self.skeleton_vertex_count > 0 {
+            if let Some(skel_buf) = &self.skeleton_buf {
+                pass.set_pipeline(&self.pipes.xray_pipe);
+                pass.set_bind_group(0, &self.pipes.scene_bg, &[]);
+                pass.set_vertex_buffer(0, skel_buf.slice(..));
+                pass.draw(0..self.skeleton_vertex_count, 0..1);
+            }
+        }
+    }
+
+    pub fn render_offscreen_rgba8(
+        &mut self,
+        ctx: &GpuContext,
+        width: u32,
+        height: u32,
+        camera: &OrbitCamera,
+        params: &ViewportRenderParams,
+    ) -> T2aResult<Vec<u8>> {
+        if width == 0 || height == 0 {
+            return Err(T2aError::Gpu("viewport dimensions must be non-zero".to_string()));
+        }
+        let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+        let color_tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("t2a-vp-offscreen-color"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.color_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let color_view = color_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let unpadded_bpr = width * 4;
+        let padded_bpr = unpadded_bpr.div_ceil(align) * align;
+        let staging_size = (padded_bpr as u64) * (height as u64);
+        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("t2a-vp-offscreen-read"),
+            size: staging_size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("t2a-vp-offscreen-enc") });
+        self.render_to_view(&mut encoder, &color_view, width, height, camera, params);
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture: &color_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded_bpr), rows_per_image: Some(height) },
+            },
+            size,
+        );
+        self.queue.submit(std::iter::once(encoder.finish()));
+
+        let padded = ctx.read_buffer_bytes(&staging, staging_size)?;
+        let mut rgba = vec![0u8; (unpadded_bpr as usize) * (height as usize)];
+        for y in 0..(height as usize) {
+            let (src, dst) = (y * (padded_bpr as usize), y * (unpadded_bpr as usize));
+            rgba[dst..dst + (unpadded_bpr as usize)].copy_from_slice(&padded[src..src + (unpadded_bpr as usize)]);
+        }
+        Ok(rgba)
+    }
+}
+
+pub fn render_glb_offscreen_png(
+    ctx: &GpuContext,
+    glb_bytes: &[u8],
+    skeleton: Option<&SkeletonIr>,
+    width: u32,
+    height: u32,
+    camera: Option<&OrbitCamera>,
+    params: &ViewportRenderParams,
+) -> T2aResult<Vec<u8>> {
+    let mut renderer = ViewportRenderer::new(
+        Arc::clone(&ctx.device),
+        Arc::clone(&ctx.queue),
+        wgpu::TextureFormat::Rgba8Unorm,
+    );
+    let bounds = renderer.load_glb(glb_bytes)?;
+    renderer.set_skeleton(skeleton);
+    let cam = camera.copied().unwrap_or_else(|| OrbitCamera::fit_bounds(&bounds));
+    let rgba = renderer.render_offscreen_rgba8(ctx, width, height, &cam, params)?;
+    encode_rgba8_png(&rgba, width, height)
+}

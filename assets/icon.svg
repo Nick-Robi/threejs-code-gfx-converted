@@ -1,4 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#e11d48"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">TC</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Three2Asset">
+  <title>Three2Asset</title>
+  <defs>
+    <linearGradient id="t2a-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1A212E"/>
+      <stop offset="100%" stop-color="#0B0E14"/>
+    </linearGradient>
+    <linearGradient id="t2a-rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3E4B63"/>
+      <stop offset="100%" stop-color="#1B2230"/>
+    </linearGradient>
+    <linearGradient id="t2a-bronze" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F2BC6B"/>
+      <stop offset="50%" stop-color="#E5A040"/>
+      <stop offset="100%" stop-color="#B06E1D"/>
+    </linearGradient>
+    <linearGradient id="t2a-ice" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#A9D0E8"/>
+      <stop offset="100%" stop-color="#659CC2"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="url(#t2a-bg)" stroke="url(#t2a-rim)" stroke-width="1.5"/>
+  <polygon points="32,10.6 49.38,20.64 32,30.67 14.62,20.64" fill="#EAF0F6"/>
+  <polygon points="32,10.6 49.38,20.64 32,30.67" fill="#CBD7E4"/>
+  <path fill-rule="evenodd" d="M13.47,22.63 L30.85,32.66 L30.85,52.74 L13.47,42.7 Z M17.12,28.95 L17.12,40.59 L27.2,46.41 L27.2,34.77 Z" fill="url(#t2a-ice)"/>
+  <polygon points="19.55,32.16 25.29,39.49 19.55,40.19 19.55,37.88 22.16,37.68 19.55,34.47" fill="#B8DBF0"/>
+  <polygon points="33.15,32.66 50.53,22.63 50.53,42.7 33.15,52.74" fill="url(#t2a-bronze)"/>
+  <polygon points="33.15,32.66 50.53,22.63 50.53,32.26 33.15,42.3" fill="#F6CA83" fill-opacity="0.28"/>
 </svg>

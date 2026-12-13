@@ -1,0 +1,544 @@
+{
+  "schema_version": "1.1.0",
+  "project": "Three2Asset",
+  "generated_at": "2026-12-12",
+  "license_policy": "Commercial-safe original studio authorship + SIL OFL 1.1 typography (vector-outlined in lockup SVGs) + local workspace Rust compiler renders + verified CC0 1.0 / Public Domain reference photographs from Wikimedia Commons, Met Museum Open Access, NASA, and NPS. Zero unlicensed stock rasters, zero AI-synthesized 3D stand-ins.",
+  "fonts": [
+    {
+      "family": "Space Grotesk",
+      "weights": [
+        500,
+        600,
+        700
+      ],
+      "license_spdx": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Space+Grotesk",
+      "author": "Florian Karsten"
+    },
+    {
+      "family": "IBM Plex Sans",
+      "weights": [
+        400,
+        500,
+        600
+      ],
+      "license_spdx": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/IBM+Plex+Sans",
+      "author": "IBM Corp."
+    },
+    {
+      "family": "JetBrains Mono",
+      "weights": [
+        400,
+        500,
+        600
+      ],
+      "license_spdx": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/JetBrains+Mono",
+      "author": "JetBrains s.r.o."
+    }
+  ],
+  "benchmark_suites": {
+    "corpus_sweep": {
+      "report_source": "scratch/corpus-sweep/report.json",
+      "resolution": "1024px 2x SSAA",
+      "total_cases": 320,
+      "converted_count": 320,
+      "parity_passed_count": 295,
+      "skeleton_oob_zero_count": 320,
+      "uv_oob_zero_count": 320,
+      "averages": {
+        "flipMean": 0.00351,
+        "silhouetteIoUMin": 0.99995,
+        "albedoDeltaE00Mean": 0.21339,
+        "ssimMean": 0.99878,
+        "worldNormalErrorMeanDeg": 0.32876,
+        "uvFillRatio": 0.70009
+      }
+    },
+    "real_world_conversions": {
+      "report_source": "scratch/real-world-conversions/report.json",
+      "resolution": "1024px 2x SSAA",
+      "total_artifacts": 16,
+      "converted_count": 16,
+      "parity_passed_count": 16,
+      "blender_passed_count": 16,
+      "skeleton_oob_zero_count": 16,
+      "r3f_tsx_exported_count": 16,
+      "averages": {
+        "flipMean": 0.00267,
+        "silhouetteIoUMin": 1.0,
+        "albedoDeltaE00Mean": 0.18717,
+        "ssimMean": 0.99945,
+        "worldNormalErrorMeanDeg": 0.3492,
+        "uvFillRatio": 0.71255
+      }
+    },
+    "combined_336_averages": {
+      "total_assets": 336,
+      "flipMean": 0.00347,
+      "silhouetteIoUMin": 0.99995,
+      "albedoDeltaE00Mean": 0.21215,
+      "ssimMean": 0.99882,
+      "worldNormalErrorMeanDeg": 0.32973
+    }
+  },
+  "source_renders": [
+    {
+      "id": "01-kitbash-turret",
+      "workspace_source": "wave3-session-archive:rust-jobs/01-turret/{canonical/asset.glb,qa-work,heatmaps,textures,parity-report.json,recipe.json} + studio-redesign-shots/01-turret-2x/studio-rust-viewport.png",
+      "verified_metrics": "512px 1x SSAA (9 JFA passes), 14/14 PASS, FLIP 0.0033, IoU 1.0000, dE00 0.44, SSIM 0.9989, Normal 0.37 deg, 908 tris, 10 mats, 59 UV charts (69.0% fill, 647 texels/m)",
+      "license_spdx": "Project-Original"
+    },
+    {
+      "id": "02-procedural-relic",
+      "workspace_source": "wave3-session-archive:rust-gold-suite/runs/02-procedural-relic/{qa-work,parity-report.json,canonical/asset-ir.json}",
+      "verified_metrics": "1024px 2x SSAA, 14/14 PASS, FLIP 0.0058, IoU 1.0000, dE00 0.26, SSIM 0.9988 (min 0.9984), Normal 0.38 deg, 4224 tris, 2 mats",
+      "license_spdx": "Project-Original"
+    },
+    {
+      "id": "07-abyssal-sunken-galleon",
+      "workspace_source": "wave4-verify-archive:t2a-w4-verify/07-galleon/{qa-work/candidate/{lit,alpha}/view_07.png,parity-report.json,canonical/asset-ir.json}",
+      "verified_metrics": "1024px 2x SSAA (11 JFA passes) WebGPU/TSL, 14/14 PASS, 50936 tris, 9 mats, FLIP 0.0037 (0.00366), IoU 1.0000, dE00 0.50, SSIM 0.9991 (min 0.9985), Normal 0.37 deg (0.365 deg)",
+      "license_spdx": "Project-Original"
+    },
+    {
+      "id": "08-wasteland-war-interceptor",
+      "workspace_source": "wave4-verify-archive:t2a-w4-verify/08-interceptor/{qa-work/candidate/{lit,normal,alpha}/view_07.png,parity-report.json,canonical/asset-ir.json}",
+      "verified_metrics": "1024px 2x SSAA (11 JFA passes) WebGPU/TSL, 14/14 PASS, 48336 tris, 10 mats, FLIP 0.0037 (0.00375), IoU 1.0000 (min 0.99996), dE00 0.45, SSIM 0.9994 (min 0.9987), Normal 0.34 deg (0.338 deg)",
+      "license_spdx": "Project-Original"
+    },
+    {
+      "id": "01-medieval-plate-knight",
+      "workspace_source": "scratch/real-world-conversions/01-medieval-plate-knight/hero.png + scratch/real-world-conversions/report.json",
+      "verified_metrics": "1024px 2x SSAA webgpu-tsl, 14/14 PASS, Blender audit PASS, 9064 tris, 26 joints, FLIP 0.0040, IoU 1.0000, dE00 0.25, SSIM 0.9993, Normal 0.39 deg, R3F .tsx exported",
+      "license_spdx": "Project-Original"
+    },
+    {
+      "id": "02-apollo-astronaut-suit",
+      "workspace_source": "scratch/real-world-conversions/02-apollo-astronaut-suit/hero.png + scratch/real-world-conversions/report.json",
+      "verified_metrics": "1024px 2x SSAA r3f, 14/14 PASS, Blender audit PASS, 12222 tris, 58 joints, FLIP 0.0017, IoU 1.0000, dE00 0.01, SSIM 0.9998, Normal 0.39 deg, R3F .tsx exported",
+      "license_spdx": "Project-Original"
+    },
+    {
+      "id": "03-vintage-sport-biplane",
+      "workspace_source": "scratch/real-world-conversions/03-vintage-sport-biplane/hero.png + scratch/real-world-conversions/report.json",
+      "verified_metrics": "1024px 2x SSAA webgpu-tsl, 14/14 PASS, Blender audit PASS, 6252 tris, 26 joints, FLIP 0.0019, IoU 1.0000, dE00 0.10, SSIM 0.9999, Normal 0.36 deg, R3F .tsx exported",
+      "license_spdx": "Project-Original"
+    },
+    {
+      "id": "06-potted-bonsai-pine",
+      "workspace_source": "scratch/real-world-conversions/06-potted-bonsai-pine/hero.png + scratch/real-world-conversions/report.json",
+      "verified_metrics": "1024px 2x SSAA r3f, 14/14 PASS, Blender audit PASS, 9996 tris, 28 joints, FLIP 0.0020, IoU 1.0000, dE00 0.00, SSIM 0.9999, Normal 0.37 deg, R3F .tsx exported",
+      "license_spdx": "Project-Original"
+    },
+    {
+      "id": "07-icelandic-basalt-seastack",
+      "workspace_source": "scratch/real-world-conversions/07-icelandic-basalt-seastack/hero.png + scratch/real-world-conversions/report.json",
+      "verified_metrics": "1024px 2x SSAA webgpu-tsl, 14/14 PASS, Blender audit PASS, 2952 tris, 26 joints, FLIP 0.0035, IoU 1.0000, dE00 0.32, SSIM 0.9994, Normal 0.40 deg, R3F .tsx exported",
+      "license_spdx": "Project-Original"
+    },
+    {
+      "id": "09-coastal-stone-lighthouse",
+      "workspace_source": "scratch/real-world-conversions/09-coastal-stone-lighthouse/hero.png + scratch/real-world-conversions/report.json",
+      "verified_metrics": "1024px 2x SSAA webgpu-tsl, 14/14 PASS, Blender audit PASS, 4080 tris, 26 joints, FLIP 0.0031, IoU 1.0000, dE00 0.38, SSIM 0.9976, Normal 0.30 deg, R3F .tsx exported",
+      "license_spdx": "Project-Original"
+    },
+    {
+      "id": "10-kofukuji-wooden-pagoda",
+      "workspace_source": "scratch/real-world-conversions/10-kofukuji-wooden-pagoda/hero.png + scratch/real-world-conversions/report.json",
+      "verified_metrics": "1024px 2x SSAA r3f, 14/14 PASS, Blender audit PASS, 6196 tris, 26 joints, FLIP 0.0019, IoU 1.0000, dE00 0.00, SSIM 1.0000, Normal 0.20 deg, R3F .tsx exported",
+      "license_spdx": "Project-Original"
+    },
+    {
+      "id": "12-great-horned-owl",
+      "workspace_source": "scratch/real-world-conversions/12-great-horned-owl/hero.png + scratch/real-world-conversions/report.json",
+      "verified_metrics": "1024px 2x SSAA r3f, 14/14 PASS, Blender audit PASS, 3656 tris, 36 joints, FLIP 0.0022, IoU 1.0000, dE00 0.43, SSIM 0.9985, Normal 0.38 deg, R3F .tsx exported",
+      "license_spdx": "Project-Original"
+    },
+    {
+      "id": "13-stationary-steam-engine",
+      "workspace_source": "scratch/real-world-conversions/13-stationary-steam-engine/hero.png + scratch/real-world-conversions/report.json",
+      "verified_metrics": "1024px 2x SSAA webgpu-tsl, 14/14 PASS, Blender audit PASS, 5960 tris, 24 joints, FLIP 0.0047, IoU 1.0000, dE00 0.28, SSIM 0.9991, Normal 0.31 deg, R3F .tsx exported",
+      "license_spdx": "Project-Original"
+    },
+    {
+      "id": "16-gilded-arcane-chalice",
+      "workspace_source": "scratch/real-world-conversions/16-gilded-arcane-chalice/hero.png + scratch/real-world-conversions/report.json",
+      "verified_metrics": "1024px 2x SSAA r3f, 14/14 PASS, Blender audit PASS, 2784 tris, 24 joints, FLIP 0.0038, IoU 1.0000, dE00 0.19, SSIM 0.9992, Normal 0.38 deg, R3F .tsx exported",
+      "license_spdx": "Project-Original"
+    }
+  ],
+  "reference_photographs": [
+    {
+      "slug": "02-apollo-astronaut-suit",
+      "category": "humanoids",
+      "local_file": "product/fixtures/real-world/references/02-apollo-astronaut-suit.jpg",
+      "used_in": [
+        "assets/promo/real-world-photo-to-3d.png"
+      ],
+      "wikimedia_title": "File:Buzz Aldrin Apollo Spacesuit.jpg",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File:Buzz_Aldrin_Apollo_Spacesuit.jpg",
+      "author": "NASA /Neil Armstrong",
+      "credit": "https://archive.org/details/257652main_as11-40-5903_full",
+      "license": "Public domain",
+      "license_spdx": "Public-Domain",
+      "license_url": null,
+      "sha256": "9ee47089dd778a4aee44a876cee56b0991173642bcf93619a5ab99aa5c7abd08"
+    },
+    {
+      "slug": "03-vintage-sport-biplane",
+      "category": "vehicles",
+      "local_file": "product/fixtures/real-world/references/03-vintage-sport-biplane.jpg",
+      "used_in": [
+        "assets/promo/real-world-photo-to-3d.png"
+      ],
+      "wikimedia_title": "File:20180328 Arrow Sport A2-60 Udvar-Hazy 2.jpg",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File:20180328_Arrow_Sport_A2-60_Udvar-Hazy_2.jpg",
+      "author": "Balon Greyjoy",
+      "credit": "Own work",
+      "license": "CC0",
+      "license_spdx": "CC0-1.0",
+      "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "sha256": "a454c41062dbae5718dd459762e1786cb52f4dfa5418ea91303210b339d6a866"
+    },
+    {
+      "slug": "06-potted-bonsai-pine",
+      "category": "plants",
+      "local_file": "product/fixtures/real-world/references/06-potted-bonsai-pine.jpg",
+      "used_in": [
+        "assets/promo/real-world-photo-to-3d.png"
+      ],
+      "wikimedia_title": "File:A bonsai tree.jpg",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File:A_bonsai_tree.jpg",
+      "author": "Antonlambrechts",
+      "credit": "Own work",
+      "license": "CC0",
+      "license_spdx": "CC0-1.0",
+      "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "sha256": "c23116788cd42d63ffc829d6c0e400a439aac84623b103b3956c8f8f61076d3c"
+    },
+    {
+      "slug": "07-icelandic-basalt-seastack",
+      "category": "environments",
+      "local_file": "product/fixtures/real-world/references/07-icelandic-basalt-seastack.jpg",
+      "used_in": [
+        "assets/promo/real-world-photo-to-3d.png"
+      ],
+      "wikimedia_title": "File:Sea Stack, Valahn\u00fakam\u00f6l, Iceland (45192596435).jpg",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File:Sea_Stack,_Valahn%C3%BAkam%C3%B6l,_Iceland_(45192596435).jpg",
+      "author": "Joe deSousa",
+      "credit": "Sea Stack, Valahn\u00fakam\u00f6l, Iceland",
+      "license": "CC0",
+      "license_spdx": "CC0-1.0",
+      "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "sha256": "f58f9924ec14d9eacb476c22959d26efb18aa1f0fb6a8a798bc7f1021f2286bb"
+    },
+    {
+      "slug": "10-kofukuji-wooden-pagoda",
+      "category": "buildings",
+      "local_file": "product/fixtures/real-world/references/10-kofukuji-wooden-pagoda.jpg",
+      "used_in": [
+        "assets/promo/real-world-photo-to-3d.png"
+      ],
+      "wikimedia_title": "File:20190121 K\u014dfuku-ji pagoda-1.jpg",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File:20190121_K%C5%8Dfuku-ji_pagoda-1.jpg",
+      "author": "Balon Greyjoy",
+      "credit": "Own work",
+      "license": "CC0",
+      "license_spdx": "CC0-1.0",
+      "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "sha256": "7010889f587a3fafeddca9b14061a6caa4238707a43382c261582136580e8be4"
+    },
+    {
+      "slug": "12-great-horned-owl",
+      "category": "animals",
+      "local_file": "product/fixtures/real-world/references/12-great-horned-owl.jpg",
+      "used_in": [
+        "assets/promo/real-world-photo-to-3d.png"
+      ],
+      "wikimedia_title": "File:Great Horned Owl (53903809157).jpg",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File:Great_Horned_Owl_(53903809157).jpg",
+      "author": "Joshua Tree National Park",
+      "credit": "Great Horned Owl",
+      "license": "Public domain",
+      "license_spdx": "Public-Domain",
+      "license_url": null,
+      "sha256": "b73d148e0be93f635091cdc0a4d5e5065a3a7c7cda487f67d3cd60ef2582c9b5"
+    },
+    {
+      "slug": "13-stationary-steam-engine",
+      "category": "machinery",
+      "local_file": "product/fixtures/real-world/references/13-stationary-steam-engine.jpg",
+      "used_in": [
+        "assets/promo/real-world-photo-to-3d.png"
+      ],
+      "wikimedia_title": "File:150 HP horizontal mill engine, Fitchburg Steam Engine Co., Fitchburg, MA, c. 1900 - Stationary steam engine collection - New England Wireless & Steam Museum - East Greenwich, RI - DSC06582.jpg",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File:150_HP_horizontal_mill_engine,_Fitchburg_Steam_Engine_Co.,_Fitchburg,_MA,_c._1900_-_Stationary_steam_engine_collection_-_New_England_Wireless_%26_Steam_Museum_-_East_Greenwich,_RI_-_DSC06582.jpg",
+      "author": "Daderot",
+      "credit": "Own work",
+      "license": "CC0",
+      "license_spdx": "CC0-1.0",
+      "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "sha256": "c5f3fad91b741532a9bad414367c0870cc2060b3d8ea6cc30040583428367672"
+    },
+    {
+      "slug": "16-gilded-arcane-chalice",
+      "category": "fantasy",
+      "local_file": "product/fixtures/real-world/references/16-gilded-arcane-chalice.jpg",
+      "used_in": [
+        "assets/promo/real-world-photo-to-3d.png"
+      ],
+      "wikimedia_title": "File:Chalice MET DP-13486-009.jpg",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File:Chalice_MET_DP-13486-009.jpg",
+      "author": "Unknown / Institutional Open Access",
+      "credit": "This file was donated to Wikimedia Commons as part of a project by the Metropolitan Museum of Art. See the Image and Data Resources Open Access Policy",
+      "license": "CC0",
+      "license_spdx": "CC0-1.0",
+      "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "sha256": "7af2f223f7e9f0a334a86829238b057e16e2e522222729dab700f32097d653f2"
+    }
+  ],
+  "assets": [
+    {
+      "path": "assets/icon.svg",
+      "kind": "vector-app-icon",
+      "dimensions": "64x64 viewBox",
+      "origin": "Original studio SVG geometry (exact 30-deg isometric Three2Asset Translation Prism)",
+      "license_spdx": "Project-Original",
+      "sha256": "064aec1647d0b3268a0e4263504c987e0ba1bd179d9cd21661870c5ade33dfda"
+    },
+    {
+      "path": "assets/icon.ico",
+      "kind": "windows-ico",
+      "dimensions": "5 frames (16, 32, 48, 64, 256)",
+      "origin": "Packed 32bpp PNG-in-ICO (16 optical master + 32, 48, 64, 256 from assets/icon.svg)",
+      "license_spdx": "Project-Original",
+      "sha256": "c2f689dd4b1cbb81ecc9885cc7a04cde7d3db61ea4afa630581e7e1d602e96ab"
+    },
+    {
+      "path": "assets/icons/icon-16.png",
+      "kind": "raster-icon",
+      "dimensions": "16x16",
+      "origin": "Rendered from pixel-tuned optical 16px Translation Prism SVG master",
+      "license_spdx": "Project-Original",
+      "sha256": "597c8cf4d3277c00d9410f0be525b3544095eba040e6f91496ff3d8dcc4ab645"
+    },
+    {
+      "path": "assets/icons/icon-32.png",
+      "kind": "raster-icon",
+      "dimensions": "32x32",
+      "origin": "Rendered from assets/icon.svg",
+      "license_spdx": "Project-Original",
+      "sha256": "645d5637bb826fd20f810abfa45f77e2e5851b26d8abdf652950f6f17c0e15de"
+    },
+    {
+      "path": "assets/icons/icon-48.png",
+      "kind": "raster-icon",
+      "dimensions": "48x48",
+      "origin": "Rendered from assets/icon.svg",
+      "license_spdx": "Project-Original",
+      "sha256": "6cd75c505d86fff693b21bfaacea528cee93881283917f4b13a5d3c6565319ca"
+    },
+    {
+      "path": "assets/icons/icon-64.png",
+      "kind": "raster-icon",
+      "dimensions": "64x64",
+      "origin": "Rendered from assets/icon.svg",
+      "license_spdx": "Project-Original",
+      "sha256": "207830f974acc0ec253b471e4360b2fcdf30e1f06c6723f43facfc8c2cc4e8c2"
+    },
+    {
+      "path": "assets/icons/icon-128.png",
+      "kind": "raster-icon",
+      "dimensions": "128x128",
+      "origin": "Rendered from assets/icon.svg",
+      "license_spdx": "Project-Original",
+      "sha256": "4b0501ddd9bd8974270770f4d7b8f495f4c176b04c8bb7899300b721fe02b3c8"
+    },
+    {
+      "path": "assets/icons/icon-180.png",
+      "kind": "raster-icon",
+      "dimensions": "180x180",
+      "origin": "Rendered from assets/icon.svg (Apple Touch Icon)",
+      "license_spdx": "Project-Original",
+      "sha256": "9cef92600366949cc65c1c542c406215f7675715685894f28fe99a91fca073dc"
+    },
+    {
+      "path": "assets/icons/icon-192.png",
+      "kind": "raster-icon",
+      "dimensions": "192x192",
+      "origin": "Rendered from assets/icon.svg (PWA)",
+      "license_spdx": "Project-Original",
+      "sha256": "92c0eaeeccd1289dd8524bcd502ac39f63401396aad8bb4ae63a6710f3638954"
+    },
+    {
+      "path": "assets/icons/icon-256.png",
+      "kind": "raster-icon",
+      "dimensions": "256x256",
+      "origin": "Rendered from assets/icon.svg",
+      "license_spdx": "Project-Original",
+      "sha256": "7e806ea028c4afcdf9e4c2b2ec8fa6f61b5612d708d26b925eff5cc0312a3b1a"
+    },
+    {
+      "path": "assets/icons/icon-512.png",
+      "kind": "raster-icon",
+      "dimensions": "512x512",
+      "origin": "Rendered from assets/icon.svg",
+      "license_spdx": "Project-Original",
+      "sha256": "524bc7178b71956d46ba345c6ebec9821ceefe89fae022b15cf19d88ec00c208"
+    },
+    {
+      "path": "assets/icons/icon-1024.png",
+      "kind": "raster-icon",
+      "dimensions": "1024x1024",
+      "origin": "Rendered from assets/icon.svg (HiDPI / Store Master)",
+      "license_spdx": "Project-Original",
+      "sha256": "46d7a66bdbaf1df28d5944ec981e9d9c2e738bd683862c9f3bbf9b124b3f2e9e"
+    },
+    {
+      "path": "assets/icons/icon-maskable-512.png",
+      "kind": "raster-icon-maskable",
+      "dimensions": "512x512",
+      "origin": "Rendered from product/brand/logo/three2asset-app-icon-maskable.svg",
+      "license_spdx": "Project-Original",
+      "sha256": "844a49ff27bb008acde15c7a728a57769cedfbfda2df830b932b100e12d02fbb"
+    },
+    {
+      "path": "assets/promo/github-social-banner.png",
+      "kind": "promo-social-banner",
+      "dimensions": "1280x640",
+      "origin": "Composited from 14/14 PASS alpha-matted Rust renders (08-interceptor + world-normal, 02-apollo-astronaut-suit) + 320-case & 16/16 real-world suite stats + outlined SVG lockup + OFL-1.1 fonts",
+      "license_spdx": "Project-Original",
+      "sha256": "0aa450ecbe55906bb4b23089129d741e33409a359c352bcd86a6b29f0144b007"
+    },
+    {
+      "path": "assets/promo/hero-launch-visual.png",
+      "kind": "promo-hero",
+      "dimensions": "1920x1080",
+      "origin": "Composited from redesigned 2880x1800 HiDPI t2a-studio screenshot (01-turret 14/14 PASS) + 7 engine presets incl. R3F (.tsx) + 14/14 PASS renders (08-interceptor, 07-galleon, 02-apollo-astronaut-suit) + OFL-1.1 fonts",
+      "license_spdx": "Project-Original",
+      "sha256": "a447a520375beab820c386f018212049cd87e83c0001ce3f463e91ad01fe5b96"
+    },
+    {
+      "path": "assets/promo/parity-proof-strip.png",
+      "kind": "promo-technical-proof",
+      "dimensions": "1920x720",
+      "origin": "Composited from verbatim 01-kitbash-turret.tsx source, studio skeleton crop, real BaseColor/Normal/ORM/Emissive, GLB-extracted aBakeUv wireframe, and FLIP Magma heatmap",
+      "license_spdx": "Project-Original",
+      "sha256": "69630dc017a26f636a5ff8bb56ae66891f29813816777664a1ba31185e1cf30e"
+    },
+    {
+      "path": "assets/promo/pipeline-architecture-diagram.svg",
+      "kind": "promo-vector-diagram",
+      "dimensions": "1920x960 viewBox",
+      "origin": "Original studio architectural SVG matching PRODUCTION.md & t2a-export 7-target matrix incl. React Three Fiber (.tsx, gltfpack -cc -noq, no KTX2) + 320-case corpus & 16/16 real-world proof",
+      "license_spdx": "Project-Original",
+      "sha256": "c2edcdfe7d06b85e3df90a6d2d16406abbb791b0e98cb905333d2ea02b7167bf"
+    },
+    {
+      "path": "assets/promo/pipeline-architecture-diagram.png",
+      "kind": "promo-raster-diagram",
+      "dimensions": "1920x960",
+      "origin": "Rendered directly from assets/promo/pipeline-architecture-diagram.svg with local OFL-1.1 fonts",
+      "license_spdx": "Project-Original",
+      "sha256": "769cc80c1e06d811acdd263a6ec9092bdcd2aad9d5f03e7fdafc732ed61ad545"
+    },
+    {
+      "path": "assets/promo/category-showcase-grid.png",
+      "kind": "promo-category-showcase",
+      "dimensions": "1920x1160",
+      "origin": "Complete 8/8 category 14/14 PASS matrix at 1024px 2x SSAA (zero placeholders): 08-interceptor, 13-stationary-steam-engine, 06-potted-bonsai-pine, 07-galleon, 02-procedural-relic, 01-medieval-plate-knight, 09-coastal-stone-lighthouse, 12-great-horned-owl",
+      "license_spdx": "Project-Original",
+      "sha256": "faa0744d8a701d727c3382e53c6053afcea7a1f1df4d70058d3859db8c182069"
+    },
+    {
+      "path": "assets/promo/real-world-photo-to-3d.png",
+      "kind": "promo-real-world-showcase",
+      "dimensions": "1920x1080",
+      "origin": "Composited side-by-side CC0 1.0 & Public Domain reference photographs (8 categories) paired with pure-math Three.js/WebGPU/R3F converted 3D assets (16/16 parity PASS, 16/16 Blender audit PASS) + OFL-1.1 fonts",
+      "license_spdx": "Project-Original + CC0-1.0 + Public-Domain",
+      "sha256": "accea4b57b052391662a88d6736782f8bdd2f3db018f2452dc4327856f039de9"
+    },
+    {
+      "path": "product/brand/logo/three2asset-mark.svg",
+      "kind": "vector-logo-mark",
+      "dimensions": "64x64 viewBox",
+      "origin": "Original studio SVG geometry (exact 30-deg isometric prism, dark ground)",
+      "license_spdx": "Project-Original",
+      "sha256": "d98eb18752063802f1b3c42aeffac67ab8471c5c546da1012fb1d0f00999e872"
+    },
+    {
+      "path": "product/brand/logo/three2asset-mark-light.svg",
+      "kind": "vector-logo-mark",
+      "dimensions": "64x64 viewBox",
+      "origin": "Original studio SVG geometry (exact 30-deg isometric prism, light ground)",
+      "license_spdx": "Project-Original",
+      "sha256": "9a4cfe76e739a0257e600ea6a97f81c6814aa18f4f9f7e504f39c443c93f034b"
+    },
+    {
+      "path": "product/brand/logo/three2asset-mark-mono-light.svg",
+      "kind": "vector-logo-mark-mono",
+      "dimensions": "64x64 viewBox",
+      "origin": "Original studio SVG geometry (monochrome #F1F4F8)",
+      "license_spdx": "Project-Original",
+      "sha256": "5f2085869f44ef7579b162822098aac8ada64ba5efa1bac88c953139f12b11e6"
+    },
+    {
+      "path": "product/brand/logo/three2asset-mark-mono-dark.svg",
+      "kind": "vector-logo-mark-mono",
+      "dimensions": "64x64 viewBox",
+      "origin": "Original studio SVG geometry (monochrome #11161F)",
+      "license_spdx": "Project-Original",
+      "sha256": "3ef34fbdb531d2723e0f3971d6a89933c4097bbe88fdd91b473d01376ad14de0"
+    },
+    {
+      "path": "product/brand/logo/three2asset-lockup-dark.svg",
+      "kind": "vector-logo-lockup",
+      "dimensions": "278x64 viewBox",
+      "origin": "Original studio SVG lockup with Space Grotesk Bold (OFL-1.1) vector path outlines via fontTools (zero font dependency)",
+      "license_spdx": "Project-Original",
+      "sha256": "07ae90b36f7e3dde259db81400fb0e9448ee18d30ee75ef57cc19dd7a628b18d"
+    },
+    {
+      "path": "product/brand/logo/three2asset-lockup-light.svg",
+      "kind": "vector-logo-lockup",
+      "dimensions": "278x64 viewBox",
+      "origin": "Original studio SVG lockup with Space Grotesk Bold (OFL-1.1) vector path outlines via fontTools (zero font dependency)",
+      "license_spdx": "Project-Original",
+      "sha256": "280001cfe98b85a1b9494c2d74d2dc3479c5dadb088fa895257eafbc1902cc46"
+    },
+    {
+      "path": "product/brand/logo/three2asset-app-icon-maskable.svg",
+      "kind": "vector-app-icon-maskable",
+      "dimensions": "512x512 viewBox",
+      "origin": "Original studio SVG geometry (Android/PWA adaptive 80% safe-zone master)",
+      "license_spdx": "Project-Original",
+      "sha256": "ffacb2a7068606319bf93f6be5febaf1da8264afd3aad5816567a37f47266686"
+    },
+    {
+      "path": "product/brand/BRAND.md",
+      "kind": "brand-guidelines",
+      "dimensions": null,
+      "origin": "Canonical Precision Foundry brand identity, OKLCH palette, typography, and Wave 4 promotional suite reference",
+      "license_spdx": "Project-Original",
+      "sha256": "127b5dd8b337592db15c42d02c562dad866ba3134a0091bc30056a0ad9c1b283"
+    },
+    {
+      "path": "product/brand/tokens.json",
+      "kind": "design-tokens",
+      "dimensions": null,
+      "origin": "W3C Design Tokens 2025.10 JSON with exact computed Bjorn Ottosson OKLCH coordinates",
+      "license_spdx": "Project-Original",
+      "sha256": "a70bc9900b8626bb8841c15d91303c1c84d16f8e950f35c61832773b353ffb88"
+    },
+    {
+      "path": "product/brand/contrast-pairs.json",
+      "kind": "wcag-contrast-audit-spec",
+      "dimensions": null,
+      "origin": "WCAG 2.2 AA contrast audit specification (50/50 pairs verified PASS)",
+      "license_spdx": "Project-Original",
+      "sha256": "d6ec31b1f817705df1f80a4ec79d98a586065496619e274fa1ad8337654771b6"
+    }
+  ]
+}

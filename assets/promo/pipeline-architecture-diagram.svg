@@ -1,0 +1,220 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 960" width="1920" height="960" role="img" aria-label="Three2Asset Multi-Engine Export Pipeline Architecture">
+  <title>Three2Asset Multi-Engine Export Pipeline Architecture</title>
+  <defs>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B0F15"/>
+      <stop offset="55%" stop-color="#0F131A"/>
+      <stop offset="100%" stop-color="#0A0D12"/>
+    </linearGradient>
+    <linearGradient id="core-border" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#E5A040"/>
+      <stop offset="100%" stop-color="#8A571A"/>
+    </linearGradient>
+    <linearGradient id="brand-bronze" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F2BC6B"/>
+      <stop offset="50%" stop-color="#E5A040"/>
+      <stop offset="100%" stop-color="#B06E1D"/>
+    </linearGradient>
+    <linearGradient id="brand-ice" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#A9D0E8"/>
+      <stop offset="100%" stop-color="#659CC2"/>
+    </linearGradient>
+    <pattern id="dot-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#232B3A" fill-opacity="0.55"/>
+    </pattern>
+  </defs>
+
+  <rect width="1920" height="960" fill="url(#bg-grad)"/>
+  <rect width="1920" height="960" fill="url(#dot-grid)"/>
+
+  <g transform="translate(64 40)">
+    <g>
+      <polygon points="24,7 41.95,17.36 24,27.73 6.05,17.36" fill="#EAF0F6"/>
+      <polygon points="24,7 41.95,17.36 24,27.73" fill="#CBD7E4"/>
+      <path fill-rule="evenodd" d="M4.95,19.27 L22.9,29.64 L22.9,50.36 L4.95,40 Z M8.72,25.8 L8.72,37.82 L19.13,43.84 L19.13,31.81 Z" fill="url(#brand-ice)"/>
+      <polygon points="11.23,29.12 17.16,36.68 11.23,37.41 11.23,35.02 13.92,34.82 11.23,31.5" fill="#B8DBF0"/>
+      <polygon points="25.1,29.64 43.05,19.27 43.05,40 25.1,50.36" fill="url(#brand-bronze)"/>
+      <polygon points="25.1,29.64 43.05,19.27 43.05,29.22 25.1,39.59" fill="#F6CA83" fill-opacity="0.28"/>
+    </g>
+    <text x="62" y="34" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="34" font-weight="700" letter-spacing="-0.8" fill="#F1F4F8">Multi-Engine Export Pipeline</text>
+    <text x="62" y="62" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="16.5" font-weight="400" fill="#B2BFCF">Direct mathematical translation from Three.js, WebGPU/TSL, and React Three Fiber to seven production targets</text>
+    <rect x="1420" y="8" width="372" height="40" rx="8" fill="#13221D" stroke="#266349" stroke-width="1"/>
+    <circle cx="1442" cy="28" r="5" fill="#34C782"/>
+    <text x="1458" y="33" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="12.5" font-weight="600" fill="#34C782">320-CASE CORPUS · 16/16 REAL-WORLD PASS</text>
+  </g>
+
+  <line x1="64" y1="124" x2="1856" y2="124" stroke="#262E3D" stroke-width="1"/>
+
+  <text x="64" y="162" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="13" font-weight="600" letter-spacing="1.1" fill="#7DB4D8">01 · CODE INPUTS</text>
+  <text x="568" y="162" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="13" font-weight="600" letter-spacing="1.1" fill="#E5A040">02 · DIRECT MATHEMATICAL COMPILER (ASSETIR)</text>
+  <text x="1316" y="162" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="13" font-weight="600" letter-spacing="1.1" fill="#34C782">03 · SEVEN VERIFIED EXPORT BUNDLES</text>
+
+  <g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M464,284 L512,284 L512,482 L564,482" stroke="#5385A8"/>
+    <path d="M464,482 L564,482" stroke="#7DB4D8"/>
+    <path d="M464,680 L512,680 L512,482 L564,482" stroke="#5385A8"/>
+    <circle cx="464" cy="284" r="4.5" fill="#7DB4D8"/>
+    <circle cx="464" cy="482" r="4.5" fill="#7DB4D8"/>
+    <circle cx="464" cy="680" r="4.5" fill="#7DB4D8"/>
+    <polygon points="558,476 568,482 558,488" fill="#7DB4D8"/>
+
+    <path d="M1212,510 L1264,510 L1264,228 L1312,228" stroke="#C78A35"/>
+    <path d="M1212,510 L1264,510 L1264,322 L1312,322" stroke="#C78A35"/>
+    <path d="M1212,510 L1264,510 L1264,416 L1312,416" stroke="#E5A040"/>
+    <path d="M1212,510 L1312,510" stroke="#E5A040"/>
+    <path d="M1212,510 L1264,510 L1264,604 L1312,604" stroke="#7DB4D8"/>
+    <path d="M1212,510 L1264,510 L1264,698 L1312,698" stroke="#C78A35"/>
+    <path d="M1212,510 L1264,510 L1264,792 L1312,792" stroke="#C78A35"/>
+    <circle cx="1212" cy="510" r="5" fill="#E5A040"/>
+    <polygon points="1306,223 1316,228 1306,233" fill="#E5A040"/>
+    <polygon points="1306,317 1316,322 1306,327" fill="#E5A040"/>
+    <polygon points="1306,411 1316,416 1306,421" fill="#E5A040"/>
+    <polygon points="1306,505 1316,510 1306,515" fill="#E5A040"/>
+    <polygon points="1306,599 1316,604 1306,609" fill="#7DB4D8"/>
+    <polygon points="1306,693 1316,698 1306,703" fill="#E5A040"/>
+    <polygon points="1306,787 1316,792 1306,797" fill="#E5A040"/>
+  </g>
+
+  <g transform="translate(64 202)">
+    <rect width="400" height="164" rx="12" fill="#151A23" stroke="#2A3344" stroke-width="1.5"/>
+    <text x="22" y="44" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="22" font-weight="700" fill="#F1F4F8">Three.js (WebGL2)</text>
+    <rect x="296" y="24" width="82" height="24" rx="5" fill="#1C2836" stroke="#365973" stroke-width="1"/>
+    <text x="337" y="40" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#7DB4D8">WEBGL2</text>
+    <text x="22" y="78" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="14.5" fill="#B2BFCF">MeshStandard &amp; MeshPhysical PBR,</text>
+    <text x="22" y="100" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="14.5" fill="#B2BFCF">onBeforeCompile, CSM &amp; ShaderMaterial</text>
+    <line x1="22" y1="120" x2="378" y2="120" stroke="#242C3B" stroke-width="1"/>
+    <text x="22" y="143" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" fill="#8292A8">5-Attachment MRT · Identity viewMatrix</text>
+  </g>
+
+  <g transform="translate(64 400)">
+    <rect width="400" height="164" rx="12" fill="#151A23" stroke="#4D7999" stroke-width="1.5"/>
+    <text x="22" y="44" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="22" font-weight="700" fill="#F1F4F8">WebGPU + TSL</text>
+    <rect x="262" y="24" width="116" height="24" rx="5" fill="#1C2836" stroke="#4D7999" stroke-width="1"/>
+    <text x="320" y="40" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#A9D0E8">FIRST-CLASS</text>
+    <text x="22" y="78" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="14.5" fill="#B2BFCF">three/webgpu &amp; three/tsl NodeMaterial,</text>
+    <text x="22" y="100" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="14.5" fill="#B2BFCF">procedural Worley/FBM noise &amp; vertex nodes</text>
+    <line x1="22" y1="120" x2="378" y2="120" stroke="#242C3B" stroke-width="1"/>
+    <text x="22" y="143" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" fill="#8292A8">StorageBuffer Readback · Direct mrtNode</text>
+  </g>
+
+  <g transform="translate(64 598)">
+    <rect width="400" height="164" rx="12" fill="#151A23" stroke="#2A3344" stroke-width="1.5"/>
+    <text x="22" y="44" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="22" font-weight="700" fill="#F1F4F8">React Three Fiber</text>
+    <rect x="284" y="24" width="94" height="24" rx="5" fill="#1C2836" stroke="#365973" stroke-width="1"/>
+    <text x="331" y="40" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#7DB4D8">R3F · TSX</text>
+    <text x="22" y="78" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="14.5" fill="#B2BFCF">Zero-boilerplate .tsx component scenes,</text>
+    <text x="22" y="100" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="14.5" fill="#B2BFCF">InstancedMesh, BatchedMesh &amp; CanvasTex</text>
+    <line x1="22" y1="120" x2="378" y2="120" stroke="#242C3B" stroke-width="1"/>
+    <text x="22" y="143" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" fill="#8292A8">Isolated Sandbox · Deterministic Freeze</text>
+  </g>
+
+  <g transform="translate(568 188)">
+    <rect width="644" height="644" rx="14" fill="#121721" stroke="url(#core-border)" stroke-width="2"/>
+    <rect x="24" y="22" width="596" height="44" rx="8" fill="#1C222E" stroke="#303A4D" stroke-width="1"/>
+    <text x="40" y="49" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="18" font-weight="700" fill="#F1F4F8">HeadlessRecipe + Canonical AssetIR</text>
+    <text x="602" y="49" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="12" font-weight="600" fill="#E5A040">RUST wgpu · REPRODUCIBLE</text>
+
+    <g transform="translate(24 84)">
+      <rect width="596" height="114" rx="10" fill="#161C27" stroke="#2A3344" stroke-width="1.2"/>
+      <text x="20" y="34" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="18" font-weight="700" fill="#F1F4F8">A · GPU Geometry Displacement &amp; Scene Freeze</text>
+      <text x="576" y="33" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#E5A040">CAPTURE &amp; NORMALIZE</text>
+      <text x="20" y="64" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#B2BFCF">Deterministic rAF tick freeze · GPU vertex readback (positionNode / displacementMap)</text>
+      <text x="20" y="92" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" fill="#8292A8">Unpacks BatchedMesh &amp; InstancedMesh · Y-up 1m = 1 unit · minY = 0</text>
+    </g>
+
+    <path d="M322,198 L322,216" stroke="#3D495E" stroke-width="2"/>
+    <polygon points="317,212 322,220 327,212" fill="#E5A040"/>
+
+    <g transform="translate(24 220)">
+      <rect width="596" height="118" rx="10" fill="#161C27" stroke="#2A3344" stroke-width="1.2"/>
+      <text x="20" y="34" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="18" font-weight="700" fill="#F1F4F8">B · Proto-Skeleton, Dual-UV &amp; MikkTSpace</text>
+      <text x="576" y="33" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#7DB4D8">SKELETONIR + CLAYMESHIR</text>
+      <text x="20" y="66" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#B2BFCF">Analytical primitive spines + Laplacian curve-skeleton · CCW winding repair</text>
+      <text x="20" y="95" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" fill="#8292A8">xatlas non-overlapping aBakeUv (preserves uv0) · MikkTSpace VEC4 tangents</text>
+    </g>
+
+    <path d="M322,338 L322,356" stroke="#3D495E" stroke-width="2"/>
+    <polygon points="317,352 322,360 327,352" fill="#E5A040"/>
+
+    <g transform="translate(24 360)">
+      <rect width="596" height="118" rx="10" fill="#161C27" stroke="#2A3344" stroke-width="1.2"/>
+      <text x="20" y="34" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="18" font-weight="700" fill="#F1F4F8">C · Linear GPU PBR Bake &amp; RGBA32F JFA</text>
+      <text x="576" y="33" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#E5A040">MATERIALBAKEIR</text>
+      <text x="20" y="66" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#B2BFCF">NoToneMapping · samples: 0 · 2x–4x SSAA · Dedicated binary coverage mask</text>
+      <text x="20" y="95" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" fill="#8292A8">BaseColor (sRGB) · Normal (+Y) · ORM (AO/Rough/Metal) · HDR Emissive · BVH AO</text>
+    </g>
+
+    <path d="M322,478 L322,496" stroke="#3D495E" stroke-width="2"/>
+    <polygon points="317,492 322,500 327,492" fill="#34C782"/>
+
+    <g transform="translate(24 500)">
+      <rect width="596" height="122" rx="10" fill="#13221D" stroke="#266349" stroke-width="1.4"/>
+      <text x="20" y="34" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="18" font-weight="700" fill="#F1F4F8">D · Khronos PBR Neutral 14-View Parity</text>
+      <text x="576" y="33" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#34C782">CANONICAL GLB QA</text>
+      <text x="20" y="64" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="13.5" fill="#B2BFCF">6 ortho + 8 perspective turntable views · 320-case corpus + 16/16 real-world verified</text>
+      <text x="20" y="96" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" font-weight="500" fill="#34C782">Gates: FLIP &lt; 0.05 · IoU ≥ 0.99 · dE00 &lt; 1.5 · SSIM ≥ 0.96 · Norm &lt; 2.0°</text>
+    </g>
+  </g>
+
+  <g transform="translate(1316 188)">
+    <rect width="540" height="80" rx="10" fill="#151A23" stroke="#2A3344" stroke-width="1.3"/>
+    <text x="20" y="27" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="17.5" font-weight="700" fill="#F1F4F8">Unreal Engine 5</text>
+    <text x="520" y="26" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" font-weight="600" fill="#E5A040">.glb · .usd · .fbx</text>
+    <text x="20" y="48" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#B2BFCF">LH +Z cm · DirectX (-Y) Normal · ORM (TC_Masks Linear)</text>
+    <text x="20" y="67" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" fill="#8292A8">gltfpack -noq -kn -km -ke · Interchange G-flip preset</text>
+  </g>
+
+  <g transform="translate(1316 282)">
+    <rect width="540" height="80" rx="10" fill="#151A23" stroke="#2A3344" stroke-width="1.3"/>
+    <text x="20" y="27" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="17.5" font-weight="700" fill="#F1F4F8">Unity 6 (glTFast 6.2)</text>
+    <text x="520" y="26" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" font-weight="600" fill="#E5A040">.glb · .fbx + C#</text>
+    <text x="20" y="48" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#B2BFCF">LH +Y m · OpenGL (+Y) Normal · URP / HDRP MaskMap</text>
+    <text x="20" y="67" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" fill="#8292A8">gltfpack -kn -km -ke (or -cc) · Never -cz or -tw</text>
+  </g>
+
+  <g transform="translate(1316 376)">
+    <rect width="540" height="80" rx="10" fill="#151A23" stroke="#2A3344" stroke-width="1.3"/>
+    <text x="20" y="27" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="17.5" font-weight="700" fill="#F1F4F8">Godot 4 (4.3–4.6)</text>
+    <text x="520" y="26" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" font-weight="600" fill="#E5A040">.glb (GLTFDoc)</text>
+    <text x="20" y="48" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#B2BFCF">RH +Y m · OpenGL (+Y) Normal · ORMMaterial3D</text>
+    <text x="20" y="67" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" fill="#8292A8">gltfpack -noq -kn -km -ke · Native core import safe</text>
+  </g>
+
+  <g transform="translate(1316 470)">
+    <rect width="540" height="80" rx="10" fill="#151A23" stroke="#2A3344" stroke-width="1.3"/>
+    <text x="20" y="27" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="17.5" font-weight="700" fill="#F1F4F8">Roblox Studio</text>
+    <text x="520" y="26" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" font-weight="600" fill="#E5A040">.glb + PNGs</text>
+    <text x="20" y="48" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#B2BFCF">RH +Y studs (x3.5714) · Unpacked SurfaceAppearance maps</text>
+    <text x="20" y="67" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" fill="#8292A8">gltfpack -noq -kn -km -ke · ≤ 20,000 tris · 1024² cap</text>
+  </g>
+
+  <g transform="translate(1316 564)">
+    <rect width="540" height="80" rx="10" fill="#151E28" stroke="#4D7999" stroke-width="1.5"/>
+    <text x="20" y="27" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="17.5" font-weight="700" fill="#F1F4F8">React Three Fiber (R3F)</text>
+    <text x="520" y="26" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" font-weight="600" fill="#7DB4D8">.tsx + asset_r3f.glb</text>
+    <text x="20" y="48" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#B2BFCF">Typed React 19 / R3F v9 useGLTF component + Meshopt GLB</text>
+    <text x="20" y="67" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" fill="#8292A8">gltfpack -cc -noq -kn -km -ke · useGLTF.preload() · No KTX2</text>
+  </g>
+
+  <g transform="translate(1316 658)">
+    <rect width="540" height="80" rx="10" fill="#151A23" stroke="#2A3344" stroke-width="1.3"/>
+    <text x="20" y="27" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="17.5" font-weight="700" fill="#F1F4F8">Web / Three.js (r187+)</text>
+    <text x="520" y="26" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" font-weight="600" fill="#E5A040">.glb (KTX2)</text>
+    <text x="20" y="48" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#B2BFCF">RH +Y m · OpenGL (+Y) Normal · ORM · BasisU / UASTC</text>
+    <text x="20" y="67" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" fill="#8292A8">gltfpack -cc -kn -km -ke -tc color -tu normal,attrib -tl 2048</text>
+  </g>
+
+  <g transform="translate(1316 752)">
+    <rect width="540" height="80" rx="10" fill="#151A23" stroke="#2A3344" stroke-width="1.3"/>
+    <text x="20" y="27" font-family="'Space Grotesk', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="17.5" font-weight="700" fill="#F1F4F8">Apple / AR Quick Look</text>
+    <text x="520" y="26" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11.5" font-weight="600" fill="#E5A040">.usdz</text>
+    <text x="20" y="48" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#B2BFCF">RH +Y m · OpenGL (+Y) Normal · UsdPreviewSurface</text>
+    <text x="20" y="67" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="11" fill="#8292A8">Blender 5.2.3 LTS wm.usd_export · MaterialX ready</text>
+  </g>
+
+  <g transform="translate(64 868)">
+    <rect width="1792" height="52" rx="8" fill="#121721" stroke="#262E3D" stroke-width="1"/>
+    <text x="24" y="31" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="13"><tspan fill="#8292A8">LOCAL-FIRST WORKSTATION: </tspan><tspan font-weight="500" fill="#F1F4F8">RTX 5080 (16 GB) · Rust wgpu · Blender 5.2.3 LTS · gltfpack 1.3 · Chromium WebGPU</tspan></text>
+    <text x="1768" y="31" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace" font-size="13" fill="#7DB4D8">VERIFIED: 320-Case Corpus · 16/16 Real-World · Colab G4/L4</text>
+  </g>
+</svg>

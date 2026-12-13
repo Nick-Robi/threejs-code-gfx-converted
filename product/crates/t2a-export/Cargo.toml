@@ -1,0 +1,22 @@
+[package]
+name = "t2a-export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+chrono.workspace = true
+glam.workspace = true
+gltf.workspace = true
+gltf-json.workspace = true
+image.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+t2a-ir.workspace = true
+t2a-types.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true

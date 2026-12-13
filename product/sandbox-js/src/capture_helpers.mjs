@@ -1,0 +1,249 @@
+import { THREE, THREE_TSL, THREE_WEBGPU } from "./vendor_refs.mjs";
+
+export const VIEW_SPECS = [
+  { index: 0, view: "ortho-front", fileName: "view_00.png", projection: "orthographic", direction: [0, 0, 1], up: [0, 1, 0] },
+  { index: 1, view: "ortho-back", fileName: "view_01.png", projection: "orthographic", direction: [0, 0, -1], up: [0, 1, 0] },
+  { index: 2, view: "ortho-left", fileName: "view_02.png", projection: "orthographic", direction: [-1, 0, 0], up: [0, 1, 0] },
+  { index: 3, view: "ortho-right", fileName: "view_03.png", projection: "orthographic", direction: [1, 0, 0], up: [0, 1, 0] },
+  { index: 4, view: "ortho-top", fileName: "view_04.png", projection: "orthographic", direction: [0, 1, 0], up: [0, 0, -1] },
+  { index: 5, view: "ortho-bottom", fileName: "view_05.png", projection: "orthographic", direction: [0, -1, 0], up: [0, 0, 1] },
+  { index: 6, view: "persp-000", fileName: "view_06.png", projection: "perspective", direction: [0, 0.422618, 0.906308], up: [0, 1, 0], fovDeg: 35 },
+  { index: 7, view: "persp-045", fileName: "view_07.png", projection: "perspective", direction: [0.640856, 0.422618, 0.640856], up: [0, 1, 0], fovDeg: 35 },
+  { index: 8, view: "persp-090", fileName: "view_08.png", projection: "perspective", direction: [0.906308, 0.422618, 0], up: [0, 1, 0], fovDeg: 35 },
+  { index: 9, view: "persp-135", fileName: "view_09.png", projection: "perspective", direction: [0.640856, 0.422618, -0.640856], up: [0, 1, 0], fovDeg: 35 },
+  { index: 10, view: "persp-180", fileName: "view_10.png", projection: "perspective", direction: [0, 0.422618, -0.906308], up: [0, 1, 0], fovDeg: 35 },
+  { index: 11, view: "persp-225", fileName: "view_11.png", projection: "perspective", direction: [-0.640856, 0.422618, -0.640856], up: [0, 1, 0], fovDeg: 35 },
+  { index: 12, view: "persp-270", fileName: "view_12.png", projection: "perspective", direction: [-0.906308, 0.422618, 0], up: [0, 1, 0], fovDeg: 35 },
+  { index: 13, view: "persp-315", fileName: "view_13.png", projection: "perspective", direction: [-0.640856, 0.422618, 0.640856], up: [0, 1, 0], fovDeg: 35 },
+];
+
+function khronosNeutralToneMap(r, g, b) {
+  const m = Math.min(r, g, b);
+  const off = m < 0.08 ? m - 6.25 * m * m : 0.04;
+  r -= off; g -= off; b -= off;
+  const peak = Math.max(r, g, b);
+  if (peak < 0.76) return [r, g, b];
+  const d = 1 - 0.76, np = 1 - (d * d) / (peak + d - 0.76), ratio = np / peak;
+  r *= ratio; g *= ratio; b *= ratio;
+  const desat = 1 - 1 / (0.15 * (peak - np) + 1);
+  return [r + (np - r) * desat, g + (np - g) * desat, b + (np - b) * desat];
+}
+
+function linToSrgbByte(v) {
+  const c = v <= 0 ? 0 : v >= 1 ? 1 : v;
+  const s = c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+  return Math.max(0, Math.min(255, Math.round(s * 255)));
+}
+
+function linByte(v) {
+  return Math.max(0, Math.min(255, Math.round((v <= 0 ? 0 : v >= 1 ? 1 : v) * 255)));
+}
+
+let halfLut = null;
+function getHalfLut() {
+  if (halfLut) return halfLut;
+  halfLut = new Float32Array(65536);
+  for (let i = 0; i < 65536; i += 1) halfLut[i] = THREE.DataUtils.fromHalfFloat(i);
+  return halfLut;
+}
+
+export function encodeFloatFrameToPng(canvas, ctx, pixels, w, h, pass, bgHex, flipY, preserveBgHex = false) {
+  const img = ctx.createImageData(w, h), d = img.data;
+  const bgR = (bgHex >> 16) & 255, bgG = (bgHex >> 8) & 255, bgB = bgHex & 255;
+  const bgLin = preserveBgHex ? new THREE.Color(bgHex) : null;
+  const lut = pixels instanceof Uint16Array ? getHalfLut() : null;
+  for (let y = 0; y < h; y += 1) {
+    const sRow = (flipY ? h - 1 - y : y) * w * 4, dRow = y * w * 4;
+    for (let x = 0; x < w; x += 1) {
+      const si = sRow + x * 4, di = dRow + x * 4;
+      const r = lut ? lut[pixels[si]] : pixels[si];
+      const g = lut ? lut[pixels[si + 1]] : pixels[si + 1];
+      const b = lut ? lut[pixels[si + 2]] : pixels[si + 2];
+      const a = lut ? lut[pixels[si + 3]] : pixels[si + 3];
+      if (pass === "lit") {
+        const isSolidBg = bgLin && a >= 0.999 &&
+          Math.abs(r - bgLin.r) < 1e-3 && Math.abs(g - bgLin.g) < 1e-3 && Math.abs(b - bgLin.b) < 1e-3;
+        if (a <= 1e-4 || isSolidBg) { d[di] = bgR; d[di + 1] = bgG; d[di + 2] = bgB; }
+        else if (a >= 0.999) {
+          const tm = khronosNeutralToneMap(r, g, b);
+          d[di] = linToSrgbByte(tm[0]); d[di + 1] = linToSrgbByte(tm[1]); d[di + 2] = linToSrgbByte(tm[2]);
+        } else {
+          const tm = khronosNeutralToneMap(r / a, g / a, b / a), invA = 1 - a;
+          d[di] = Math.round(linToSrgbByte(tm[0]) * a + bgR * invA);
+          d[di + 1] = Math.round(linToSrgbByte(tm[1]) * a + bgG * invA);
+          d[di + 2] = Math.round(linToSrgbByte(tm[2]) * a + bgB * invA);
+        }
+      } else if (pass === "albedo") {
+        d[di] = linToSrgbByte(r); d[di + 1] = linToSrgbByte(g); d[di + 2] = linToSrgbByte(b);
+      } else {
+        d[di] = linByte(r); d[di + 1] = linByte(g); d[di + 2] = linByte(b);
+      }
+      d[di + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
+export function readWebGlCanvasToPng(renderer, canvas, ctx, scratch, w, h) {
+  const gl = renderer.getContext();
+  gl.finish();
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, scratch);
+  const img = ctx.createImageData(w, h), d = img.data, stride = w * 4;
+  for (let y = 0; y < h; y += 1) {
+    const sRow = (h - 1 - y) * stride, dRow = y * stride;
+    for (let i = 0; i < stride; i += 4) {
+      d[dRow + i] = scratch[sRow + i]; d[dRow + i + 1] = scratch[sRow + i + 1];
+      d[dRow + i + 2] = scratch[sRow + i + 2]; d[dRow + i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
+export function collectRenderableMeshes(scene, excluded) {
+  const out = [];
+  const walk = (obj) => {
+    if (excluded.has(obj) || !obj.visible) return;
+    if (obj.isMesh || obj.isInstancedMesh || obj.isBatchedMesh || obj.isLine || obj.isPoints || obj.isSprite) {
+      if (obj.isSkinnedMesh && obj.skeleton) obj.skeleton.update();
+      out.push(obj);
+    }
+    const ch = obj.children || [];
+    for (let i = 0; i < ch.length; i += 1) walk(ch[i]);
+  };
+  walk(scene);
+  return out;
+}
+
+export function computeAssetBounds(meshes, framingBounds) {
+  if (framingBounds && Array.isArray(framingBounds.min) && Array.isArray(framingBounds.max)) {
+    const b = new THREE.Box3(
+      new THREE.Vector3(framingBounds.min[0], framingBounds.min[1], framingBounds.min[2]),
+      new THREE.Vector3(framingBounds.max[0], framingBounds.max[1], framingBounds.max[2]),
+    );
+    if (!b.isEmpty() && Number.isFinite(b.min.x) && Number.isFinite(b.max.x)) return b;
+  }
+  const box = new THREE.Box3(), v = new THREE.Vector3(), im = new THREE.Matrix4(), wm = new THREE.Matrix4(), tmp = new THREE.Box3();
+  for (const m of meshes) {
+    const pos = m.geometry?.attributes?.position;
+    if (pos && m.isInstancedMesh && typeof m.count === "number") {
+      for (let i = 0; i < m.count; i += 1) {
+        m.getMatrixAt(i, im); wm.multiplyMatrices(m.matrixWorld, im);
+        for (let k = 0; k < pos.count; k += 1) {
+          v.fromBufferAttribute(pos, k).applyMatrix4(wm);
+          if (Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)) box.expandByPoint(v);
+        }
+      }
+    } else if (pos && !m.isBatchedMesh && !m.isSkinnedMesh) {
+      for (let k = 0; k < pos.count; k += 1) {
+        v.fromBufferAttribute(pos, k).applyMatrix4(m.matrixWorld);
+        if (Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)) box.expandByPoint(v);
+      }
+    } else {
+      tmp.setFromObject(m, true);
+      if (!tmp.isEmpty() && Number.isFinite(tmp.min.x)) box.union(tmp);
+    }
+  }
+  if (box.isEmpty()) { box.min.set(-0.5, 0, -0.5); box.max.set(0.5, 1, 0.5); }
+  return box;
+}
+
+export function buildViewCamera(spec, center, radius, w, h) {
+  const dir = new THREE.Vector3(spec.direction[0], spec.direction[1], spec.direction[2]).normalize();
+  const aspect = w / h;
+  let cam;
+  if (spec.projection === "orthographic") {
+    const half = radius * 1.15;
+    cam = new THREE.OrthographicCamera(-half * aspect, half * aspect, half, -half, Math.max(0.001, radius * 0.05), Math.max(20, radius * 12));
+    cam.position.copy(center).addScaledVector(dir, radius * 4);
+  } else {
+    const fov = spec.fovDeg || 35, dist = (radius * 1.15) / Math.sin(((fov * Math.PI) / 180) * 0.5);
+    cam = new THREE.PerspectiveCamera(fov, aspect, Math.max(0.005, dist - radius * 2.8), dist + radius * 4);
+    cam.position.copy(center).addScaledVector(dir, dist);
+  }
+  cam.up.set(spec.up[0], spec.up[1], spec.up[2]); cam.lookAt(center);
+  cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
+  return cam;
+}
+
+export function createWebGlDiagnosticMaterial(orig, pass) {
+  if (pass === "lit" || ((orig.isShaderMaterial || orig.isRawShaderMaterial) && pass === "albedo")) return orig;
+  const isNoNormalPrim = !!(
+    orig.isLineBasicMaterial ||
+    orig.isLineDashedMaterial ||
+    orig.isPointsMaterial ||
+    orig.userData?.three2assetPrimitiveProxy
+  );
+  const mat = orig.isShaderMaterial || orig.isRawShaderMaterial || (orig.isMeshBasicMaterial && pass === "normal" && !isNoNormalPrim)
+    ? new THREE.MeshStandardMaterial({
+        color: orig.color ? orig.color.clone() : new THREE.Color(0xffffff),
+        side: orig.side, alphaMap: orig.alphaMap || null, alphaTest: orig.alphaTest || 0, map: (orig.alphaTest > 0 && orig.map) || null,
+      })
+    : orig.clone();
+  mat.transparent = false; mat.depthWrite = true;
+  const prevObc = typeof orig.onBeforeCompile === "function" ? orig.onBeforeCompile.bind(mat) : null;
+  const key = typeof orig.customProgramCacheKey === "function" ? orig.customProgramCacheKey() : orig.type;
+  mat.customProgramCacheKey = () => key + "::t2a_diag_" + pass + (isNoNormalPrim ? "_nn" : "");
+  mat.onBeforeCompile = (shader, r) => {
+    if (prevObc) prevObc(shader, r);
+    const rep = pass === "alpha"
+      ? "gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0);"
+      : pass === "albedo"
+        ? "gl_FragColor = vec4(diffuseColor.rgb, 1.0);"
+        : isNoNormalPrim
+          ? "vec3 t2aWn = normalize((vec4(0.0, 0.0, 1.0, 0.0) * viewMatrix).xyz); gl_FragColor = vec4(t2aWn * 0.5 + 0.5, 1.0);"
+          : "vec3 t2aWn = normalize((vec4(normal, 0.0) * viewMatrix).xyz); gl_FragColor = vec4(t2aWn * 0.5 + 0.5, 1.0);";
+    shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", rep);
+  };
+  mat.needsUpdate = true;
+  return mat;
+}
+
+export function createWebGpuDiagnosticMaterial(orig, pass) {
+  if (pass === "lit") return orig;
+  const isNoNormalPrim = !!(
+    orig.isLineBasicMaterial ||
+    orig.isLineDashedMaterial ||
+    orig.isPointsMaterial ||
+    orig.userData?.three2assetPrimitiveProxy
+  );
+  if (pass === "normal") {
+    const m = new THREE_WEBGPU.NodeMaterial();
+    m.lights = false; m.side = orig.side; m.alphaTest = orig.alphaTest || 0; m.transparent = false; m.depthWrite = true;
+    if (orig.flatShading) m.flatShading = true;
+    if (orig.positionNode) m.positionNode = orig.positionNode;
+    if (orig.normalNode) m.normalNode = orig.normalNode;
+    if (orig.normalMap) m.normalMap = orig.normalMap;
+    if (orig.normalScale) m.normalScale = orig.normalScale.clone ? orig.normalScale.clone() : orig.normalScale;
+    if (orig.normalMapType !== undefined) m.normalMapType = orig.normalMapType;
+    if (orig.bumpMap) m.bumpMap = orig.bumpMap;
+    if (orig.bumpScale !== undefined) m.bumpScale = orig.bumpScale;
+    if (orig.alphaMap) m.alphaMap = orig.alphaMap;
+    if (orig.alphaTestNode) m.alphaTestNode = orig.alphaTestNode;
+    if (orig.maskNode) m.maskNode = orig.maskNode;
+    if (orig.alphaTest > 0) {
+      if (orig.opacityNode) m.opacityNode = orig.opacityNode;
+      else if (orig.map && !orig.alphaMap) m.opacityNode = THREE_TSL.texture(orig.map).a;
+    }
+    m.colorNode = THREE_TSL.vec3(1, 1, 1);
+    const nVec = isNoNormalPrim
+      ? THREE_TSL.cameraWorldMatrix.mul(THREE_TSL.vec4(0, 0, 1, 0)).xyz.normalize()
+      : THREE_TSL.normalWorld.normalize();
+    m.outputNode = THREE_TSL.vec4(nVec.mul(0.5).add(0.5), THREE_TSL.float(1));
+    return m;
+  }
+  const m = new THREE_WEBGPU.MeshBasicNodeMaterial({ side: orig.side, alphaTest: orig.alphaTest || 0, transparent: false, depthWrite: true });
+  if (orig.positionNode) m.positionNode = orig.positionNode;
+  if (orig.alphaMap) m.alphaMap = orig.alphaMap;
+  if (orig.alphaTestNode) m.alphaTestNode = orig.alphaTestNode;
+  if (orig.maskNode) m.maskNode = orig.maskNode;
+  if (orig.alphaTest > 0) {
+    if (orig.opacityNode) m.opacityNode = orig.opacityNode;
+    else if (orig.map && !orig.alphaMap && pass === "alpha") m.opacityNode = THREE_TSL.texture(orig.map).a;
+  }
+  if (pass === "alpha") { m.colorNode = THREE_TSL.vec3(1, 1, 1); m.outputNode = THREE_TSL.vec4(1, 1, 1, 1); }
+  else if (orig.colorNode) m.colorNode = orig.colorNode;
+  else { if (orig.color) m.color.copy(orig.color); if (orig.map) m.map = orig.map; m.vertexColors = !!orig.vertexColors; }
+  return m;
+}

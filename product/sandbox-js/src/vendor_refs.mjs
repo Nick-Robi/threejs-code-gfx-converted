@@ -1,0 +1,11 @@
+const V = globalThis.__T2A_VENDOR__;
+export const THREE = V["three/raw"] || V.three;
+export const THREE_WRAPPED = V.three;
+export const THREE_WEBGPU = V["three/webgpu/raw"] || V["three/webgpu"];
+export const THREE_TSL = V["three/tsl"];
+export const React = V.react;
+export const ReactDOMClient = V["react-dom/client"];
+export const R3F = V["@react-three/fiber"];
+export const GLTFLoader = V["three/examples/jsm/loaders/GLTFLoader.js"].GLTFLoader;
+export const RoomEnvironment = V["three/examples/jsm/environments/RoomEnvironment.js"].RoomEnvironment;
+export const MESH_BVH = V["three-mesh-bvh"];

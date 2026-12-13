@@ -1,0 +1,306 @@
+{
+  "schema_version": "1.0.0",
+  "palette": "Three2Asset Precision Foundry (Obsidian Graphite + Engineering Bronze + Ice-Slate)",
+  "pairs": [
+    {
+      "name": "dark.primary-text-on-void",
+      "fg": "#F1F4F8",
+      "bg": "#0A0D12",
+      "usage": "text"
+    },
+    {
+      "name": "dark.primary-text-on-canvas",
+      "fg": "#F1F4F8",
+      "bg": "#0F131A",
+      "usage": "text"
+    },
+    {
+      "name": "dark.primary-text-on-surface",
+      "fg": "#F1F4F8",
+      "bg": "#151A23",
+      "usage": "text"
+    },
+    {
+      "name": "dark.primary-text-on-raised",
+      "fg": "#F1F4F8",
+      "bg": "#1C222E",
+      "usage": "text"
+    },
+    {
+      "name": "dark.secondary-text-on-canvas",
+      "fg": "#B2BFCF",
+      "bg": "#0F131A",
+      "usage": "text"
+    },
+    {
+      "name": "dark.secondary-text-on-surface",
+      "fg": "#B2BFCF",
+      "bg": "#151A23",
+      "usage": "text"
+    },
+    {
+      "name": "dark.secondary-text-on-raised",
+      "fg": "#B2BFCF",
+      "bg": "#1C222E",
+      "usage": "text"
+    },
+    {
+      "name": "dark.muted-text-on-canvas",
+      "fg": "#8292A8",
+      "bg": "#0F131A",
+      "usage": "text"
+    },
+    {
+      "name": "dark.muted-text-on-surface",
+      "fg": "#8292A8",
+      "bg": "#151A23",
+      "usage": "text"
+    },
+    {
+      "name": "dark.muted-text-on-stage-card",
+      "fg": "#8292A8",
+      "bg": "#161C27",
+      "usage": "text"
+    },
+    {
+      "name": "dark.amber-accent-on-canvas",
+      "fg": "#E5A040",
+      "bg": "#0F131A",
+      "usage": "text"
+    },
+    {
+      "name": "dark.amber-accent-on-surface",
+      "fg": "#E5A040",
+      "bg": "#151A23",
+      "usage": "text"
+    },
+    {
+      "name": "dark.amber-bright-on-raised",
+      "fg": "#F2BC6B",
+      "bg": "#1C222E",
+      "usage": "text"
+    },
+    {
+      "name": "dark.void-ink-on-amber-cta",
+      "fg": "#0A0D12",
+      "bg": "#E5A040",
+      "usage": "text"
+    },
+    {
+      "name": "dark.ice-accent-on-canvas",
+      "fg": "#7DB4D8",
+      "bg": "#0F131A",
+      "usage": "text"
+    },
+    {
+      "name": "dark.ice-accent-on-surface",
+      "fg": "#7DB4D8",
+      "bg": "#151A23",
+      "usage": "text"
+    },
+    {
+      "name": "dark.ice-accent-on-tag",
+      "fg": "#7DB4D8",
+      "bg": "#1C2836",
+      "usage": "text"
+    },
+    {
+      "name": "dark.status-pass-on-surface",
+      "fg": "#34C782",
+      "bg": "#151A23",
+      "usage": "text"
+    },
+    {
+      "name": "dark.status-pass-on-stage-d",
+      "fg": "#34C782",
+      "bg": "#13221D",
+      "usage": "text"
+    },
+    {
+      "name": "dark.status-warn-on-surface",
+      "fg": "#E8AA42",
+      "bg": "#151A23",
+      "usage": "text"
+    },
+    {
+      "name": "dark.status-fail-on-surface",
+      "fg": "#F06464",
+      "bg": "#151A23",
+      "usage": "text"
+    },
+    {
+      "name": "dark.cad-callout-on-slot",
+      "fg": "#9BB0C9",
+      "bg": "#0E131B",
+      "usage": "text"
+    },
+    {
+      "name": "dark.ui-border-strong-on-canvas",
+      "fg": "#64748B",
+      "bg": "#0F131A",
+      "usage": "ui"
+    },
+    {
+      "name": "light.primary-text-on-canvas",
+      "fg": "#11161F",
+      "bg": "#F7F8FA",
+      "usage": "text"
+    },
+    {
+      "name": "light.primary-text-on-surface",
+      "fg": "#11161F",
+      "bg": "#FFFFFF",
+      "usage": "text"
+    },
+    {
+      "name": "light.secondary-text-on-canvas",
+      "fg": "#434E61",
+      "bg": "#F7F8FA",
+      "usage": "text"
+    },
+    {
+      "name": "light.muted-text-on-canvas",
+      "fg": "#5A677D",
+      "bg": "#F7F8FA",
+      "usage": "text"
+    },
+    {
+      "name": "light.bronze-accent-on-canvas",
+      "fg": "#8F530C",
+      "bg": "#F7F8FA",
+      "usage": "text"
+    },
+    {
+      "name": "light.bronze-accent-on-surface",
+      "fg": "#8F530C",
+      "bg": "#FFFFFF",
+      "usage": "text"
+    },
+    {
+      "name": "light.ice-accent-on-canvas",
+      "fg": "#1E5C85",
+      "bg": "#F7F8FA",
+      "usage": "text"
+    },
+    {
+      "name": "light.status-pass-on-surface",
+      "fg": "#136F45",
+      "bg": "#FFFFFF",
+      "usage": "text"
+    },
+    {
+      "name": "light.status-fail-on-surface",
+      "fg": "#B42323",
+      "bg": "#FFFFFF",
+      "usage": "text"
+    },
+    {
+      "name": "oklch.dark-amber-on-canvas",
+      "fg": "oklch(0.756 0.136 71.6)",
+      "bg": "oklch(0.186 0.016 261.6)",
+      "usage": "text"
+    },
+    {
+      "name": "oklch.dark-ice-on-canvas",
+      "fg": "oklch(0.745 0.078 237.9)",
+      "bg": "oklch(0.186 0.016 261.6)",
+      "usage": "text"
+    },
+    {
+      "name": "promo.bronze-pill-text",
+      "fg": "#F2BC6B",
+      "bg": "#1B1710",
+      "usage": "text"
+    },
+    {
+      "name": "promo.bronze-mode-tag",
+      "fg": "#F2BC6B",
+      "bg": "#1D1811",
+      "usage": "text"
+    },
+    {
+      "name": "promo.ice-pill-text",
+      "fg": "#A9D0E8",
+      "bg": "#131E29",
+      "usage": "text"
+    },
+    {
+      "name": "promo.ice-mode-tag",
+      "fg": "#A9D0E8",
+      "bg": "#13202C",
+      "usage": "text"
+    },
+    {
+      "name": "promo.ice-tsx-tag",
+      "fg": "#A9D0E8",
+      "bg": "#1C2B3B",
+      "usage": "text"
+    },
+    {
+      "name": "promo.muted-on-mini-tile",
+      "fg": "#8292A8",
+      "bg": "#171D28",
+      "usage": "text"
+    },
+    {
+      "name": "promo.muted-on-card",
+      "fg": "#8292A8",
+      "bg": "#131822",
+      "usage": "text"
+    },
+    {
+      "name": "promo.ice-on-r3f-card",
+      "fg": "#7DB4D8",
+      "bg": "#151E28",
+      "usage": "text"
+    },
+    {
+      "name": "promo.pass-bar-values",
+      "fg": "#D7E4EC",
+      "bg": "#13221D",
+      "usage": "text"
+    },
+    {
+      "name": "promo.chip-on-photo",
+      "fg": "#E5EBF2",
+      "bg": "#0A0D12",
+      "usage": "text"
+    },
+    {
+      "name": "promo.bronze-chip-on-photo",
+      "fg": "#F2BC6B",
+      "bg": "#0A0D12",
+      "usage": "text"
+    },
+    {
+      "name": "promo.muted-on-scorecard-top",
+      "fg": "#8292A8",
+      "bg": "#13221D",
+      "usage": "text"
+    },
+    {
+      "name": "promo.muted-on-r3f-preset",
+      "fg": "#8292A8",
+      "bg": "#141E29",
+      "usage": "text"
+    },
+    {
+      "name": "promo.muted-on-r3f-diagram-card",
+      "fg": "#8292A8",
+      "bg": "#151E28",
+      "usage": "text"
+    },
+    {
+      "name": "promo.muted-on-footer",
+      "fg": "#8292A8",
+      "bg": "#121721",
+      "usage": "text"
+    },
+    {
+      "name": "promo.ice-on-footer",
+      "fg": "#7DB4D8",
+      "bg": "#121721",
+      "usage": "text"
+    }
+  ]
+}

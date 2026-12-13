@@ -9,26 +9,27 @@
   "game_prod": true,
   "allow_paid_scenario_api": false,
   "layer_roots": [
-    "product/packages/types/src",
-    "product/packages/ir/src",
-    "product/packages/compilers/src",
-    "product/api/src",
+    "product/crates",
+    "product/sandbox-js/src",
     "product/workers",
-    "product/cli/src",
-    "product/web/src",
     "scripts"
   ],
   "layers": [
-    "types",
-    "ir",
-    "compilers",
-    "runtime",
-    "ui"
+    "t2a-types",
+    "t2a-ir",
+    "t2a-sandbox",
+    "t2a-geom",
+    "t2a-gpu",
+    "t2a-qa",
+    "t2a-export",
+    "t2a-runtime",
+    "t2a-server",
+    "t2a-cli",
+    "t2a-studio"
   ],
   "internal_prefixes": [
     "scripts.",
-    "@/",
-    "@three2asset/"
+    "t2a_"
   ],
   "shipping_dirs": [
     "product"

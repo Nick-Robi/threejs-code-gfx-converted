@@ -154,7 +154,7 @@ fn refine_and_project_chart(
         sum_area_2d += f64::from(area_2d.abs());
         let a3 = f64::from(ctx.face_areas[f as usize].max(MIN_TRIANGLE_AREA));
         sum_area_3d += a3;
-        if ctx.face_normals[f as usize].dot(n_axis) < 0.45 {
+        if ctx.face_normals[f as usize].dot(n_axis) < 0.55 {
             grazing_area += a3;
         }
     }

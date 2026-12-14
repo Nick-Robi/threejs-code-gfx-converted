@@ -1,5 +1,39 @@
-use image::{Rgba, RgbaImage};
+use std::io::Cursor;
+
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::{ColorType, ImageEncoder, Rgba, RgbaImage};
 use rayon::prelude::*;
+use t2a_types::{T2aError, T2aResult};
+
+pub fn encode_optimized_png_bytes(img: &RgbaImage) -> T2aResult<Vec<u8>> {
+    let (w, h) = img.dimensions();
+    let raw = img.as_raw();
+    let all_opaque = raw.par_chunks_exact(4).all(|px| px[3] == 255);
+    let mut bytes = Vec::with_capacity(raw.len() / 2 + 128);
+    let encoder = PngEncoder::new_with_quality(
+        Cursor::new(&mut bytes),
+        CompressionType::Best,
+        FilterType::Adaptive,
+    );
+    if all_opaque {
+        let mut rgb = vec![0u8; (w as usize) * (h as usize) * 3];
+        rgb.par_chunks_exact_mut(3)
+            .zip(raw.par_chunks_exact(4))
+            .for_each(|(dst, src)| {
+                dst[0] = src[0];
+                dst[1] = src[1];
+                dst[2] = src[2];
+            });
+        encoder
+            .write_image(&rgb, w, h, ColorType::Rgb8.into())
+            .map_err(|err| T2aError::Export(format!("PNG encode failed: {err}")))?;
+    } else {
+        encoder
+            .write_image(raw, w, h, ColorType::Rgba8.into())
+            .map_err(|err| T2aError::Export(format!("PNG encode failed: {err}")))?;
+    }
+    Ok(bytes)
+}
 
 pub(crate) fn linear_to_srgb_u8(val: f32) -> u8 {
     let clamped = val.clamp(0.0, 1.0);

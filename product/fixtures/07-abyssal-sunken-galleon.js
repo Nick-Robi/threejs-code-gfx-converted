@@ -56,20 +56,33 @@ function ribbonSolid(rails) {
   return finishBuf(pos, uvs);
 }
 
+function addQuad(pos, uvs, a, b, c, d, outRef, u0, u1, v0, v1) {
+  const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a));
+  const fwd = n.dot(outRef) >= 0;
+  const pts = fwd ? [a, b, c, a, c, d] : [a, d, c, a, c, b];
+  const tc = fwd ? [u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1] : [u0, v0, u0, v1, u1, v1, u0, v0, u1, v1, u1, v0];
+  for (const p of pts) pos.push(p.x, p.y, p.z);
+  for (let i = 0; i < 12; i += 1) uvs.push(tc[i]);
+}
+
 function sheetSolid(topG, botG, segU, segV) {
   const [pos, uvs] = [[], []];
   for (let iu = 0; iu < segU; iu += 1) {
     for (let iv = 0; iv < segV; iv += 1) {
-      const c = topG[iu][iv].clone().add(botG[iu + 1][iv + 1]).multiplyScalar(0.5);
-      pushQuad(pos, uvs, topG[iu][iv], topG[iu + 1][iv], topG[iu + 1][iv + 1], topG[iu][iv + 1], c, iu / segU, (iu + 1) / segU, iv / segV, (iv + 1) / segV);
-      pushQuad(pos, uvs, botG[iu][iv], botG[iu][iv + 1], botG[iu + 1][iv + 1], botG[iu + 1][iv], c, iu / segU, (iu + 1) / segU, iv / segV, (iv + 1) / segV);
+      const topOut = topG[iu][iv].clone().add(topG[iu + 1][iv + 1]).sub(botG[iu][iv]).sub(botG[iu + 1][iv + 1]);
+      addQuad(pos, uvs, topG[iu][iv], topG[iu + 1][iv], topG[iu + 1][iv + 1], topG[iu][iv + 1], topOut, iu / segU, (iu + 1) / segU, iv / segV, (iv + 1) / segV);
+      addQuad(pos, uvs, botG[iu][iv], botG[iu][iv + 1], botG[iu + 1][iv + 1], botG[iu + 1][iv], topOut.clone().negate(), iu / segU, (iu + 1) / segU, iv / segV, (iv + 1) / segV);
     }
-    pushQuad(pos, uvs, topG[iu][0], topG[iu + 1][0], botG[iu + 1][0], botG[iu][0], topG[iu][1].clone().add(botG[iu + 1][1]).multiplyScalar(0.5), iu / segU, (iu + 1) / segU, 0, 1);
-    pushQuad(pos, uvs, topG[iu][segV], botG[iu][segV], botG[iu + 1][segV], topG[iu + 1][segV], topG[iu][segV - 1].clone().add(botG[iu + 1][segV - 1]).multiplyScalar(0.5), iu / segU, (iu + 1) / segU, 0, 1);
+    const side0Out = topG[iu][0].clone().sub(topG[iu][1]).add(botG[iu + 1][0]).sub(botG[iu + 1][1]);
+    addQuad(pos, uvs, topG[iu][0], topG[iu + 1][0], botG[iu + 1][0], botG[iu][0], side0Out, iu / segU, (iu + 1) / segU, 0, 1);
+    const side1Out = topG[iu][segV].clone().sub(topG[iu][segV - 1]).add(botG[iu + 1][segV]).sub(botG[iu + 1][segV - 1]);
+    addQuad(pos, uvs, topG[iu][segV], botG[iu][segV], botG[iu + 1][segV], topG[iu + 1][segV], side1Out, iu / segU, (iu + 1) / segU, 0, 1);
   }
   for (let iv = 0; iv < segV; iv += 1) {
-    pushQuad(pos, uvs, topG[0][iv], botG[0][iv], botG[0][iv + 1], topG[0][iv + 1], topG[1][iv].clone().add(botG[1][iv + 1]).multiplyScalar(0.5), 0, 1, iv / segV, (iv + 1) / segV);
-    pushQuad(pos, uvs, topG[segU][iv], topG[segU][iv + 1], botG[segU][iv + 1], botG[segU][iv], topG[segU - 1][iv].clone().add(botG[segU - 1][iv + 1]).multiplyScalar(0.5), 0, 1, iv / segV, (iv + 1) / segV);
+    const u0Out = topG[0][iv].clone().sub(topG[1][iv]).add(botG[0][iv + 1]).sub(botG[1][iv + 1]);
+    addQuad(pos, uvs, topG[0][iv], botG[0][iv], botG[0][iv + 1], topG[0][iv + 1], u0Out, 0, 1, iv / segV, (iv + 1) / segV);
+    const u1Out = topG[segU][iv].clone().sub(topG[segU - 1][iv]).add(botG[segU][iv + 1]).sub(botG[segU - 1][iv + 1]);
+    addQuad(pos, uvs, topG[segU][iv], topG[segU][iv + 1], botG[segU][iv + 1], botG[segU][iv], u1Out, 0, 1, iv / segV, (iv + 1) / segV);
   }
   return finishBuf(pos, uvs);
 }
@@ -132,7 +145,8 @@ function buildReefBaseGeo() {
 
 const buildPlankSeg = (side, v0, v1, uA, uB, segs, thick) => {
   const us = Array.from({ length: segs + 1 }, (_, i) => uA + ((uB - uA) * i) / segs);
-  return ribbonSolid([us.map((u) => hullPt(side, u, v0, 0)), us.map((u) => hullPt(side, u, v1, 0)), us.map((u) => hullPt(side, u, v1, thick)), us.map((u) => hullPt(side, u, v0, thick))]);
+  const locThick = (u, v) => Math.min(thick, Math.max(0.012, hullHalfBeam(u, v) * 0.45));
+  return ribbonSolid([us.map((u) => hullPt(side, u, v0, 0)), us.map((u) => hullPt(side, u, v1, 0)), us.map((u) => hullPt(side, u, v1, locThick(u, v1))), us.map((u) => hullPt(side, u, v0, locThick(u, v0)))]);
 };
 
 function buildHullAndStructure() {
@@ -145,29 +159,44 @@ function buildHullAndStructure() {
         oak.push(buildPlankSeg(side, v0, v1, 0, uA, 14, 0.068), buildPlankSeg(side, v0, v1, uB, 1, 14, 0.068), buildPlankSeg(side, v0, v1, uA - 0.01, uA + 0.045, 3, 0.055).translate(-0.04, -0.02, 0));
       } else oak.push(buildPlankSeg(side, v0, v1, 0, 1, 28, 0.068));
     }
-    dark.push(tubeGeo(Array.from({ length: 27 }, (_, i) => hullPt(side, i / 26, 1.0, 0.02)), 30, 0.048, 8));
+    dark.push(tubeGeo(Array.from({ length: 27 }, (_, i) => {
+      const p = hullPt(side, i / 26, 1.0, 0.034);
+      p.y += 0.038;
+      return p;
+    }), 30, 0.046, 8));
   }
   dark.push(tubeGeo([...Array.from({ length: 25 }, (_, i) => V3(0, hullKeelY(i / 24) - 0.05, hullZ(i / 24))), V3(0, 0.62, 3.12), V3(0, 1.18, 3.38)], 34, 0.088, 10), boxGeo(0.1, 0.85, 0.36, 0, -0.08, -2.86, 0.14, 0.22, 0));
   for (let r = 0; r < 17; r += 1) {
     const u = 0.05 + (r / 16) * 0.88;
-    for (const side of [-1, 1]) dark.push(tubeGeo(Array.from({ length: 13 }, (_, k) => hullPt(side, u, (k / 12) * 0.94, 0.082)), 14, 0.036, 7));
+    for (const side of [-1, 1]) dark.push(tubeGeo(Array.from({ length: 13 }, (_, k) => hullPt(side, u, (k / 12) * 0.94, 0.112)), 14, 0.036, 7));
     const dv = u < 0.3 ? 0.72 : u > 0.76 ? 0.78 : 0.66;
     if (r % 2 === 0) dark.push(boxGeo(hullHalfBeam(u, dv) * 1.88, 0.065, 0.075, 0, hullKeelY(u) + (hullSheerY(u) - hullKeelY(u)) * dv - 0.05, hullZ(u)));
   }
   for (let p = -6; p <= 6; p += 1) {
-    const [uMin, uMax] = [0.05 + Math.abs(p) * 0.025, 0.92 - Math.abs(p) * 0.045];
-    for (const [ua, ub] of Math.abs(p) <= 2 ? [[uMin, 0.42], [0.58, uMax]] : [[uMin, uMax]]) if (ub > ua + 0.05) oak.push(boxGeo(0.118, 0.048, hullZ(ub) - hullZ(ua), p * 0.132, 0.26 + Math.sin(p * 1.9 + ua * 6.0) * 0.012, (hullZ(ua) + hullZ(ub)) * 0.5));
+    const [uMin, uMax] = [0.05 + Math.abs(p) * 0.025, 0.84 - Math.abs(p) * 0.05];
+    for (const [ua, ub] of Math.abs(p) <= 2 ? [[uMin, 0.42], [0.58, uMax]] : [[uMin, uMax]]) if (ub > ua + 0.05) oak.push(boxGeo(0.118, 0.048, hullZ(ub) - hullZ(ua), p * 0.132, 0.26 + p * 0.0025 + Math.sin(p * 1.9 + ua * 6.0) * 0.012, (hullZ(ua) + hullZ(ub)) * 0.5));
     if (Math.abs(p) <= 4) oak.push(boxGeo(0.115, 0.046, 1.52, p * 0.13, 0.78, -1.86));
-    if (Math.abs(p) <= 3) oak.push(boxGeo(0.115, 0.046, 0.92, p * 0.13, 0.62, 2.18));
+    if (Math.abs(p) <= 2) oak.push(boxGeo(0.112, 0.046, 0.84, p * 0.13, 0.59 + (p % 2 === 0 ? 0.004 : -0.004), 2.14));
   }
   dark.push(boxGeo(0.76, 0.14, 0.06, 0, 0.33, -0.34), boxGeo(0.76, 0.14, 0.06, 0, 0.33, 0.58), boxGeo(0.06, 0.14, 0.92, -0.38, 0.33, 0.12), boxGeo(0.06, 0.14, 0.92, 0.38, 0.33, 0.12), boxGeo(1.18, 0.08, 0.14, 0, 1.48, hullZ(0) - 0.08, -0.14), boxGeo(1.26, 0.08, 0.14, 0, 0.92, hullZ(0) - 0.05, -0.14));
   for (let g = -3; g <= 3; g += 1) dark.push(boxGeo(0.024, 0.024, 0.86, g * 0.1, 0.36, 0.12), boxGeo(0.72, 0.024, 0.024, 0, 0.38, 0.12 + g * 0.12));
   for (let s = 0; s < 10; s += 1) oak.push(boxGeo(hullHalfBeam(0, 0.06 + (s / 10) * 0.92) * 2.02, 0.145, 0.075, 0, hullKeelY(0) + (hullSheerY(0) - hullKeelY(0)) * (0.06 + (s / 10) * 0.92), hullZ(0) - 0.02, -0.14));
   for (const wx of [-0.34, 0, 0.34]) {
-    glass.push(boxGeo(0.22, 0.34, 0.04, wx, 1.18, hullZ(0) - 0.07, -0.14));
-    dark.push(boxGeo(0.26, 0.04, 0.07, wx, 1.36, hullZ(0) - 0.08, -0.14), boxGeo(0.26, 0.04, 0.07, wx, 1.0, hullZ(0) - 0.06, -0.14), boxGeo(0.032, 0.36, 0.07, wx - 0.12, 1.18, hullZ(0) - 0.07, -0.14), boxGeo(0.032, 0.36, 0.07, wx + 0.12, 1.18, hullZ(0) - 0.07, -0.14), boxGeo(0.022, 0.34, 0.06, wx, 1.18, hullZ(0) - 0.08, -0.14));
+    glass.push(boxGeo(0.20, 0.30, 0.024, wx, 1.18, hullZ(0) - 0.068, -0.14));
+    dark.push(boxGeo(0.26, 0.04, 0.07, wx, 1.36, hullZ(0) - 0.08, -0.14), boxGeo(0.26, 0.04, 0.07, wx, 1.0, hullZ(0) - 0.06, -0.14), boxGeo(0.032, 0.36, 0.07, wx - 0.12, 1.18, hullZ(0) - 0.07, -0.14), boxGeo(0.032, 0.36, 0.07, wx + 0.12, 1.18, hullZ(0) - 0.07, -0.14), boxGeo(0.020, 0.35, 0.055, wx, 1.18, hullZ(0) - 0.082, -0.14));
   }
-  for (let b = 0; b < 7; b += 1) for (const side of [-1, 1]) dark.push(boxGeo(0.045, 0.26, 0.045, side * (hullHalfBeam((-2.52 + b * 0.22 + 2.65) / 5.55, 0.96) - 0.05), 1.44 - b * 0.04, -2.52 + b * 0.22));
+  for (const side of [-1, 1]) {
+    const railPts = [];
+    for (let b = 0; b < 7; b += 1) {
+      const zB = -2.52 + b * 0.22;
+      const uB = (zB + 2.65) / 5.55;
+      const xB = side * (hullHalfBeam(uB, 0.96) - 0.05);
+      const ySheer = hullSheerY(uB);
+      dark.push(boxGeo(0.045, 0.24, 0.045, xB, ySheer + 0.06, zB));
+      railPts.push(V3(xB, ySheer + 0.17, zB));
+    }
+    dark.push(tubeGeo(railPts, 14, 0.026, 8));
+  }
   dark.push(new THREE.TorusGeometry(0.24, 0.022, 10, 24).translate(0, 1.12, -1.55), ...Array.from({ length: 8 }, (_, sp) => boxGeo(0.022, 0.56, 0.022, 0, 1.12, -1.55, 0, 0, (sp / 8) * Math.PI * 2)));
   return { oakGeo: mergeSolid(oak), darkGeo: mergeSolid(dark), glassGeo: mergeSolid(glass) };
 }
@@ -198,7 +227,7 @@ function buildMastsAndRigging() {
     tubeGeo([V3(0, 0.76, 2.28), V3(0.01, 1.24, 3.24), bowTip], 16, 0.062, 10),
     tubeGeo([V3(-0.56, 1.46, 3.55), V3(0.02, 1.48, 3.62), V3(0.56, 1.42, 3.66)], 10, 0.032, 8),
     ...Array.from({ length: 6 }, (_, h) => { const p = fBase.clone().lerp(fTop, 0.14 + h * 0.14); return new THREE.TorusGeometry(0.102, 0.018, 8, 16).rotateX(Math.PI * 0.5).translate(p.x, p.y, p.z); }),
-    ...Array.from({ length: 7 }, (_, sp) => new THREE.ConeGeometry(0.032, 0.26 + (sp % 3) * 0.09, 6).translate(mainBreak.x + Math.cos((sp / 7) * Math.PI * 2) * 0.065, mainBreak.y + 0.12, mainBreak.z + Math.sin((sp / 7) * Math.PI * 2) * 0.065)),
+    ...Array.from({ length: 7 }, (_, sp) => new THREE.ConeGeometry(0.032, 0.26 + (sp % 3) * 0.09, 6).translate(mainBreak.x + Math.cos((sp / 7) * Math.PI * 2) * 0.045, mainBreak.y + 0.04 + sp * 0.012, mainBreak.z + Math.sin((sp / 7) * Math.PI * 2) * 0.045)),
   );
   for (const [t, w, yaw, drop] of [[0.54, 2.1, 0.26, 0.85], [0.84, 1.45, -0.18, 0.58]]) {
     const yc = fBase.clone().lerp(fTop, t);
@@ -228,7 +257,7 @@ function buildBroadsideCannons() {
   const [bronze, wood] = [[], []];
   const prof = [[0.004, 0], [0.035, 0.02], [0.024, 0.06], [0.095, 0.09], [0.088, 0.28], [0.096, 0.31], [0.078, 0.33], [0.066, 0.64], [0.086, 0.72], [0.056, 0.76], [0.044, 0.74], [0.042, 0.58]];
   for (const side of [-1, 1]) for (const u of [0.34, 0.52, 0.7]) {
-    const [x, y, z] = [side * (hullHalfBeam(u, 0.7) - 0.14), 0.44, hullZ(u)];
+    const [x, y, z] = [side * (hullHalfBeam(u, 0.7) - 0.14), 0.452, hullZ(u)];
     bronze.push(latheGeo(prof, 18).rotateZ(side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5).translate(x - side * 0.24, y + 0.08, z), new THREE.CylinderGeometry(0.026, 0.026, 0.28, 10).rotateX(Math.PI * 0.5).translate(x + side * 0.02, y + 0.07, z));
     wood.push(boxGeo(0.42, 0.13, 0.05, x - side * 0.08, y - 0.02, z - 0.095), boxGeo(0.42, 0.13, 0.05, x - side * 0.08, y - 0.02, z + 0.095), boxGeo(0.36, 0.05, 0.19, x - side * 0.08, y - 0.08, z));
     for (const dx of [-0.14, 0.12]) for (const dz of [-0.115, 0.115]) wood.push(new THREE.CylinderGeometry(0.052, 0.052, 0.036, 12).rotateX(Math.PI * 0.5).translate(x - side * 0.08 + dx, y - 0.11, z + dz));
@@ -280,7 +309,7 @@ function buildMantaRay(mantaMat) {
     const [segU, segV, topG, botG] = [18, 12, [], []];
     for (let iu = 0; iu <= segU; iu += 1) {
       const [u, rT, rB] = [iu / segU, [], []];
-      const [leadZ, trailZ] = [0.42 - u * 0.56 - Math.pow(u, 2.2) * 0.24, -0.44 + u * 0.18 + Math.pow(u, 1.5) * 0.04];
+      const [leadZ, trailZ] = [0.42 - u * 0.50 - Math.pow(u, 2.2) * 0.14, -0.44 + u * 0.14];
       for (let iv = 0; iv <= segV; iv += 1) {
         const [v, env] = [iv / segV, Math.sin((iv / segV) * Math.PI) * Math.pow(1 - u, 0.72)];
         const [thick, cam] = [0.012 + 0.095 * env, 0.045 * Math.sin(u * Math.PI * 0.85) + 0.025 * env];
@@ -300,7 +329,7 @@ function buildMantaRay(mantaMat) {
 export function createScene() {
   const scene = Object.assign(new THREE.Scene(), { name: "abyssal_sunken_galleon_scene" });
   const [mats, root, ship] = [createMaterials(), Object.assign(new THREE.Group(), { name: "abyssal_sunken_galleon_root" }), Object.assign(new THREE.Group(), { name: "sunken_galleon_hull_group" })];
-  ship.position.set(0, 1.06, 0);
+  ship.position.set(0, 1.08, 0);
   ship.rotation.set(0.055, 0.04, -0.17);
   const addM = (p, geo, mat, name) => p.add(Object.assign(new THREE.Mesh(geo, mat), { name }));
   const { oakGeo, darkGeo, glassGeo } = buildHullAndStructure();

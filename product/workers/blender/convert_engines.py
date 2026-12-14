@@ -194,14 +194,11 @@ def _export_ue5(export_objs, materials, target_dir):
 
 def _has_rotated_hierarchy_or_armature(export_objs):
     for ob in export_objs:
-        if ob.type == "ARMATURE":
+        if ob.type == "ARMATURE" or ob.parent is not None or (ob.type == "EMPTY" and bool(ob.children)):
             return True
-        cur = ob.parent
-        while cur is not None:
-            q = cur.matrix_local.to_quaternion()
-            if abs(q.w - 1.0) > 1e-4 and abs(q.w + 1.0) > 1e-4:
-                return True
-            cur = cur.parent
+        q = ob.matrix_local.to_quaternion()
+        if abs(q.w - 1.0) > 1e-4 and abs(q.w + 1.0) > 1e-4:
+            return True
     return False
 
 
@@ -245,11 +242,15 @@ def _export_godot(export_objs, target_dir, gltfpack_bin):
 def _export_roblox(meshes, materials, target_dir, use_studs, max_res):
     os.makedirs(target_dir, exist_ok=True)
     scale_factor = METERS_TO_STUDS if use_studs else 1.0
-    clones, mesh_reports = [], []
+    clones, mesh_reports, tmp_mats, tmp_imgs = [], [], [], []
     try:
+        mat_map, tmp_mats, tmp_imgs = packer.clone_materials_clamped(materials, max_res)
         for ob in meshes:
             dup = ob.copy()
             dup.data = ob.data.copy()
+            for idx, m in enumerate(dup.data.materials):
+                if m in mat_map:
+                    dup.data.materials[idx] = mat_map[m]
             dup.parent = None
             dup.matrix_world = ob.matrix_world.copy()
             bpy.context.collection.objects.link(dup)
@@ -266,6 +267,12 @@ def _export_roblox(meshes, materials, target_dir, use_studs, max_res):
             bpy.data.objects.remove(dup, do_unlink=True)
             if me and me.users == 0:
                 bpy.data.meshes.remove(me)
+        for m in tmp_mats:
+            if m and m.users == 0:
+                bpy.data.materials.remove(m)
+        for im in tmp_imgs:
+            if im and im.users == 0:
+                bpy.data.images.remove(im)
     tex_info = packer.pack_roblox_textures(materials, target_dir, max_res=max_res)
     return {
         "glb": glb_path, "studs_scaled": bool(use_studs), "scale_factor": round(scale_factor, 6),
@@ -332,7 +339,9 @@ def run(input_path, out_dir, targets, roblox_studs=False, roblox_max_res=1024, g
     materials, gltfpack_bin = _collect_materials(meshes), _find_gltfpack(gltfpack_path)
     material_names = [m.name for m in materials]
     target_results, verify_queue = {}, []
-    for tgt in targets:
+    # WHY(invariant): `_export_usdz` and `_export_ue5` read shared Blender images; run `_export_roblox` last and isolated.
+    exec_targets = [t for t in targets if t != "roblox"] + [t for t in targets if t == "roblox"]
+    for tgt in exec_targets:
         tdir = os.path.join(out_abs, tgt)
         if tgt == "ue5":
             info = _export_ue5(export_objs, materials, tdir)

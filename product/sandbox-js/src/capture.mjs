@@ -10,8 +10,10 @@ import {
   computeAssetBounds,
   createWebGlDiagnosticMaterial,
   createWebGpuDiagnosticMaterial,
+  encodeFloatFrameSsaa2ToPng,
   encodeFloatFrameToPng,
   findDenseMacroTarget,
+  readWebGlCanvasSsaa2ToPng,
   readWebGlCanvasToPng,
 } from "./capture_helpers.mjs";
 
@@ -96,16 +98,35 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
     }
   }
   const createdMats = [], imagesByPass = {};
+  const albedoSsaa2 = passes.includes("albedo") && w <= 1024 && h <= 1024;
+  const albedoRt = isWebGpu && floatRt && albedoSsaa2 ? new THREE_WEBGPU.RenderTarget(w * 2, h * 2, { type: THREE.HalfFloatType }) : null;
   const outCanvas = document.createElement("canvas"); outCanvas.width = w; outCanvas.height = h;
   const outCtx = outCanvas.getContext("2d");
   const glScratch = isWebGpu ? null : new Uint8Array(w * h * 4);
+  const glScratch2 = !isWebGpu && albedoSsaa2 ? new Uint8Array(w * 2 * h * 2 * 4) : null;
+  const hasGlAlpha = !isWebGpu && !!renderer.getContext()?.getContextAttributes()?.alpha;
 
   try {
     for (const pass of passes) {
+      const useSsaa2 = pass === "albedo" && albedoSsaa2;
+      const rw = useSsaa2 ? w * 2 : w, rh = useSsaa2 ? h * 2 : h;
       const matCache = new Map();
       const mapMat = (m) => {
         if (!m) return m;
         if (pass === "lit") {
+          if (
+            isGlbCapture &&
+            opts.disableSyntheticAo &&
+            m.userData?.three2assetSyntheticAo === true &&
+            m.aoMap
+          ) {
+            if (matCache.has(m)) return matCache.get(m);
+            const noAoMat = m.clone();
+            noAoMat.aoMapIntensity = 0;
+            matCache.set(m, noAoMat);
+            createdMats.push(noAoMat);
+            return noAoMat;
+          }
           // WHY(compat): `MeshToonMaterial` ignores scene.environment PMREM so supply neutral ambient when lights are stripped.
           if (!isGlbCapture && !isWebGpu && (m.isMeshToonMaterial || m.type === "MeshToonMaterial")) {
             if (matCache.has(m)) return matCache.get(m);
@@ -143,35 +164,44 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
         else { scene.background = new THREE.Color(bgHex); renderer.setClearColor(bgHex, 1); }
         renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1; renderer.outputColorSpace = THREE.SRGBColorSpace;
       } else if (pass === "albedo" || pass === "alpha") {
-        scene.environment = null; scene.background = new THREE.Color(0); renderer.setClearColor(0, 1);
+        scene.environment = null;
+        scene.background = useSsaa2 ? null : new THREE.Color(0);
+        renderer.setClearColor(0, useSsaa2 ? 0 : 1);
         renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
       } else {
         scene.environment = null; scene.background = new THREE.Color(0); renderer.setClearColor(0, 1);
         renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
       }
+      if (!isWebGpu && useSsaa2) renderer.setSize(rw, rh, false);
       const flipY = !!(renderer.backend && renderer.backend.isWebGLBackend);
       const frames = [];
       for (const spec of VIEW_SPECS) {
-        const cam = buildViewCamera(spec, center, radius, w, h);
+        const cam = buildViewCamera(spec, center, radius, rw, rh);
         let dataUrl;
         if (isWebGpu && floatRt && typeof renderer.readRenderTargetPixelsAsync === "function") {
-          renderer.setRenderTarget(floatRt); renderer.render(scene, cam);
-          const pixels = await renderer.readRenderTargetPixelsAsync(floatRt, 0, 0, w, h);
+          const targetRt = useSsaa2 && albedoRt ? albedoRt : floatRt;
+          renderer.setRenderTarget(targetRt); renderer.render(scene, cam);
+          const pixels = await renderer.readRenderTargetPixelsAsync(targetRt, 0, 0, rw, rh);
           renderer.setRenderTarget(null);
-          dataUrl = encodeFloatFrameToPng(outCanvas, outCtx, pixels, w, h, pass, bgHex, flipY, hasTransmission);
+          dataUrl = useSsaa2 && albedoRt
+            ? encodeFloatFrameSsaa2ToPng(outCanvas, outCtx, pixels, w, h, flipY)
+            : encodeFloatFrameToPng(outCanvas, outCtx, pixels, w, h, pass, bgHex, flipY, hasTransmission);
         } else {
           renderer.setRenderTarget(null); renderer.render(scene, cam);
-          dataUrl = readWebGlCanvasToPng(renderer, outCanvas, outCtx, glScratch, w, h);
+          dataUrl = useSsaa2 && glScratch2
+            ? readWebGlCanvasSsaa2ToPng(renderer, outCanvas, outCtx, glScratch2, w, h, hasGlAlpha)
+            : readWebGlCanvasToPng(renderer, outCanvas, outCtx, glScratch, w, h);
         }
         frames.push({ fileName: spec.fileName, view: spec.view, dataUrl });
       }
+      if (!isWebGpu && useSsaa2) renderer.setSize(w, h, false);
       imagesByPass[pass] = frames;
     }
   } finally {
     for (const restore of restoreAniso) restore();
     for (const [m, orig] of origMats.entries()) m.material = orig;
     for (const m of createdMats) if (m && typeof m.dispose === "function") m.dispose();
-    floatRt?.dispose(); renderer.setRenderTarget(null);
+    floatRt?.dispose(); albedoRt?.dispose(); renderer.setRenderTarget(null);
     scene.environment = prevEnv; scene.background = prevBg; scene.fog = prevFog;
     renderer.toneMapping = prevTm; renderer.toneMappingExposure = prevExp; renderer.outputColorSpace = prevCs;
     renderer.setClearColor(prevClear, prevAlpha); renderer.setPixelRatio(prevDpr);
@@ -197,7 +227,7 @@ async function captureWebGlWithRecovery(scene, opts, existingRenderer, isGlbCapt
   for (let i = 0; i < 3; i += 1) {
     if (i > 0) await new Promise((r) => realSetTimeout(r, 200));
     const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h; document.body.appendChild(canvas);
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.__t2aCaptureRenderer = true; renderer.setPixelRatio(1); renderer.setSize(w, h, false);
     try {
       if (!healthy(renderer)) continue;
@@ -233,7 +263,7 @@ export async function captureGlbViews(url, opts = {}) {
     if (h && h.isWebGpu && h.renderer && h.renderer.isWebGPURenderer) {
       let loaded = null;
       try {
-        loaded = await loadGlbForRenderer(url, h.renderer);
+        loaded = await loadGlbForRenderer(url, h.renderer, { maxTotalTextureBytes: 4_000_000_000 });
         const scene = new THREE.Scene(); scene.add(loaded.gltf.scene);
         return await renderSceneViews(scene, h.renderer, true, opts, true);
       } catch {
@@ -245,7 +275,7 @@ export async function captureGlbViews(url, opts = {}) {
       const handle = await createWebGpuBakeHandle(canvas, w, ht);
       let loaded = null;
       try {
-        loaded = await loadGlbForRenderer(url, handle.renderer);
+        loaded = await loadGlbForRenderer(url, handle.renderer, { maxTotalTextureBytes: 4_000_000_000 });
         const scene = new THREE.Scene(); scene.add(loaded.gltf.scene);
         return await renderSceneViews(scene, handle.renderer, true, opts, true);
       } finally {
@@ -257,11 +287,11 @@ export async function captureGlbViews(url, opts = {}) {
     } finally { canvas.remove(); }
   }
   const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = ht; document.body.appendChild(canvas);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.__t2aCaptureRenderer = true; renderer.setPixelRatio(1); renderer.setSize(w, ht, false);
   let loaded = null;
   try {
-    loaded = await loadGlbForRenderer(url, renderer);
+    loaded = await loadGlbForRenderer(url, renderer, { maxTotalTextureBytes: 4_000_000_000 });
     const scene = new THREE.Scene(); scene.add(loaded.gltf.scene);
     return await renderSceneViews(scene, renderer, false, opts, true);
   } finally {

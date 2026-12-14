@@ -135,16 +135,16 @@ function buildCathedralGeometries() {
   for (let archOrder = 0; archOrder < 4; archOrder += 1) {
     const w = 0.88 - archOrder * 0.10, h = 1.06 - archOrder * 0.09;
     (archOrder % 2 === 0 ? stone : slate).push(
-      G.xform(gothicLancetArch(w, h, 0.065, 0.075), [0, 0.42, 0.61 + (3 - archOrder) * 0.055]),
+      G.xform(gothicLancetArch(w, h, 0.065, 0.075), [0, 0.412 + archOrder * 0.004, 0.61 + (3 - archOrder) * 0.055]),
     );
     for (const s of [-1, 1]) {
-      slate.push(G.cyl(0.024, 0.026, 0.58, 18, [s * (w * 0.5 - 0.03), 0.71, 0.62 + (3 - archOrder) * 0.055]));
+      slate.push(G.cyl(0.024, 0.026, 0.60, 18, [s * (w * 0.5 - 0.03), 0.705 + archOrder * 0.004, 0.62 + (3 - archOrder) * 0.055]));
     }
   }
-  oak.push(G.box(0.46, 0.82, 0.06, [0, 0.83, 0.57]));
+  oak.push(G.box(0.44, 0.84, 0.06, [0, 0.826, 0.568]));
   gold.push(
-    G.box(0.018, 0.80, 0.068, [0, 0.83, 0.576]),
-    ...[-0.14, 0.14].flatMap((dx) => [0.64, 0.98].map((dy) => G.ringBand(0.042, 0.014, 0.012, 24, [dx, dy, 0.612], [Math.PI * 0.5, 0, 0]))),
+    G.box(0.018, 0.82, 0.068, [0, 0.82, 0.576]),
+    ...[-0.14, 0.14].flatMap((dx) => [0.64, 0.98].map((dy) => G.ringBand(0.042, 0.016, 0.012, 24, [dx, dy, 0.602], [Math.PI * 0.5, 0, 0]))),
   );
 
   const roseY = 2.02, roseZ = 0.61, roseR = 0.46;
@@ -158,7 +158,7 @@ function buildCathedralGeometries() {
     const midR = roseR * 0.58;
     slate.push(
       G.cyl(0.013, 0.015, roseR * 0.80, 14, [Math.cos(a) * midR, roseY + Math.sin(a) * midR, roseZ + 0.012], [0, 0, a - Math.PI * 0.5]),
-      G.ringBand(0.068, 0.055, 0.016, 28, [Math.cos(a + Math.PI / 16) * (roseR * 0.80), roseY + Math.sin(a + Math.PI / 16) * (roseR * 0.80), roseZ + 0.014], [Math.PI * 0.5, 0, 0]),
+      G.xform(new THREE.TorusGeometry(0.056, 0.012, 12, 24), [Math.cos(a + Math.PI / 16) * (roseR * 0.80), roseY + Math.sin(a + Math.PI / 16) * (roseR * 0.80), roseZ + 0.018 + (p % 2) * 0.004]),
     );
   }
   glass.push(G.cyl(roseR, roseR, 0.028, 72, [0, roseY, roseZ - 0.01], [Math.PI * 0.5, 0, 0]));
@@ -179,18 +179,18 @@ function buildCathedralGeometries() {
     gold.push(
       G.cyl(0.014, 0.018, 0.34, 14, [tx, 4.56, tz]),
       G.box(0.14, 0.022, 0.022, [tx, 4.62, tz]),
-      G.lathe([[0.01, 0], [0.075, 0], [0.062, 0.06], [0.042, 0.13], [0.01, 0.15]], 24, [tx, 3.04, tz]),
+      G.lathe([[0.01, -0.02], [0.068, -0.02], [0.062, 0.04], [0.036, 0.13], [0.008, 0.17]], 24, [tx, 3.49, tz + 0.24]),
     );
 
     for (const bz of [-0.38, 0.22]) {
       const pierX = s * 1.30;
       stone.push(
-        G.box(0.24, 1.96, 0.26, [pierX, 1.40, bz]),
-        G.cyl(0.02, 0.13, 0.48, 8, [pierX, 2.62, bz]),
+        G.box(0.24, 1.96, 0.26, [pierX, 1.39, bz]),
+        G.cyl(0.02, 0.13, 0.48, 8, [pierX, 2.61, bz]),
         G.tube([[pierX, 1.92, bz], [s * 1.02, 2.22, bz], [s * 0.74, 2.34, bz]], 24, 0.052, 10, false),
         G.tube([[pierX, 1.38, bz], [s * 1.02, 1.66, bz], [s * 0.74, 1.78, bz]], 24, 0.048, 10, false),
       );
-      glass.push(G.box(0.024, 0.74, 0.24, [s * 0.73, 1.62, bz - 0.14]));
+      glass.push(G.box(0.024, 0.74, 0.21, [s * 0.746, 1.62, bz - 0.125]));
     }
   }
 

@@ -47,6 +47,56 @@ function getHalfLut() {
   return halfLut;
 }
 
+const SRGB_TO_LIN = Float32Array.from({ length: 256 }, (_, i) => {
+  const c = i / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+});
+
+export function downsampleAlbedoSsaa2(src, w, h, opts = {}) {
+  const { isFloat = false, flipY = false, useAlpha = true } = opts;
+  const sw = w * 2, sh = h * 2;
+  const lut = isFloat && src instanceof Uint16Array ? getHalfLut() : null;
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      let r = 0, g = 0, b = 0, cov = 0;
+      for (let dy = 0; dy < 2; dy += 1) {
+        const sy = flipY ? sh - 1 - (y * 2 + dy) : y * 2 + dy;
+        for (let dx = 0; dx < 2; dx += 1) {
+          const si = (sy * sw + (x * 2 + dx)) * 4;
+          if (isFloat) {
+            const a = lut ? lut[src[si + 3]] : src[si + 3];
+            if (a > 0.5) {
+              r += lut ? lut[src[si]] : src[si];
+              g += lut ? lut[src[si + 1]] : src[si + 1];
+              b += lut ? lut[src[si + 2]] : src[si + 2];
+              cov += 1;
+            }
+          } else {
+            const sr = src[si], sg = src[si + 1], sb = src[si + 2], sa = src[si + 3];
+            if (useAlpha ? sa >= 128 : (sr > 0 || sg > 0 || sb > 0)) {
+              r += SRGB_TO_LIN[sr];
+              g += SRGB_TO_LIN[sg];
+              b += SRGB_TO_LIN[sb];
+              cov += 1;
+            }
+          }
+        }
+      }
+      const di = (y * w + x) * 4;
+      if (cov > 0) {
+        out[di] = linToSrgbByte(r / cov);
+        out[di + 1] = linToSrgbByte(g / cov);
+        out[di + 2] = linToSrgbByte(b / cov);
+      } else {
+        out[di] = 0; out[di + 1] = 0; out[di + 2] = 0;
+      }
+      out[di + 3] = 255;
+    }
+  }
+  return out;
+}
+
 export function encodeFloatFrameToPng(canvas, ctx, pixels, w, h, pass, bgHex, flipY, preserveBgHex = false) {
   const img = ctx.createImageData(w, h), d = img.data;
   const bgR = (bgHex >> 16) & 255, bgG = (bgHex >> 8) & 255, bgB = bgHex & 255;
@@ -85,6 +135,13 @@ export function encodeFloatFrameToPng(canvas, ctx, pixels, w, h, pass, bgHex, fl
   return canvas.toDataURL("image/png");
 }
 
+export function encodeFloatFrameSsaa2ToPng(canvas, ctx, pixels, w, h, flipY) {
+  const img = ctx.createImageData(w, h);
+  img.data.set(downsampleAlbedoSsaa2(pixels, w, h, { isFloat: true, flipY, useAlpha: true }));
+  ctx.putImageData(img, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
 export function readWebGlCanvasToPng(renderer, canvas, ctx, scratch, w, h) {
   const gl = renderer.getContext();
   gl.finish();
@@ -97,6 +154,16 @@ export function readWebGlCanvasToPng(renderer, canvas, ctx, scratch, w, h) {
       d[dRow + i + 2] = scratch[sRow + i + 2]; d[dRow + i + 3] = 255;
     }
   }
+  ctx.putImageData(img, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
+export function readWebGlCanvasSsaa2ToPng(renderer, canvas, ctx, scratch2, w, h, hasAlpha) {
+  const gl = renderer.getContext();
+  gl.finish();
+  gl.readPixels(0, 0, w * 2, h * 2, gl.RGBA, gl.UNSIGNED_BYTE, scratch2);
+  const img = ctx.createImageData(w, h);
+  img.data.set(downsampleAlbedoSsaa2(scratch2, w, h, { isFloat: false, flipY: true, useAlpha: hasAlpha }));
   ctx.putImageData(img, 0, 0);
   return canvas.toDataURL("image/png");
 }
@@ -279,7 +346,12 @@ export function createWebGpuDiagnosticMaterial(orig, pass) {
     else if (orig.map && !orig.alphaMap && pass === "alpha") m.opacityNode = THREE_TSL.texture(orig.map).a;
   }
   if (pass === "alpha") { m.colorNode = THREE_TSL.vec3(1, 1, 1); m.outputNode = THREE_TSL.vec4(1, 1, 1, 1); }
-  else if (orig.colorNode) m.colorNode = orig.colorNode;
-  else { if (orig.color) m.color.copy(orig.color); if (orig.map) m.map = orig.map; m.vertexColors = !!orig.vertexColors; }
+  else {
+    if (orig.colorNode) m.colorNode = orig.colorNode;
+    else { if (orig.color) m.color.copy(orig.color); if (orig.map) m.map = orig.map; m.vertexColors = !!orig.vertexColors; }
+    if (pass === "albedo") {
+      m.outputNode = THREE_TSL.vec4(THREE_TSL.max(THREE_TSL.diffuseColor.rgb, THREE_TSL.vec3(0)), THREE_TSL.float(1));
+    }
+  }
   return m;
 }

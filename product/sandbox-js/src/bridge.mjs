@@ -28,6 +28,7 @@ import {
   probeCurrentGpuSummary,
   probeHostGpu,
   resolveFactoryExport,
+  resolveGroupBakeResolution,
   rewriteBareVendorImports,
   uploadChannelBinary,
 } from "./bridge_helpers.mjs";
@@ -279,7 +280,8 @@ globalThis.__T2A_RUST_BRIDGE__ = {
     const sess = state.bakeSession;
     if (!sess || index < 0 || index >= sess.groups.length) throw new Error("Invalid bake material group index: " + String(index));
     const grp = sess.groups[index];
-    const resolution = Number(sess.options.resolution ?? 1024), ssaaFactor = Number(sess.options.ssaaFactor ?? 2);
+    const resolution = resolveGroupBakeResolution(sess.options, grp.materialId);
+    const ssaaFactor = Number(sess.options.ssaaFactor ?? 2);
     const bakeDim = resolution * ssaaFactor;
     const skipJfa = opts.skipBrowserJfa ?? sess.options.skipBrowserJfa ?? true;
     const bakeAo = !!(opts.browserBakeAo ?? sess.options.browserBakeAo ?? false);
@@ -363,6 +365,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
       baseColorIsSrgb: !!res.baseColorIsSrgb, ...(extraNames.length > 0 ? { extraChannels: extraNames } : {}),
       alphaMode: res.alphaMode, alphaCutoff: res.alphaCutoff, doubleSided: res.doubleSided,
       usesVertexColors: res.usesVertexColors, usesSourceUvTransform: res.usesSourceUvTransform,
+      usesWorldSpaceShading: !!res.usesWorldSpaceShading,
       baseColorFactor: res.baseColorFactor, metallicFactor: res.metallicFactor,
       roughnessFactor: res.roughnessFactor, emissiveFactor: res.emissiveFactor,
       ...(res.dispersion !== undefined ? { dispersion: res.dispersion } : {}),

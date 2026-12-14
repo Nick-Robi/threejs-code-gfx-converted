@@ -1,8 +1,11 @@
+use std::collections::BTreeMap;
+
 use schemars::schema_for;
 use t2a_types::{
-    AssetIr, Box3Bounds, ClayTopologyMode, ComputeTier, ConversionOptions, EngineTarget,
-    ForwardAxis, MaterialAlphaMode, ParityCameraViewKind, ParityComparisonMode, ParityReport,
-    ParityThresholds, RawSceneExtract, RendererMode, SsaaFactor, TextureResolution, UpAxis,
+    AssetIr, BakedMaterialIr, Box3Bounds, ClayTopologyMode, ComputeTier, ConversionOptions,
+    EngineTarget, ForwardAxis, KhrMaterialExtensionsIr, MaterialAlphaMode, MaterialRendererPath,
+    ParityCameraViewKind, ParityComparisonMode, ParityReport, ParityThresholds, PrepareBakeOptions,
+    RawMaterialPbrMetadata, RawSceneExtract, RendererMode, SsaaFactor, TextureResolution, UpAxis,
 };
 
 #[test]
@@ -56,13 +59,89 @@ fn conversion_options_default_roundtrips_camel_case() {
     assert_eq!(opts.resolution, TextureResolution::Res2048);
     assert_eq!(opts.ssaa_factor, SsaaFactor::X2);
     assert_eq!(opts.max_triangles_per_part, 20_000);
+    assert!(opts.adaptive_material_resolution);
 
     let json = serde_json::to_string(&opts).expect("serialize options");
     assert!(json.contains("\"clayMode\":\"hard-surface\""));
     assert!(json.contains("\"ssaaFactor\":2"));
     assert!(json.contains("\"maxTrianglesPerPart\":20000"));
+    assert!(json.contains("\"adaptiveMaterialResolution\":true"));
     let back: ConversionOptions = serde_json::from_str(&json).expect("deserialize options");
     assert_eq!(back, opts);
+
+    let legacy_json = json.replace(",\"adaptiveMaterialResolution\":true", "");
+    let legacy_opts: ConversionOptions =
+        serde_json::from_str(&legacy_json).expect("deserialize legacy options");
+    assert!(legacy_opts.adaptive_material_resolution);
+}
+
+#[test]
+fn m4a_serde_defaults_remain_backward_compatible() {
+    let default_bake_opts = PrepareBakeOptions::default();
+    let bake_json = serde_json::to_string(&default_bake_opts).expect("serialize bake opts");
+    assert!(!bake_json.contains("perMaterialResolutions"));
+    let decoded_bake: PrepareBakeOptions =
+        serde_json::from_str(&bake_json).expect("deserialize bake opts");
+    assert!(decoded_bake.per_material_resolutions.is_empty());
+
+    let custom_bake_opts = PrepareBakeOptions {
+        per_material_resolutions: BTreeMap::from([("mat_0".to_string(), 1024)]),
+        ..PrepareBakeOptions::default()
+    };
+    let custom_json = serde_json::to_string(&custom_bake_opts).expect("serialize custom bake opts");
+    assert!(custom_json.contains("\"perMaterialResolutions\":{\"mat_0\":1024}"));
+    let custom_back: PrepareBakeOptions =
+        serde_json::from_str(&custom_json).expect("deserialize custom bake opts");
+    assert_eq!(custom_back.per_material_resolutions.get("mat_0"), Some(&1024));
+
+    let raw_pbr = RawMaterialPbrMetadata {
+        alpha_mode: MaterialAlphaMode::Opaque,
+        alpha_cutoff: 0.5,
+        double_sided: false,
+        uses_vertex_colors: false,
+        uses_source_uv_transform: false,
+        uses_world_space_shading: true,
+        base_color_factor: [1.0, 1.0, 1.0, 1.0],
+        metallic_factor: 0.0,
+        roughness_factor: 1.0,
+        emissive_factor: [0.0, 0.0, 0.0],
+        dispersion: None,
+        extensions: KhrMaterialExtensionsIr::default(),
+        diagnostics: Vec::new(),
+    };
+    let raw_json = serde_json::to_string(&raw_pbr).expect("serialize raw pbr");
+    assert!(raw_json.contains("\"usesWorldSpaceShading\":true"));
+    let legacy_raw_json = raw_json.replace(",\"usesWorldSpaceShading\":true", "");
+    let legacy_raw: RawMaterialPbrMetadata =
+        serde_json::from_str(&legacy_raw_json).expect("deserialize legacy raw pbr");
+    assert!(!legacy_raw.uses_world_space_shading);
+
+    let baked_mat = BakedMaterialIr {
+        id: "mat_0".to_string(),
+        name: "mat_0".to_string(),
+        source_material_type: "MeshStandardNodeMaterial".to_string(),
+        renderer_path: MaterialRendererPath::WebgpuTsl,
+        alpha_mode: MaterialAlphaMode::Opaque,
+        alpha_cutoff: 0.5,
+        double_sided: false,
+        base_color_factor: [1.0, 1.0, 1.0, 1.0],
+        metallic_factor: 0.0,
+        roughness_factor: 1.0,
+        emissive_factor: [0.0, 0.0, 0.0],
+        extensions: KhrMaterialExtensionsIr::default(),
+        channels: Vec::new(),
+        uses_vertex_colors: false,
+        uses_source_uv_transform: false,
+        uses_world_space_shading: true,
+        synthetic_ao_baked: false,
+        diagnostics: Vec::new(),
+    };
+    let baked_json = serde_json::to_string(&baked_mat).expect("serialize baked mat");
+    assert!(baked_json.contains("\"usesWorldSpaceShading\":true"));
+    let legacy_baked_json = baked_json.replace(",\"usesWorldSpaceShading\":true", "");
+    let legacy_baked: BakedMaterialIr =
+        serde_json::from_str(&legacy_baked_json).expect("deserialize legacy baked mat");
+    assert!(!legacy_baked.uses_world_space_shading);
 }
 
 #[test]

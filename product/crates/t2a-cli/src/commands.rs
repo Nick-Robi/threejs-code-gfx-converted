@@ -3,9 +3,9 @@ use std::fs;
 use anyhow::{Context, Result};
 use t2a_ir::collect_imported_local_files;
 use t2a_runtime::{
-    probe_environment, render_glb_showcase, render_gold_suite_markdown, run_conversion_pipeline,
-    run_gold_suite, ColabBatchScriptRequest, ColabOffloadAdapter, GoldSuiteOptions,
-    PipelineRunRequest,
+    probe_environment, render_corpus_suite_summary, render_glb_showcase, render_gold_suite_markdown,
+    run_conversion_pipeline, run_corpus_suite, run_gold_suite, ColabBatchScriptRequest,
+    ColabOffloadAdapter, CorpusSuiteOptions, GoldSuiteOptions, PipelineRunRequest,
 };
 use t2a_server::{serve, ServerConfig};
 use t2a_types::{ConversionOptions, JobEvent};
@@ -13,8 +13,8 @@ use tokio::sync::broadcast;
 
 use crate::args::{
     parse_clay_mode, parse_fixture_list, parse_resolution, parse_ssaa, parse_targets,
-    resolve_convert_bake_ao, ConvertArgs, EmitColabBatchArgs, GoldSuiteArgs, ProbeArgs,
-    RenderGlbArgs, ServeArgs,
+    resolve_convert_bake_ao, resolve_corpus_bake_ao, ConvertArgs, CorpusSuiteArgs,
+    EmitColabBatchArgs, GoldSuiteArgs, ProbeArgs, RenderGlbArgs, ServeArgs,
 };
 
 pub async fn run_convert(args: ConvertArgs) -> Result<()> {
@@ -139,6 +139,26 @@ pub async fn run_gold_suite_cmd(args: GoldSuiteArgs) -> Result<()> {
     };
     let report = run_gold_suite(&opts).await?;
     println!("{}", render_gold_suite_markdown(&report));
+    Ok(())
+}
+
+pub async fn run_corpus_suite_cmd(args: CorpusSuiteArgs) -> Result<()> {
+    let bake_ao = resolve_corpus_bake_ao(&args);
+    let case_list = parse_fixture_list(args.cases.as_deref());
+    let opts = CorpusSuiteOptions {
+        out_dir: args.out_dir,
+        resolution: parse_resolution(args.res)?,
+        ssaa_factor: parse_ssaa(args.ssaa)?,
+        targets: parse_targets(&args.targets)?,
+        category: args.category.filter(|c| !c.trim().is_empty()),
+        archetypes_only: args.archetypes_only,
+        case_ids: (!case_list.is_empty()).then_some(case_list),
+        bake_ao,
+        enable_blender: !args.no_blender,
+        strict: args.strict,
+    };
+    let report = run_corpus_suite(&opts).await?;
+    println!("{}", render_corpus_suite_summary(&report));
     Ok(())
 }
 

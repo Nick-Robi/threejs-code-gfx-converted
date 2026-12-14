@@ -90,7 +90,7 @@ export function buildSpecialFeatureScene(cfg, mats) {
         ? new THREE.CylinderGeometry(0.19, 0.63, 0.93, 7)
         : isAni
           ? new THREE.DodecahedronGeometry(0.51, 0).scale(0.96, 0.86, 1.26)
-          : new THREE.IcosahedronGeometry(0.51, 1).scale(0.93, 1.19, 0.93);
+          : new THREE.IcosahedronGeometry(0.51, 0).scale(0.93, 1.19, 0.93);
     addPart(root, coreGeo, mats.primary, "core_solid", [0, 0.62, 0]);
     const edgeGeo = new THREE.EdgesGeometry(cageBase);
     const lines = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: cfg.lineHex || "#38bdf8" }));

@@ -51,6 +51,8 @@ pub struct RawMaterialPbrMetadata {
     pub double_sided: bool,
     pub uses_vertex_colors: bool,
     pub uses_source_uv_transform: bool,
+    #[serde(default)]
+    pub uses_world_space_shading: bool,
     pub base_color_factor: Vec4,
     pub metallic_factor: f32,
     pub roughness_factor: f32,
@@ -143,6 +145,26 @@ pub struct PrepareBakeOptions {
     pub source_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry_file: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub per_material_resolutions: BTreeMap<String, u32>,
+}
+
+impl Default for PrepareBakeOptions {
+    fn default() -> Self {
+        Self {
+            resolution: 2048,
+            ssaa_factor: SsaaFactor::X2,
+            skip_browser_jfa: true,
+            browser_bake_ao: false,
+            browser_downsample: false,
+            ao_ray_count: 64,
+            force_multipass: false,
+            upload_base_url: None,
+            source_code: None,
+            entry_file: None,
+            per_material_resolutions: BTreeMap::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -181,6 +203,8 @@ pub struct RawBakedAovMeta {
     pub channels_uploaded: bool,
     #[serde(default)]
     pub base_color_is_srgb: bool,
+    #[serde(default)]
+    pub has_source_ao: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extra_channels: Vec<BakeChannelKind>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

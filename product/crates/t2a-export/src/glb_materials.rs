@@ -18,6 +18,7 @@ pub struct MaterialBuildResult {
     pub material_indices: HashMap<String, json::Index<json::Material>>,
     pub baked_color_flags: HashMap<String, bool>,
     pub material_uses_vertex_colors: HashMap<String, bool>,
+    pub material_uses_world_space: HashMap<String, bool>,
 }
 
 pub(crate) fn push_aligned_bytes(bin: &mut Vec<u8>, bytes: &[u8]) -> (usize, usize) {
@@ -108,6 +109,7 @@ pub fn append_materials(
     let mut material_indices = HashMap::with_capacity(materials.len());
     let mut baked_color_flags = HashMap::with_capacity(materials.len());
     let mut material_uses_vertex_colors = HashMap::with_capacity(materials.len());
+    let mut material_uses_world_space = HashMap::with_capacity(materials.len());
 
     let needs_sampler = materials.iter().any(|m| !m.textures_by_channel.is_empty());
     let sampler_idx = if needs_sampler {
@@ -191,10 +193,19 @@ pub fn append_materials(
             mat.source_material_type.as_str(),
             "LineBasicMaterial" | "LineDashedMaterial" | "PointsMaterial"
         );
-        let extras = if is_prim_proxy {
-            RawValue::from_string(r#"{"three2assetPrimitiveProxy":true}"#.to_string()).ok()
-        } else {
-            None
+        let synthetic_ao = ao_tex.is_some() && mat.synthetic_ao_baked;
+        let extras = match (is_prim_proxy, synthetic_ao) {
+            (true, true) => RawValue::from_string(
+                r#"{"three2assetPrimitiveProxy":true,"three2assetSyntheticAo":true}"#.to_string(),
+            )
+            .ok(),
+            (true, false) => {
+                RawValue::from_string(r#"{"three2assetPrimitiveProxy":true}"#.to_string()).ok()
+            }
+            (false, true) => {
+                RawValue::from_string(r#"{"three2assetSyntheticAo":true}"#.to_string()).ok()
+            }
+            (false, false) => None,
         };
 
         let g_mat = json::Material {
@@ -232,11 +243,13 @@ pub fn append_materials(
         material_indices.insert(mat.id.clone(), mat_idx);
         baked_color_flags.insert(mat.id.clone(), base_tex.is_some());
         material_uses_vertex_colors.insert(mat.id.clone(), mat.uses_vertex_colors);
+        material_uses_world_space.insert(mat.id.clone(), mat.uses_world_space_shading);
     }
 
     MaterialBuildResult {
         material_indices,
         baked_color_flags,
         material_uses_vertex_colors,
+        material_uses_world_space,
     }
 }

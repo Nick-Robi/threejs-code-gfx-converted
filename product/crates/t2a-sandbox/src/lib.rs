@@ -5,6 +5,7 @@ pub mod cdp;
 mod cdp_events;
 mod cdp_frame;
 mod discovery;
+mod glb_split;
 mod page;
 pub mod server;
 mod server_assets;

@@ -1,5 +1,6 @@
 import { THREE } from "./vendor_refs.mjs";
 import { isObjectVisible, sanitizeGeometryAttributes, sanitizeSceneGeometries } from "./clock.mjs";
+import { isWorldSpaceShader } from "./material_meta.mjs";
 import {
   bakeMorphTargetsInPlace,
   bakeSkinnedPoseAndExtractSkin,
@@ -7,12 +8,6 @@ import {
   buildPointsMarkerGeometry,
   convertUnlitProxyMaterial,
 } from "./scene_primitives.mjs";
-
-function isWorldSpaceShader(mat) {
-  if (!mat) return false;
-  if (mat.type === "ShaderMaterial" || mat.type === "RawShaderMaterial" || mat.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return true;
-  return !!(mat.isNodeMaterial && (mat.colorNode || mat.positionNode));
-}
 
 function bakeVertexColorMultiply(geo, color, hadVertexColors) {
   const pos = geo.getAttribute("position");

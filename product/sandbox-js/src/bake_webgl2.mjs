@@ -10,6 +10,7 @@ import {
   extractKhrExtensions,
   extractMaterialFactors,
   hasSourceUvTransform,
+  isWorldSpaceShader,
 } from "./material_meta.mjs";
 import {
   MAX_RAW_AOV_TEXELS,
@@ -90,11 +91,13 @@ export function finalizeBakePayload(p) {
     width: p.resolution, height: p.resolution, bakeWidth: p.bakeWidth, bakeHeight: p.bakeHeight,
     ssaaFactor: p.ssaaFactor, originBottomLeft: p.originBottomLeft, usedMrt: p.usedMrt,
     jfaPasses: p.jfaPasses, baseColorIsSrgb: !!p.baseColorIsSrgb,
+    hasSourceAo: Boolean(p.sourceMaterial.aoMap || p.sourceMaterial.aoNode),
     baseColor: p.baseColor, normal: p.normal, orm: p.orm, emissive: p.emissive, coverage: p.coverage,
     extraChannels: p.extraChannels || {}, alphaMode, alphaCutoff,
     doubleSided: p.sourceMaterial.side === THREE.DoubleSide,
     usesVertexColors: !!p.sourceMaterial.vertexColors,
     usesSourceUvTransform: hasSourceUvTransform(p.sourceMaterial),
+    usesWorldSpaceShading: isWorldSpaceShader(p.sourceMaterial),
     baseColorFactor: factors.baseColorFactor, metallicFactor: factors.metallicFactor,
     roughnessFactor: factors.roughnessFactor, emissiveFactor: factors.emissiveFactor,
     extensions, dispersion, diagnostics: collectShaderDiagnostics(p.sourceMaterial, p.options.sourceCode),

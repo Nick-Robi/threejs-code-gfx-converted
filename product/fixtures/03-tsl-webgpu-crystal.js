@@ -27,7 +27,7 @@ function createCrystalNodeMaterial() {
     .mul(cos(positionLocal.z.mul(9.0)))
     .mul(0.024);
   const ridgeSteps = abs(sin(positionLocal.y.mul(6.5))).mul(0.018);
-  const displacedPos = positionLocal.add(normalLocal.mul(facetRipple.add(ridgeSteps)));
+  const displacedPos = positionLocal.mul(float(1.0).add(facetRipple.add(ridgeSteps)));
   mat.positionNode = displacedPos;
 
   const strata = sin(positionWorld.y.mul(8.5).add(positionWorld.x.mul(4.0)))
@@ -61,7 +61,7 @@ function createCrystalShardGeometry(radius, height, topTipHeight) {
   const shaft = new THREE.CylinderGeometry(radius * 0.72, radius, height, 6, 12);
   shaft.translate(0, height * 0.5, 0);
   const tip = new THREE.ConeGeometry(radius * 0.72, topTipHeight, 6, 4);
-  tip.translate(0, height + topTipHeight * 0.5, 0);
+  tip.translate(0, height + topTipHeight * 0.5 - 0.005, 0);
   return { shaft, tip };
 }
 

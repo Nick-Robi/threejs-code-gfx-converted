@@ -188,6 +188,16 @@ export function buildBakeSubmesh(ns, sub, mat, origWorldMat, invPivotMat) {
   return { geo, mesh };
 }
 
+export function resolveGroupBakeResolution(sessOptions, materialId) {
+  const map = sessOptions?.perMaterialResolutions;
+  if (map && typeof map === "object") {
+    const raw = Number(map[materialId]);
+    if (Number.isFinite(raw) && raw > 0) return Math.max(64, Math.round(raw));
+  }
+  const base = Number(sessOptions?.resolution ?? 1024);
+  return Number.isFinite(base) && base > 0 ? Math.max(64, Math.round(base)) : 1024;
+}
+
 export async function uploadChannelBinary(baseUrl, idx, channelName, buf) {
   if (!realFetch) throw new Error("window.fetch unavailable for AOV binary upload.");
   const url = `${baseUrl.replace(/\/+$/, "")}/${idx}/${channelName}`;

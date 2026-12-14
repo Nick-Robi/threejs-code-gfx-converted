@@ -196,7 +196,7 @@ fn iec_srgb_unit_normal_ssaa_and_gltf_flip_y_finalize() {
                 norm[b..b + 4].copy_from_slice(&[nx * 0.5 + 0.5, 0.5, nz * 0.5 + 0.5, 1.0]);
             } else {
                 base[b..b + 4].copy_from_slice(&[0.0, 0.214_041, 0.0, 1.0]);
-                norm[b..b + 4].copy_from_slice(&[0.5, 0.5, 1.0, 1.0]);
+                norm[b..b + 4].copy_from_slice(&[0.5, 0.75, nz * 0.5 + 0.5, 1.0]);
                 emit[b..b + 4].copy_from_slice(&[2.5, 0.5, 0.0, 1.0]);
             }
         }
@@ -219,6 +219,7 @@ fn iec_srgb_unit_normal_ssaa_and_gltf_flip_y_finalize() {
             downsampled: false,
             channels_uploaded: false,
             base_color_is_srgb: false,
+            has_source_ao: false,
             extra_channels: Vec::new(),
             extra_channels_b64: Default::default(),
             pbr: RawMaterialPbrMetadata {
@@ -227,6 +228,7 @@ fn iec_srgb_unit_normal_ssaa_and_gltf_flip_y_finalize() {
                 double_sided: false,
                 uses_vertex_colors: false,
                 uses_source_uv_transform: false,
+                uses_world_space_shading: false,
                 base_color_factor: [0.5, 0.5, 0.5, 1.0],
                 metallic_factor: 0.3,
                 roughness_factor: 0.7,

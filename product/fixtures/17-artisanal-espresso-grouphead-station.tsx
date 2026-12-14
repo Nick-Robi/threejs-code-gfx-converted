@@ -103,9 +103,9 @@ function buildEspressoGeometries() {
   ];
 
   const steelParts: THREE.BufferGeometry[] = [
-    G.cyl(0.58, 0.64, 0.14, 64, [0, 0.178, -0.10]),
-    G.box(0.86, 0.13, 0.62, [0, 0.172, 0.56]),
-    G.box(0.80, 0.016, 0.56, [0, 0.242, 0.56]),
+    G.cyl(0.58, 0.64, 0.148, 64, [0, 0.182, -0.10]),
+    G.box(0.86, 0.138, 0.62, [0, 0.174, 0.56]),
+    G.box(0.80, 0.014, 0.56, [0, 0.246, 0.56]),
   ];
   for (let row = 0; row < 5; row += 1) {
     for (let col = 0; col < 11; col += 1) {
@@ -123,7 +123,7 @@ function buildEspressoGeometries() {
   const brassParts: THREE.BufferGeometry[] = [
     G.ringBand(0.465, 0.055, 0.032, 72, [0, 0.27, -0.10]),
     G.ringBand(0.465, 0.048, 0.030, 72, [0, 0.88, -0.10]),
-    G.ringBand(0.455, 0.052, 0.032, 72, [0, 1.22, -0.10]),
+    G.ringBand(0.465, 0.052, 0.032, 72, [0, 1.22, -0.10]),
     G.lathe([[0.01, 1.64], [0.095, 1.64], [0.068, 1.72], [0.088, 1.79], [0.042, 1.88], [0.012, 1.96], [0.003, 2.00]], 48, [0, 0, -0.10]),
     G.cyl(0.055, 0.055, 0.14, 32, [-0.47, 0.98, 0.08], [0, 0, Math.PI * 0.5]),
     G.cyl(0.055, 0.055, 0.14, 32, [-0.47, 0.54, 0.08], [0, 0, Math.PI * 0.5]),
@@ -196,7 +196,7 @@ function buildEspressoGeometries() {
   ];
   const cremaGeo = G.weld([
     G.cyl(0.108, 0.104, 0.016, 48, [0, cupY + 0.175, cupZ]),
-    G.cyl(0.008, 0.012, 0.44, 16, [0, cupY + 0.20, cupZ]),
+    G.cyl(0.008, 0.012, 0.21, 16, [0, 0.530, cupZ]),
   ]);
 
   const pilotGeo = G.xform(new THREE.SphereGeometry(0.026, 18, 14), [-0.23, 1.16, 0.29]);
@@ -204,8 +204,8 @@ function buildEspressoGeometries() {
   const rivets: [number, number, number][] = [];
   for (let i = 0; i < 28; i += 1) {
     const a = (i / 28) * Math.PI * 2;
-    rivets.push([Math.cos(a) * 0.468, 0.88, -0.10 + Math.sin(a) * 0.468]);
-    rivets.push([Math.cos(a) * 0.458, 1.22, -0.10 + Math.sin(a) * 0.458]);
+    rivets.push([Math.cos(a) * 0.481, 0.88, -0.10 + Math.sin(a) * 0.481]);
+    rivets.push([Math.cos(a) * 0.481, 1.22, -0.10 + Math.sin(a) * 0.481]);
   }
 
   return {

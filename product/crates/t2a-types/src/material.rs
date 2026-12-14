@@ -143,6 +143,10 @@ pub struct BakedMaterialIr {
     pub channels: Vec<TextureChannelDescriptor>,
     pub uses_vertex_colors: bool,
     pub uses_source_uv_transform: bool,
+    #[serde(default)]
+    pub uses_world_space_shading: bool,
+    #[serde(default)]
+    pub synthetic_ao_baked: bool,
     pub diagnostics: Vec<ShaderCapabilityDiagnostic>,
 }
 

@@ -3,7 +3,9 @@ use std::time::Instant;
 
 use chrono::{SecondsFormat, Utc};
 use t2a_export::{build_headless_recipe, RecipeBuildInput};
-use t2a_geom::{condition_raw_scene, normalize_bounds, ConditionedGeometryOutput};
+use t2a_geom::{
+    condition_raw_scene_with_material_resolutions, normalize_bounds, ConditionedGeometryOutput,
+};
 use t2a_ir::{
     analyze_code_capabilities, default_parity_thresholds, derive_asset_id,
     derive_asset_name_from_file, sanitize_entry_rel_path, validate_asset_ir,
@@ -20,6 +22,7 @@ use t2a_types::{
 };
 use tokio::sync::broadcast;
 
+use crate::material_budget::compute_per_material_resolutions;
 use crate::pipeline_bake::{run_streaming_hybrid_bake, BakeStageContext, StreamingBakeOutput};
 use crate::pipeline_export::{
     finalize_recipe_manifest_and_zip, run_canonical_and_engine_exports, ExportStageInput,
@@ -180,6 +183,7 @@ pub async fn run_conversion_pipeline(
             height: req.capture_height,
             framing_bounds: candidate_framing_bounds,
             use_web_gpu: session_is_webgpu,
+            disable_synthetic_ao: req.options.bake_ao,
             timeout_ms: 120_000,
             ..CaptureViewsOptions::default()
         };
@@ -324,10 +328,14 @@ async fn run_sandbox_stages(
     );
 
     let opts_clone = req.options.clone();
-    let conditioned =
-        tokio::task::spawn_blocking(move || condition_raw_scene(&raw_scene, &opts_clone))
-            .await
-            .map_err(|err| T2aError::Geometry(format!("geometry conditioning panicked: {err}")))??;
+    let (conditioned, per_material_resolutions) = tokio::task::spawn_blocking(move || {
+        let budgets = compute_per_material_resolutions(&raw_scene, &opts_clone);
+        let cond =
+            condition_raw_scene_with_material_resolutions(&raw_scene, &opts_clone, &budgets)?;
+        Ok::<_, T2aError>((cond, budgets))
+    })
+    .await
+    .map_err(|err| T2aError::Geometry(format!("geometry conditioning panicked: {err}")))??;
 
     let candidate_framing_bounds =
         ref_bounds.map(|b| normalize_bounds(&b, &conditioned.pivot_normalization));
@@ -346,6 +354,7 @@ async fn run_sandbox_stages(
         source_code: &req.source_code,
         entry_file,
         output_dir: &req.output_dir,
+        per_material_resolutions: &per_material_resolutions,
         cancel,
     };
     let bake_out = run_streaming_hybrid_bake(session, &bake_ctx, |idx, total, name| {

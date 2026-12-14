@@ -25,7 +25,7 @@ function growEzBranches(rng, origin, dir, length, radius, depth, woodGeos, leafT
     const yaw = (i / kids) * Math.PI * 2 + rng() * 0.7;
     const spread = 0.42 + rng() * 0.36;
     const nextDir = V3(dir.x + Math.cos(yaw) * spread, Math.max(0.25, dir.y * 0.78 + 0.15), dir.z + Math.sin(yaw) * spread).normalize();
-    const startPt = i === 0 ? mid : tip;
+    const startPt = (i === 0 ? mid : tip).clone().addScaledVector(nextDir, -0.008 * i);
     growEzBranches(rng, startPt, nextDir, length * (0.64 + rng() * 0.14), radius * 0.62, depth - 1, woodGeos, leafTips);
   }
 }

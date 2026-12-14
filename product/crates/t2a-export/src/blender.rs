@@ -15,6 +15,8 @@ pub use crate::blender_plan::{
 
 pub const DEFAULT_WIN_BLENDER_52: &str =
     r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe";
+pub const DEFAULT_WIN_BLENDER_53: &str =
+    r"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe";
 const JSON_MARKER: &str = "@@JSON@@";
 
 #[derive(Debug, Clone, Default)]
@@ -135,9 +137,16 @@ pub fn discover_blender(explicit: Option<&Path>) -> Option<PathBuf> {
         return Some(found);
     }
     if cfg!(windows) {
-        let default_win = PathBuf::from(DEFAULT_WIN_BLENDER_52);
-        if default_win.is_file() {
-            return Some(default_win);
+        for cand in [
+            DEFAULT_WIN_BLENDER_52,
+            DEFAULT_WIN_BLENDER_53,
+            r"C:\Program Files\Blender Foundation\Blender 5.1\blender.exe",
+            r"C:\Program Files\Blender Foundation\Blender 5.0\blender.exe",
+        ] {
+            let p = PathBuf::from(cand);
+            if p.is_file() {
+                return Some(p);
+            }
         }
     }
     None

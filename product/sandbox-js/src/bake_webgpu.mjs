@@ -83,15 +83,17 @@ function buildTslBakeFrame(hasBakeTangent, bakeUv) {
   return { gN, tVec, bVec };
 }
 
-function projectTslNormalToTangent(pertN, frame) {
+function projectTslNormalToTangent(pertN, frame, hasSourceTangent) {
   const T = THREE_TSL;
   const nDot = T.dot(pertN, frame.gN);
-  const aligned = T.select(nDot.lessThan(0), pertN.sub(frame.gN.mul(nDot.mul(2))), pertN);
+  // WHY(invariant): Back faces without source tangents yield (+T,+B,-N) via TangentUtils (reflect across gN); with tangents they yield (-T,-B,-N) (negate).
+  const backAligned = hasSourceTangent ? pertN.negate() : pertN.sub(frame.gN.mul(nDot.mul(2)));
+  const aligned = T.select(nDot.lessThan(0), backAligned, pertN);
   const enc = T.normalize(T.vec3(T.dot(aligned, frame.tVec), T.dot(aligned, frame.bVec), T.dot(aligned, frame.gN))).mul(0.5).add(0.5);
   return T.vec4(enc.x, enc.y, enc.z, T.float(1));
 }
 
-function buildTslAovNodes(mat, hasBakeTangent, hasSourceUv) {
+function buildTslAovNodes(mat, hasBakeTangent, hasSourceUv, hasSourceTangent) {
   const T = THREE_TSL;
   const isBasic = mat.isMeshBasicNodeMaterial === true || mat.type === "MeshBasicNodeMaterial";
   const bakeUv = T.attribute("aBakeUv", "vec2");
@@ -100,7 +102,7 @@ function buildTslAovNodes(mat, hasBakeTangent, hasSourceUv) {
   const hasNormalDetail = !!(mat.normalNode || mat.normalMap || mat.bumpMap);
   const normalOutNode = !hasNormalDetail || isBasic
     ? T.vec4(0.5, 0.5, 1, 1)
-    : projectTslNormalToTangent(T.normalize(T.normalWorld), bakeFrame);
+    : projectTslNormalToTangent(T.normalize(T.normalWorld), bakeFrame, hasSourceTangent);
 
   const aoNode = mat.aoNode ? T.clamp(T.float(mat.aoNode), T.float(0), T.float(1)) : mat.aoMap ? T.clamp(T.materialAO, T.float(0), T.float(1)) : T.float(1);
   const roughNode = isBasic ? T.float(1) : T.clamp(mat.roughnessNode ? T.float(mat.roughnessNode) : T.materialRoughness, T.float(0), T.float(1));
@@ -117,7 +119,7 @@ function buildTslAovNodes(mat, hasBakeTangent, hasSourceUv) {
       extraNodes.clearcoat = T.vec4(cc, ccr, T.float(0), T.float(1));
     } else if (name === "clearcoatNormal") {
       const ccn = T.normalize(T.clearcoatNormalView.transformNormalByInverseViewMatrix(T.cameraViewMatrix));
-      extraNodes.clearcoatNormal = projectTslNormalToTangent(ccn, bakeFrame);
+      extraNodes.clearcoatNormal = projectTslNormalToTangent(ccn, bakeFrame, hasSourceTangent);
     } else if (name === "transmission") {
       const tr = T.clamp(mat.transmissionNode ? T.float(mat.transmissionNode) : T.materialTransmission, T.float(0), T.float(1));
       const thickFac = Math.max(1e-4, typeof mat.thickness === "number" && mat.thickness > 0 ? mat.thickness : 1);
@@ -181,9 +183,10 @@ export class WebGpuBaker {
     const r = this.handle.renderer;
     const hasBakeTangent = meshes.every((m) => !!m.geometry.getAttribute("aBakeTangent"));
     const hasSourceUv = meshes.every((m) => !!m.geometry.getAttribute("uv"));
+    const hasSourceTangent = meshes.every((m) => !!m.geometry.getAttribute("tangent"));
     const maxAniso = typeof r.getMaxAnisotropy === "function" ? r.getMaxAnisotropy() : 16;
     const restoreTex = boostTexturesForBake(material, maxAniso);
-    const nodes = buildTslAovNodes(material, hasBakeTangent, hasSourceUv);
+    const nodes = buildTslAovNodes(material, hasBakeTangent, hasSourceUv, hasSourceTangent);
     const skipJfa = !!opts.skipJfa;
     const streamDs = skipJfa && ssaaFactor > 1 && w * h > MAX_RAW_AOV_TEXELS;
     const originBottomLeft = !this.handle.isWebGpuBackend;

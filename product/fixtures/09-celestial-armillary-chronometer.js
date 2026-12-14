@@ -152,7 +152,7 @@ function buildPedestal(mats) {
     const a = (k / 24) * Math.PI * 2;
     const len = k % 6 === 0 ? 0.22 : k % 2 === 0 ? 0.13 : 0.07;
     const rMid = 0.68 - len * 0.5;
-    dialParts.push(G.box(k % 6 === 0 ? 0.024 : 0.012, 0.012, len, [Math.cos(a) * rMid, 0.618, Math.sin(a) * rMid], [0, -a, 0]));
+    dialParts.push(G.box(k % 6 === 0 ? 0.024 : 0.012, 0.016, len, [Math.cos(a) * rMid, 0.616, Math.sin(a) * rMid], [0, -a, 0]));
   }
 
   grp.add(
@@ -260,14 +260,14 @@ function buildArmillarySphere(mats) {
   ecliptic.rotation.set(0.41, 0.24, -0.18);
   const zodiacParts = [
     G.ringBand(1.01, 0.15, 0.026, 112),
-    G.ringBand(0.95, 0.038, 0.028, 96, [0, 0, 0], [Math.PI * 0.5, 0, 0]),
-    G.ringBand(0.946, 0.036, 0.026, 96, [0, 0, 0], [0, 0, Math.PI * 0.5]),
+    G.ringBand(0.955, 0.038, 0.028, 96, [0, 0, 0], [Math.PI * 0.5, 0, 0]),
+    G.ringBand(0.912, 0.036, 0.026, 96, [0, 0, 0], [0, 0, Math.PI * 0.5]),
   ];
   for (let z = 0; z < 12; z += 1) {
     const a = (z / 12) * Math.PI * 2;
     zodiacParts.push(
-      G.box(0.016, 0.17, 0.038, [Math.cos(a) * 1.015, 0, Math.sin(a) * 1.015], [0, -a, 0]),
-      G.ringBand(0.046, 0.016, 0.014, 28, [Math.cos(a + Math.PI / 12) * 1.028, 0, Math.sin(a + Math.PI / 12) * 1.028], [Math.PI * 0.5, -(a + Math.PI / 12), 0]),
+      G.box(0.016, 0.17, 0.044, [Math.cos(a) * 1.029, 0, Math.sin(a) * 1.029], [0, -a, 0]),
+      G.ringBand(0.046, 0.018, 0.014, 28, [Math.cos(a + Math.PI / 12) * 1.026, 0, Math.sin(a + Math.PI / 12) * 1.026], [0, -(a + Math.PI / 12), Math.PI * 0.5]),
     );
   }
 
@@ -277,7 +277,7 @@ function buildArmillarySphere(mats) {
   for (let i = 0; i < 48; i += 1) {
     const onColureA = i < 24;
     const theta = (((i % 24) + (onColureA ? 0 : 0.5)) / 24) * Math.PI * 2;
-    const rad = onColureA ? 0.95 : 0.946;
+    const rad = onColureA ? 0.955 : 0.912;
     const pos = onColureA
       ? new THREE.Vector3(Math.cos(theta) * rad, Math.sin(theta) * rad, 0)
       : new THREE.Vector3(0, Math.sin(theta) * rad, Math.cos(theta) * rad);
@@ -294,19 +294,12 @@ function buildArmillarySphere(mats) {
   const sunCore = new THREE.Mesh(new THREE.IcosahedronGeometry(0.20, 5), mats.sun);
   const rayParts = [];
   for (let r = 0; r < 20; r += 1) {
-    const a = (r / 20) * Math.PI * 2;
-    const tilt = r % 2 === 0 ? 0.24 : -0.24;
+    const a = (r / 20) * Math.PI * 2, tilt = r % 2 === 0 ? 0.24 : -0.24;
     rayParts.push(G.xform(new THREE.ConeGeometry(0.022, 0.16, 12), [Math.cos(a) * 0.24, Math.sin(tilt) * 0.10, Math.sin(a) * 0.24], [tilt, -a, -Math.PI * 0.5]));
   }
   const armParts = [G.cyl(0.032, 0.038, 1.92, 28)];
   const planetMeshes = [], ringParts = [];
-  const orbits = [
-    [0.34, 0.036, 0.3, -0.05, false],
-    [0.47, 0.050, 1.9, 0.04, false],
-    [0.61, 0.056, 3.5, -0.03, true],
-    [0.74, 0.044, 4.9, 0.06, false],
-    [0.86, 0.072, 0.95, -0.04, true],
-  ];
+  const orbits = [[0.34, 0.036, 0.3, -0.05, false], [0.47, 0.050, 1.9, 0.04, false], [0.61, 0.056, 3.5, -0.03, true], [0.74, 0.044, 4.9, 0.06, false], [0.86, 0.072, 0.95, -0.04, true]];
   for (const [oRad, pRad, ang, yOff, ringed] of orbits) {
     const [px, pz] = [Math.cos(ang) * oRad, Math.sin(ang) * oRad];
     armParts.push(

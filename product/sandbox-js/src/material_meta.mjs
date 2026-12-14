@@ -263,6 +263,23 @@ export function extractMaterialFactors(mat) {
   };
 }
 
+export function isWorldSpaceShader(mat) {
+  if (!mat) return false;
+  if (
+    mat.isShaderMaterial ||
+    mat.isRawShaderMaterial ||
+    mat.type === "ShaderMaterial" ||
+    mat.type === "RawShaderMaterial" ||
+    mat.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile
+  ) {
+    return true;
+  }
+  return !!(
+    mat.isNodeMaterial &&
+    (mat.colorNode || mat.positionNode || mat.normalNode || mat.roughnessNode || mat.metalnessNode || mat.emissiveNode)
+  );
+}
+
 export function buildMaterialSummary(id, mat) {
   const isNode = !!(mat && mat.isNodeMaterial);
   const isUnlit = !!(mat.isShaderMaterial || mat.isRawShaderMaterial || mat.isMeshBasicMaterial || mat.isMeshToonMaterial);
@@ -280,6 +297,7 @@ export function buildMaterialSummary(id, mat) {
     doubleSided: mat.side === THREE.DoubleSide,
     usesVertexColors: !!mat.vertexColors,
     usesSourceUvTransform: hasSourceUvTransform(mat),
+    usesWorldSpaceShading: isWorldSpaceShader(mat),
     baseColorFactor: factors.baseColorFactor,
     metallicFactor: factors.metallicFactor,
     roughnessFactor: factors.roughnessFactor,
@@ -294,6 +312,7 @@ export function boostTexturesForBake(mat, maxAnisotropy) {
   const saved = [];
   if (!mat) return () => {};
   const seen = new Set();
+  const seenObjs = new WeakSet();
   const targetAniso = Math.min(16, Math.max(1, Math.floor(maxAnisotropy || 1)));
   const visit = (tex) => {
     if (!tex || !tex.isTexture || seen.has(tex)) return;
@@ -310,7 +329,22 @@ export function boostTexturesForBake(mat, maxAnisotropy) {
       tex.needsUpdate = true;
     }
   };
-  for (const val of Object.values(mat)) visit(val);
+  const walkNode = (node, depth) => {
+    if (!node || typeof node !== "object" || depth > 12 || seenObjs.has(node)) return;
+    seenObjs.add(node);
+    if (node.isTexture) { visit(node); return; }
+    if (node.value && node.value.isTexture) visit(node.value);
+    for (const v of Object.values(node)) {
+      if (v && typeof v === "object") {
+        if (v.isTexture) visit(v);
+        else if (v.isNode || Array.isArray(v)) walkNode(v, depth + 1);
+      }
+    }
+  };
+  for (const val of Object.values(mat)) {
+    if (val?.isTexture) visit(val);
+    else if (val?.isNode) walkNode(val, 0);
+  }
   if (mat.uniforms) {
     for (const u of Object.values(mat.uniforms)) visit(u?.value);
   }

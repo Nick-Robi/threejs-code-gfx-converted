@@ -297,3 +297,38 @@ def pack_roblox_textures(materials, out_dir, max_res=1024):
             entry["emissive_mask"] = _save_rel(_gray(0.2126 * em[:, :, 0] + 0.7152 * em[:, :, 1] + 0.0722 * em[:, :, 2]), tex_dir, f"{p}EmissiveMask.png", out_dir)
         manifest[ch["name"]] = entry
     return {"materials": manifest, "max_res": int(max_res)}
+
+
+def _node_is_normal_tex(img_node):
+    return any(lk.to_node.type == "NORMAL_MAP" or lk.to_socket.name == "Normal" for out in img_node.outputs for lk in out.links)
+
+
+def clone_materials_clamped(materials, max_res):
+    mat_map, img_map, tmp_mats, tmp_imgs = {}, {}, [], []
+    for mat in materials:
+        nt = mat.node_tree if mat and mat.node_tree else None
+        if not nt or not any(n.type == "TEX_IMAGE" and n.image is not None and max(int(n.image.size[0]), int(n.image.size[1])) > max_res for n in nt.nodes):
+            continue
+        m_copy = mat.copy()
+        tmp_mats.append(m_copy)
+        mat_map[mat] = m_copy
+        for n in m_copy.node_tree.nodes:
+            if n.type != "TEX_IMAGE" or n.image is None or max(int(n.image.size[0]), int(n.image.size[1])) <= max_res:
+                continue
+            orig_img, is_norm = n.image, _node_is_normal_tex(n)
+            key = (orig_img.name, is_norm)
+            if key not in img_map:
+                rgba = read_image_rgba(orig_img)
+                if rgba is None:
+                    continue
+                clamped = clamp_resolution(rgba, max_res, is_normal=is_norm)
+                ch, cw = int(clamped.shape[0]), int(clamped.shape[1])
+                cs = orig_img.colorspace_settings.name
+                i_copy = bpy.data.images.new(f"__t2a_rbx_{orig_img.name}", cw, ch, alpha=True, is_data=(cs != "sRGB"))
+                i_copy.colorspace_settings.name = cs
+                i_copy.pixels.foreach_set(np.ascontiguousarray(np.clip(clamped, 0.0, 1.0), dtype=np.float32).ravel())
+                i_copy.pack()
+                tmp_imgs.append(i_copy)
+                img_map[key] = i_copy
+            n.image = img_map[key]
+    return mat_map, tmp_mats, tmp_imgs

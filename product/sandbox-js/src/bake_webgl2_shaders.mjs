@@ -73,7 +73,7 @@ vec3 t2aProjectToTangentSpace(vec3 perturbedN) {
   t2aComputeBakeTbn(tVec, bVec, gN);
   vec3 pN = normalize(perturbedN);
   float nDot = dot(pN, gN);
-  if (nDot < 0.0) pN -= 2.0 * nDot * gN;
+  if (nDot < 0.0) pN = -pN;
   return normalize(vec3(dot(pN, tVec), dot(pN, bVec), dot(pN, gN))) * 0.5 + 0.5;
 }
 vec2 t2aProjectAnisoToBakeTangent(vec3 anisoWorld) {

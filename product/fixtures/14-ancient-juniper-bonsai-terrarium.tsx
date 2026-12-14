@@ -119,7 +119,7 @@ function taperedSplineBranch(pts: number[][], rStart: number, rEnd: number, segs
   for (let i = 0; i < segs; i += 1) {
     for (let j = 0; j < rSegs; j += 1) {
       const a = i * stride + j, b = (i + 1) * stride + j, c = (i + 1) * stride + j + 1, d = i * stride + j + 1;
-      indices.push(a, b, d, b, c, d);
+      indices.push(a, d, b, b, d, c);
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -132,11 +132,11 @@ function taperedSplineBranch(pts: number[][], rStart: number, rEnd: number, segs
 
 function buildBonsaiGeometries() {
   const stand = G.weld([
-    G.box(2.18, 0.06, 1.54, [0, 0.14, 0]),
-    G.box(2.04, 0.04, 1.40, [0, 0.18, 0]),
+    G.box(2.18, 0.056, 1.54, [0, 0.142, 0]),
+    G.box(2.04, 0.04, 1.40, [0, 0.184, 0]),
     ...[-0.96, 0.96].flatMap((sx) => [-0.64, 0.64].map((sz) =>
       G.weld([
-        G.box(0.16, 0.14, 0.16, [sx, 0.07, sz]),
+        G.box(0.16, 0.10, 0.16, [sx, 0.08, sz]),
         G.box(0.22, 0.04, 0.22, [sx, 0.02, sz]),
       ]),
     )),
@@ -157,7 +157,9 @@ function buildBonsaiGeometries() {
 
   const rock = G.sculptGeometry(new THREE.DodecahedronGeometry(0.36, 4), (x, y, z, u, v) => {
     const crag = (tileFbm2D(u * 2, v * 2, 8, 4, 313) - 0.5) * 0.14;
-    return [x * 0.92 - 0.42 + crag * 0.5, Math.max(0.46, y * 1.25 + 0.68 + crag), z * 0.85 + 0.12];
+    const rawY = y * 1.25 + 0.68 + crag;
+    const smoothY = rawY < 0.48 ? 0.48 - (0.48 - rawY) * 0.18 : rawY;
+    return [x * 0.92 - 0.42 + crag * 0.5, smoothY, z * 0.85 + 0.12];
   });
   const lx = 0.56, lz = 0.22;
   const lantern = G.weld([
@@ -189,12 +191,12 @@ function buildBonsaiGeometries() {
   ];
 
   const sprigTemplate = G.weld([
-    G.xform(new THREE.DodecahedronGeometry(0.062, 1), [0, 0.028, 0], [0, 0, 0], [1.18, 0.72, 1.12]),
-    G.xform(new THREE.ConeGeometry(0.038, 0.11, 7), [0, 0.068, 0]),
-    G.xform(new THREE.ConeGeometry(0.034, 0.095, 7), [0.038, 0.052, 0.018], [0.24, 0, -0.62]),
-    G.xform(new THREE.ConeGeometry(0.034, 0.095, 7), [-0.038, 0.052, -0.018], [-0.24, 0, 0.62]),
-    G.xform(new THREE.ConeGeometry(0.032, 0.090, 7), [0.014, 0.050, 0.040], [0.62, 0, 0.18]),
-    G.xform(new THREE.ConeGeometry(0.032, 0.090, 7), [-0.014, 0.050, -0.040], [-0.62, 0, -0.18]),
+    G.xform(new THREE.IcosahedronGeometry(0.060, 1), [0, 0.036, 0], [0, 0, 0], [1.18, 0.72, 1.12]),
+    G.xform(new THREE.ConeGeometry(0.036, 0.105, 9), [0, 0.072, 0]),
+    G.xform(new THREE.ConeGeometry(0.032, 0.092, 9), [0.030, 0.054, 0.014], [0.24, 0, -0.62]),
+    G.xform(new THREE.ConeGeometry(0.032, 0.092, 9), [-0.030, 0.054, -0.014], [-0.24, 0, 0.62]),
+    G.xform(new THREE.ConeGeometry(0.030, 0.088, 9), [0.012, 0.052, 0.032], [0.62, 0, 0.18]),
+    G.xform(new THREE.ConeGeometry(0.030, 0.088, 9), [-0.012, 0.052, -0.032], [-0.62, 0, -0.18]),
   ]);
 
   const padCenters: [number, number, number, number, number][] = [
@@ -208,29 +210,46 @@ function buildBonsaiGeometries() {
   ];
 
   const rng = mulberry32(1515);
+  const shariPoints: [number, number, number][] = [
+    [-0.74, 1.22, 0.24],
+    [-0.50, 1.12, 0.17],
+    [-0.94, 1.30, 0.18],
+    [0.02, 1.30, -0.03],
+  ];
+  const distSq3 = (a: [number, number, number], b: [number, number, number]): number => {
+    const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+    return dx * dx + dy * dy + dz * dz;
+  };
   const foliageItems: { pos: [number, number, number]; rot: [number, number, number]; scale: number }[] = [];
   for (const [cx, cy, cz, rx, ry] of padCenters) {
-    for (let k = 0; k < 64; k += 1) {
+    let padCount = 0;
+    for (let attempt = 0; attempt < 1400 && padCount < 64; attempt += 1) {
       const rad = Math.sqrt(rng()) * rx * 0.82;
       const ang = rng() * Math.PI * 2;
       const rimT = rad / Math.max(0.05, rx);
       const dome = Math.cos(rimT * Math.PI * 0.5) * ry;
-      foliageItems.push({
-        pos: [cx + Math.cos(ang) * rad, cy + dome * (0.15 + rng() * 0.72) - 0.02, cz + Math.sin(ang) * rad * 0.84],
-        rot: [Math.sin(ang) * rimT * 0.45 + (rng() - 0.5) * 0.45, rng() * Math.PI * 2, -Math.cos(ang) * rimT * 0.45 + (rng() - 0.5) * 0.45],
-        scale: (0.95 - rimT * 0.22) + rng() * 0.38,
-      });
+      const pos: [number, number, number] = [cx + Math.cos(ang) * rad, cy + dome * (0.15 + rng() * 0.72) - 0.02, cz + Math.sin(ang) * rad * 0.84];
+      const rot: [number, number, number] = [Math.sin(ang) * rimT * 0.45 + (rng() - 0.5) * 0.45, rng() * Math.PI * 2, -Math.cos(ang) * rimT * 0.45 + (rng() - 0.5) * 0.45];
+      const scale = (0.95 - rimT * 0.22) + rng() * 0.38;
+      if (shariPoints.some((sp) => distSq3(pos, sp) < 0.075 * 0.075)) continue;
+      if (foliageItems.some((item) => distSq3(pos, item.pos) < 0.092 * 0.092)) continue;
+      foliageItems.push({ pos, rot, scale });
+      padCount += 1;
     }
   }
 
   const pebbles: { pos: [number, number, number]; scale: [number, number, number] }[] = [];
-  for (let i = 0; i < 96; i += 1) {
+  for (let attempt = 0; attempt < 960 && pebbles.length < 96; attempt += 1) {
     const r = 0.16 + Math.sqrt(rng()) * 0.66;
     const a = rng() * Math.PI * 2;
     const px = Math.cos(a) * r, pz = Math.sin(a) * r * 0.68;
-    const h = 0.468 + Math.sqrt(Math.max(0, 1 - (r / 0.95) * (r / 0.95))) * 0.215;
+    const h = 0.464 + Math.sqrt(Math.max(0, 1 - (r / 0.95) * (r / 0.95))) * 0.215;
     const s = 0.022 + rng() * 0.024;
-    pebbles.push({ pos: [px, h, pz], scale: [s * 1.25, s * 0.9, s] });
+    const pos: [number, number, number] = [px, h, pz];
+    if ((px + 0.42) * (px + 0.42) + (pz - 0.12) * (pz - 0.12) < 0.36 * 0.36) continue;
+    if ((px - lx) * (px - lx) + (pz - lz) * (pz - lz) < 0.18 * 0.18) continue;
+    if (pebbles.some((p) => distSq3(pos, p.pos) < 0.068 * 0.068)) continue;
+    pebbles.push({ pos, scale: [s * 1.25, s * 0.9, s] });
   }
 
   return {
@@ -259,7 +278,7 @@ function JuniperBonsaiTerrarium() {
         ))}
       </Instances>
       <Instances name="akadama_soil_granules" limit={geos.pebbles.length} material={mats.volcanicRock}>
-        <dodecahedronGeometry args={[1, 1]} />
+        <icosahedronGeometry args={[1, 1]} />
         {geos.pebbles.map((p, idx) => (
           <Instance key={idx} position={p.pos} scale={p.scale} />
         ))}

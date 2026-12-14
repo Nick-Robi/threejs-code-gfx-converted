@@ -15,7 +15,23 @@ const GL_WRAPS = {
   10497: "RepeatWrapping",
 };
 
-export async function loadGlbForRenderer(url, renderer) {
+export function computeSafeDecodeCapDim(textureCount, rawWidth, rawHeight, maxTotalTextureBytes) {
+  if (!maxTotalTextureBytes || maxTotalTextureBytes <= 0 || textureCount <= 0) return 0;
+  const maxDim = Math.max(rawWidth, rawHeight);
+  const bytesPerTex = (cap) => {
+    const scale = cap < maxDim ? cap / maxDim : 1;
+    const w = Math.max(1, Math.round(rawWidth * scale));
+    const h = Math.max(1, Math.round(rawHeight * scale));
+    return Math.ceil(w * h * 4 * 1.334);
+  };
+  if (textureCount * bytesPerTex(maxDim) <= maxTotalTextureBytes) return 0;
+  for (const cap of [4096, 2048, 1024, 512]) {
+    if (cap < maxDim && textureCount * bytesPerTex(cap) <= maxTotalTextureBytes) return cap;
+  }
+  return Math.min(maxDim, 512);
+}
+
+export async function loadGlbForRenderer(url, renderer, opts = {}) {
   const loader = new GLTFLoader();
   const deferred = new Map();
   loader.register((parser) => ({
@@ -72,11 +88,31 @@ export async function loadGlbForRenderer(url, renderer) {
       const resp = await (realFetch || fetch)(uri);
       if (!resp.ok) throw new Error(`Failed to stream GLB texture ${uri}: HTTP ${resp.status}`);
       const blob = await resp.blob();
-      const bmp = await createImageBitmap(blob, {
+      let bmp = await createImageBitmap(blob, {
         imageOrientation: "none",
         premultiplyAlpha: "none",
         colorSpaceConversion: "none",
       });
+      const capDim = computeSafeDecodeCapDim(
+        uriBySource.size,
+        bmp.width,
+        bmp.height,
+        opts.maxTotalTextureBytes || 0,
+      );
+      if (capDim > 0 && Math.max(bmp.width, bmp.height) > capDim) {
+        const scale = capDim / Math.max(bmp.width, bmp.height);
+        const resizeWidth = Math.max(1, Math.round(bmp.width * scale));
+        const resizeHeight = Math.max(1, Math.round(bmp.height * scale));
+        bmp.close();
+        bmp = await createImageBitmap(blob, {
+          imageOrientation: "none",
+          premultiplyAlpha: "none",
+          colorSpaceConversion: "none",
+          resizeWidth,
+          resizeHeight,
+          resizeQuality: "high",
+        });
+      }
       const bw = bmp.width, bh = bmp.height;
       const group = allTexBySource.get(source) || new Set();
       for (const t of group) {

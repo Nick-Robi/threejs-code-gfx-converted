@@ -211,7 +211,7 @@ Three2Asset ships 8 core gold + hero fixtures under `product/fixtures/` covering
 | `05-instanced-flora` | `05-instanced-flora.js` | WebGL2 | **PASS** | `InstancedMesh` + `instanceColor`, `TubeGeometry` (`CatmullRomCurve3`) analytical spines, and `alphaTest` cutout foliage. |
 | `06-bare-r3f-lantern` | `06-bare-r3f-lantern.tsx` | R3F (Bare) | **PASS** | Bare default-exported component (auto-wrapped in `<Canvas>`), `MeshPhysicalMaterial` glass transmission, and HDR emissive filament core. |
 | `07-abyssal-sunken-galleon` | `07-abyssal-sunken-galleon.js` | WebGPU + TSL | **PASS** (`FLIP 0.0037`, `Norm 0.37°`) | High-poly (~51k tri) procedural sunken wooden galleon, internal ribs, bronze cannons, tattered sails, kelp, coral, and sculpted manta ray. |
-| `08-wasteland-war-interceptor` | `08-wasteland-war-interceptor.js` | WebGPU + TSL | **PASS** (`FLIP 0.0038`, `Norm 0.34°`) | High-poly (~48k tri) procedural desert war-buggy with tubular roll-cage, wishbone coilover suspension, `InstancedMesh` tire lugs, and supercharged V8. |
+| `08-wasteland-war-interceptor` | `08-wasteland-war-interceptor.js` | WebGPU + TSL | **PASS** (`FLIP 0.0037`, `Norm 0.34°`) | High-poly (~48k tri) procedural desert war-buggy with tubular roll-cage, wishbone coilover suspension, `InstancedMesh` tire lugs, and supercharged V8. |
 
 Run all 8 built-in fixtures as a single automated regression sweep:
 

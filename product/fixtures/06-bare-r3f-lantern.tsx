@@ -4,7 +4,7 @@ import * as THREE from "three";
 export default function Lantern() {
   const strutAngles = useMemo(() => [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5], []);
   const handleGeo = useMemo(
-    () => new THREE.TorusGeometry(0.14, 0.018, 14, 32, Math.PI),
+    () => new THREE.TorusGeometry(0.23, 0.018, 14, 32, Math.PI),
     [],
   );
 
@@ -58,6 +58,16 @@ export default function Lantern() {
         />
       </mesh>
 
+      <mesh name="lantern_filament_post_left" position={[-0.08, 0.29, 0]}>
+        <cylinderGeometry args={[0.008, 0.008, 0.28, 10]} />
+        <meshStandardMaterial color="#8f6b32" metalness={0.9} roughness={0.28} />
+      </mesh>
+
+      <mesh name="lantern_filament_post_right" position={[0.08, 0.29, 0]}>
+        <cylinderGeometry args={[0.008, 0.008, 0.28, 10]} />
+        <meshStandardMaterial color="#8f6b32" metalness={0.9} roughness={0.28} />
+      </mesh>
+
       <group name="lantern_cage_struts">
         {strutAngles.map((angle, idx) => (
           <mesh
@@ -87,7 +97,7 @@ export default function Lantern() {
         <meshStandardMaterial color="#9c7538" metalness={0.92} roughness={0.24} />
       </mesh>
 
-      <mesh name="lantern_bail_handle" geometry={handleGeo} position={[0, 1.02, 0]}>
+      <mesh name="lantern_bail_handle" geometry={handleGeo} position={[0, 0.74, 0]} scale={[1, 1.38, 1]}>
         <meshStandardMaterial color="#8f6b32" metalness={0.9} roughness={0.3} />
       </mesh>
     </group>

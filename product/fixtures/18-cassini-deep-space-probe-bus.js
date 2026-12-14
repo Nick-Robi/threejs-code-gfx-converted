@@ -97,8 +97,8 @@ function buildAdapterAndPropulsion() {
   for (let i = 0; i < 12; i += 1) {
     const a0 = (i / 12) * Math.PI * 2, a1 = ((i + 0.5) / 12) * Math.PI * 2, a2 = ((i + 1) / 12) * Math.PI * 2;
     truss.push(
-      G.tube([[Math.cos(a0) * 0.74, 0.06, Math.sin(a0) * 0.74], [Math.cos(a1) * 0.56, 0.56, Math.sin(a1) * 0.56]], 8, 0.018, 10, false),
-      G.tube([[Math.cos(a2) * 0.74, 0.06, Math.sin(a2) * 0.74], [Math.cos(a1) * 0.56, 0.56, Math.sin(a1) * 0.56]], 8, 0.018, 10, false),
+      G.tube([[Math.cos(a0) * 0.736, 0.036, Math.sin(a0) * 0.736], [Math.cos(a1) * 0.556, 0.564, Math.sin(a1) * 0.556]], 8, 0.018, 10, false),
+      G.tube([[Math.cos(a2) * 0.744, 0.044, Math.sin(a2) * 0.744], [Math.cos(a1) * 0.564, 0.556, Math.sin(a1) * 0.564]], 8, 0.018, 10, false),
     );
   }
   const bells = [
@@ -107,7 +107,7 @@ function buildAdapterAndPropulsion() {
   ];
   for (let q = 0; q < 4; q += 1) {
     const qa = (q / 4) * Math.PI * 2 + Math.PI * 0.25;
-    const rx = Math.cos(qa) * 0.66, rz = Math.sin(qa) * 0.66;
+    const rx = Math.cos(qa) * 0.625, rz = Math.sin(qa) * 0.625;
     truss.push(G.box(0.11, 0.09, 0.11, [rx, 1.38, rz], [0, -qa, 0]));
     for (const dir of [[1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1]]) {
       bells.push(G.cyl(0.008, 0.024, 0.055, 14, [rx + dir[0] * 0.065, 1.38 + dir[1] * 0.06, rz + dir[2] * 0.065], [dir[2] * 1.57, 0, -dir[0] * 1.57]));
@@ -155,8 +155,8 @@ function buildCrinkledKaptonBusAndPayloads() {
   for (const ang of [2.35, -1.85]) {
     const dirX = Math.cos(ang), dirZ = Math.sin(ang);
     trussExtra.push(
-      G.tube([[dirX * 0.52, 0.94, dirZ * 0.52], [dirX * 0.92, 0.84, dirZ * 0.92]], 12, 0.022, 10, false),
-      G.tube([[dirX * 0.52, 0.78, dirZ * 0.52], [dirX * 0.92, 0.84, dirZ * 0.92]], 12, 0.020, 10, false),
+      G.tube([[dirX * 0.52, 0.94, dirZ * 0.52], [dirX * 1.12, 0.80, dirZ * 1.12]], 12, 0.022, 10, false),
+      G.tube([[dirX * 0.52, 0.78, dirZ * 0.52], [dirX * 1.12, 0.80, dirZ * 1.12]], 12, 0.020, 10, false),
     );
     const rtgLocal = [G.cyl(0.095, 0.095, 0.58, 28)];
     for (let f = 0; f < 12; f += 1) {
@@ -193,7 +193,7 @@ function buildCrinkledKaptonBusAndPayloads() {
   for (let panel = 0; panel < 3; panel += 1) {
     const px = 0.88 + panel * 0.48;
     wingFrames.push(G.box(0.45, 0.018, 0.66, [px, 1.16, -0.24]));
-    wingCells.push(G.box(0.42, 0.014, 0.62, [px, 1.171, -0.24]));
+    wingCells.push(G.box(0.42, 0.016, 0.62, [px, 1.174, -0.24]));
   }
   trussExtra.push(
     G.tube([[0.54, 1.16, -0.24], [2.10, 1.16, -0.24]], 16, 0.018, 10, false),
@@ -204,18 +204,19 @@ function buildCrinkledKaptonBusAndPayloads() {
   const dishProf = [];
   for (let i = 0; i <= 24; i += 1) {
     const r = 0.02 + (i / 24) * 1.12;
-    dishProf.push([r, dishY + r * r * 0.28]);
+    dishProf.push([r, dishY + r * r * 0.28 - 0.024]);
   }
   for (let i = 24; i >= 0; i -= 1) {
     const r = 0.02 + (i / 24) * 1.12;
-    dishProf.push([r, dishY + r * r * 0.28 - 0.024]);
+    dishProf.push([r, dishY + r * r * 0.28]);
   }
+  dishProf.push([0.02, dishY + 0.02 * 0.02 * 0.28 - 0.024]);
   const dishParts = [
     G.lathe(dishProf, 96),
     G.ringBand(1.135, 0.038, 0.028, 96, [0, dishY + 1.135 * 1.135 * 0.28 - 0.01, 0]),
-    G.lathe([[0.01, dishY], [0.16, dishY], [0.12, dishY + 0.24], [0.07, dishY + 0.34], [0.09, dishY + 0.36], [0.01, dishY + 0.36]], 40),
+    G.lathe([[0.01, dishY - 0.028], [0.16, dishY - 0.028], [0.12, dishY + 0.24], [0.07, dishY + 0.34], [0.09, dishY + 0.36], [0.01, dishY + 0.36]], 40),
     G.cyl(0.16, 0.19, 0.045, 36, [0, dishY + 0.66, 0]),
-    G.lathe([[0.004, dishY + 1.14], [0.024, dishY + 0.92], [0.06, dishY + 0.68], [0.01, dishY + 0.68]], 28),
+    G.lathe([[0.004, dishY + 1.14], [0.024, dishY + 0.92], [0.06, dishY + 0.672], [0.01, dishY + 0.672]], 28),
   ];
   for (let r = 0; r < 18; r += 1) {
     const ra = (r / 18) * Math.PI * 2;

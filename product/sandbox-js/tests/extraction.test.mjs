@@ -18,7 +18,11 @@ const {
   computeUvTileGrid,
   uvTileScaleBias,
 } = await import("../src/jfa_ao.mjs");
-const { findDenseMacroTarget } = await import("../src/capture_helpers.mjs");
+const { downsampleAlbedoSsaa2, findDenseMacroTarget } = await import("../src/capture_helpers.mjs");
+const { computeSafeDecodeCapDim } = await import("../src/glb_stream_loader.mjs");
+const { buildMaterialSummary, isWorldSpaceShader } = await import("../src/material_meta.mjs");
+const { resolveGroupBakeResolution } = await import("../src/bridge_helpers.mjs");
+const fs = await import("node:fs");
 
 function extract(mesh, options) {
   const scene = new THREE.Scene();
@@ -134,4 +138,51 @@ test("sanitize non-finite procedural vertex attributes before skeleton and part 
   for (const v of part.geometry.getAttribute("position").array) {
     assert.equal(Number.isFinite(v), true);
   }
+});
+
+test("computeSafeDecodeCapDim caps 8K multi-texture sets while keeping full 4K assets", () => {
+  assert.equal(computeSafeDecodeCapDim(21, 8192, 8192, 4_000_000_000), 4096);
+  assert.equal(computeSafeDecodeCapDim(35, 4096, 4096, 4_000_000_000), 0);
+  assert.equal(computeSafeDecodeCapDim(21, 8192, 8192, 1_600_000_000), 2048);
+});
+
+test("downsampleAlbedoSsaa2 averages covered subpixels linearly without background bleed", () => {
+  const fSrc = new Float32Array([
+    1, 0, 0, 1,   0, 0, 0, 0,
+    0, 1, 0, 1,   0, 0, 0, 0,
+  ]);
+  const fOut = downsampleAlbedoSsaa2(fSrc, 1, 1, { isFloat: true, flipY: false, useAlpha: true });
+  assert.deepEqual([...fOut], [188, 188, 0, 255]);
+  const bSrc = new Uint8Array([
+    255, 0, 0, 255,   0, 0, 0, 0,
+    0, 0, 0, 0,       255, 255, 255, 255,
+  ]);
+  const bOut = downsampleAlbedoSsaa2(bSrc, 1, 1, { isFloat: false, flipY: false, useAlpha: true });
+  assert.deepEqual([...bOut], [255, 188, 188, 255]);
+});
+
+test("back-facing UV normal bakers handle source-tangent vs TangentUtils back-face sign", () => {
+  const wg = fs.readFileSync(new URL("../src/bake_webgpu.mjs", import.meta.url), "utf8");
+  const gl = fs.readFileSync(new URL("../src/bake_webgl2_shaders.mjs", import.meta.url), "utf8");
+  assert.match(wg, /hasSourceTangent \? pertN\.negate\(\) : pertN\.sub\(frame\.gN\.mul\(nDot\.mul\(2\)\)\)/);
+  assert.match(wg, /projectTslNormalToTangent\(ccn, bakeFrame, hasSourceTangent\)/);
+  assert.match(gl, /if \(nDot < 0\.0\) pN = -pN;/);
+  assert.doesNotMatch(gl, /pN -= 2\.0 \* nDot \* gN/);
+});
+
+test("usesWorldSpaceShading and resolveGroupBakeResolution propagate metadata and per-material sizes", () => {
+  const std = new THREE.MeshStandardMaterial({ color: 0xaa3322 });
+  assert.equal(isWorldSpaceShader(std), false);
+  assert.equal(buildMaterialSummary("mat_000", std).usesWorldSpaceShading, false);
+
+  const shd = new THREE.ShaderMaterial({ vertexShader: "void main(){}", fragmentShader: "void main(){}" });
+  assert.equal(isWorldSpaceShader(shd), true);
+  assert.equal(buildMaterialSummary("mat_001", shd).usesWorldSpaceShading, true);
+
+  const fakeNode = { isNodeMaterial: true, type: "MeshPhysicalNodeMaterial", colorNode: { isNode: true }, side: THREE.FrontSide };
+  assert.equal(isWorldSpaceShader(fakeNode), true);
+
+  const opts = { resolution: 4096, perMaterialResolutions: { mat_001: 512 } };
+  assert.equal(resolveGroupBakeResolution(opts, "mat_000"), 4096);
+  assert.equal(resolveGroupBakeResolution(opts, "mat_001"), 512);
 });

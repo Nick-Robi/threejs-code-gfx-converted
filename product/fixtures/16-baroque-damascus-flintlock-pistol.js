@@ -146,7 +146,7 @@ function buildSculptedPistolStock() {
     const target = isGrip ? idxGrip : idxFore;
     for (let j = 0; j < rSegs; j += 1) {
       const a = i * stride + j, b = (i + 1) * stride + j, c = (i + 1) * stride + j + 1, d = i * stride + j + 1;
-      target.push(a, b, d, b, c, d);
+      target.push(a, d, b, b, d, c);
     }
   }
 
@@ -215,8 +215,8 @@ function buildBarrelLockAndMounts() {
     G.extrudePoly([
       [-0.48, -0.028], [-0.22, -0.036], [-0.06, -0.012], [-0.22, 0.036], [-0.48, 0.028],
     ], [], 0.012, 0.003, 5).translate(0, 0.80, -0.075),
-    ...[0.15, 0.52, 0.88].map((rx) => G.ringBand(0.038, 0.055, 0.012, 28, [rx, 0.765, 0], [0, 0, Math.PI * 0.5])),
-    G.cyl(0.020, 0.016, 0.09, 20, [1.26, 0.755, 0], [0, 0, Math.PI * 0.5]),
+    ...[0.15, 0.52, 0.88].map((rx) => G.ringBand(0.038, 0.055, 0.012, 28, [rx, 0.758, 0], [0, 0, Math.PI * 0.5])),
+    G.cyl(0.020, 0.016, 0.09, 20, [1.26, 0.723, 0], [0, 0, Math.PI * 0.5]),
     G.box(0.018, 0.024, 0.012, [1.34, by + 0.064, 0]),
     G.box(0.022, 0.020, 0.034, [-0.44, by + 0.076, 0]),
     ...[-0.14, 0.18, 0.56].map((bx) => G.ringBand(0.073, 0.022, 0.010, 32, [bx, by, 0], [0, 0, Math.PI * 0.5])),
@@ -224,7 +224,7 @@ function buildBarrelLockAndMounts() {
     G.tube([[-0.96, 0.52, -0.068], [-0.82, 0.67, -0.070], [-0.66, 0.76, -0.056]], 24, 0.006, 8, false),
   ];
 
-  const ramrod = G.cyl(0.013, 0.011, 1.26, 18, [0.62, 0.755, 0], [0, 0, Math.PI * 0.5]);
+  const ramrod = G.cyl(0.013, 0.011, 1.26, 18, [0.62, 0.723, 0], [0, 0, Math.PI * 0.5]);
 
   return {
     barrel: G.weld(barrelParts),
@@ -251,7 +251,8 @@ export function createScene() {
     new THREE.Mesh(stand.velvet, mats.velvetCradle),
     new THREE.Mesh(G.weld([stand.plaques, parts.gold]), mats.chasedGold),
     new THREE.Mesh(stock.gripGeo, mats.checkeredWalnut),
-    new THREE.Mesh(G.weld([stock.foreGeo, parts.ramrod]), mats.smoothWalnut),
+    new THREE.Mesh(stock.foreGeo, mats.smoothWalnut),
+    new THREE.Mesh(parts.ramrod, mats.smoothWalnut),
     new THREE.Mesh(parts.barrel, mats.damascusBarrel),
     new THREE.Mesh(parts.lock, mats.engravedLock),
     new THREE.Mesh(parts.flint, mats.honeyAgateFlint),

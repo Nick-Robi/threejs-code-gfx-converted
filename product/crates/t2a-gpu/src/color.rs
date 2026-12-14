@@ -1,5 +1,6 @@
 use std::io::Cursor;
 
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ColorType, ImageEncoder};
 use rayon::prelude::*;
 use t2a_types::{T2aError, T2aResult};
@@ -88,12 +89,43 @@ pub fn encode_rgba8_png(rgba: &[u8], width: u32, height: u32) -> T2aResult<Vec<u
             expected
         )));
     }
+    let all_opaque = rgba.par_chunks_exact(4).all(|px| px[3] == 255);
     let mut bytes = Vec::with_capacity(expected / 2 + 128);
-    let encoder = image::codecs::png::PngEncoder::new(Cursor::new(&mut bytes));
-    encoder
-        .write_image(rgba, width, height, ColorType::Rgba8.into())
-        .map_err(|err| T2aError::Gpu(format!("PNG encode failed: {err}")))?;
+    let encoder = PngEncoder::new_with_quality(
+        Cursor::new(&mut bytes),
+        CompressionType::Best,
+        FilterType::Adaptive,
+    );
+    if all_opaque {
+        let pixel_count = (width as usize) * (height as usize);
+        let mut rgb = vec![0u8; pixel_count * 3];
+        rgb.par_chunks_exact_mut(3)
+            .zip(rgba.par_chunks_exact(4))
+            .for_each(|(dst, src)| {
+                dst[0] = src[0];
+                dst[1] = src[1];
+                dst[2] = src[2];
+            });
+        encoder
+            .write_image(&rgb, width, height, ColorType::Rgb8.into())
+            .map_err(|err| T2aError::Gpu(format!("PNG encode failed: {err}")))?;
+    } else {
+        encoder
+            .write_image(rgba, width, height, ColorType::Rgba8.into())
+            .map_err(|err| T2aError::Gpu(format!("PNG encode failed: {err}")))?;
+    }
     Ok(bytes)
+}
+
+pub fn fold_uniform_rgba8_4x4(rgba: &[u8], width: u32, height: u32) -> Option<(Vec<u8>, u32, u32)> {
+    if (width <= 4 && height <= 4) || rgba.len() < 4 || !rgba.len().is_multiple_of(4) {
+        return None;
+    }
+    let first = [rgba[0], rgba[1], rgba[2], rgba[3]];
+    if !rgba.par_chunks_exact(4).all(|px| px == first) {
+        return None;
+    }
+    Some((first.repeat(16), 4, 4))
 }
 
 pub fn sha256_hex_bytes(data: &[u8]) -> String {

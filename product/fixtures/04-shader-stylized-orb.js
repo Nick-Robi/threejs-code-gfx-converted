@@ -104,6 +104,11 @@ export function createScene() {
   standMesh.position.y = 0.1;
   root.add(standMesh);
 
+  const cradleMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.18, 0.14, 24), ringMaterial);
+  cradleMesh.name = "arcane_orb_cradle";
+  cradleMesh.position.y = 0.23;
+  root.add(cradleMesh);
+
   scene.add(root);
   return scene;
 }

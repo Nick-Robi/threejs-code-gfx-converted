@@ -20,6 +20,7 @@ pub enum Commands {
     Convert(ConvertArgs),
     Probe(ProbeArgs),
     GoldSuite(GoldSuiteArgs),
+    CorpusSuite(CorpusSuiteArgs),
     Serve(ServeArgs),
     EmitColabBatch(EmitColabBatchArgs),
     RenderGlb(RenderGlbArgs),
@@ -90,6 +91,32 @@ pub struct GoldSuiteArgs {
     pub fixtures: Option<String>,
     #[arg(long, default_value_t = false)]
     pub bake_ao: bool,
+    #[arg(long, default_value_t = false)]
+    pub no_blender: bool,
+    #[arg(long, default_value_t = false)]
+    pub strict: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct CorpusSuiteArgs {
+    #[arg(long, alias = "out")]
+    pub out_dir: PathBuf,
+    #[arg(long, alias = "resolution", default_value_t = 1024)]
+    pub res: u32,
+    #[arg(long, default_value_t = 2)]
+    pub ssaa: u8,
+    #[arg(long, default_value = "canonical-glb,web,unity,godot,ue5,roblox")]
+    pub targets: String,
+    #[arg(long)]
+    pub category: Option<String>,
+    #[arg(long, default_value_t = false)]
+    pub archetypes_only: bool,
+    #[arg(long)]
+    pub cases: Option<String>,
+    #[arg(long, default_value_t = false, conflicts_with = "no_ao")]
+    pub bake_ao: bool,
+    #[arg(long, default_value_t = false)]
+    pub no_ao: bool,
     #[arg(long, default_value_t = false)]
     pub no_blender: bool,
     #[arg(long, default_value_t = false)]
@@ -194,6 +221,10 @@ pub fn resolve_convert_bake_ao(args: &ConvertArgs) -> bool {
     !args.no_ao
 }
 
+pub fn resolve_corpus_bake_ao(args: &CorpusSuiteArgs) -> bool {
+    !args.no_ao
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,5 +257,41 @@ mod tests {
         assert!(
             Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out", "--bake-ao", "--no-ao"]).is_err()
         );
+    }
+
+    #[test]
+    fn corpus_suite_cli_parses_all_flags() {
+        let parsed = Cli::try_parse_from([
+            "three2asset",
+            "corpus-suite",
+            "--out-dir",
+            "out/corpus-suite",
+            "--resolution",
+            "1024",
+            "--ssaa",
+            "2",
+            "--targets",
+            "canonical-glb,web,unity,godot,ue5,roblox",
+            "--category",
+            "humanoids",
+            "--archetypes-only",
+            "--cases",
+            "c1,c2",
+            "--no-ao",
+            "--no-blender",
+            "--strict",
+        ])
+        .expect("parse corpus-suite args");
+        let Commands::CorpusSuite(c) = parsed.command else {
+            panic!("expected corpus-suite");
+        };
+        assert_eq!(c.res, 1024);
+        assert_eq!(c.ssaa, 2);
+        assert!(c.archetypes_only);
+        assert!(c.no_blender);
+        assert!(c.strict);
+        assert!(!resolve_corpus_bake_ao(&c));
+        assert_eq!(c.category.as_deref(), Some("humanoids"));
+        assert_eq!(parse_fixture_list(c.cases.as_deref()), vec!["c1", "c2"]);
     }
 }

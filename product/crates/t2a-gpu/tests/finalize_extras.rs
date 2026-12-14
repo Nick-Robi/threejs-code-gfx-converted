@@ -63,6 +63,7 @@ fn make_raw_buffers(
             downsampled: false,
             channels_uploaded: false,
             base_color_is_srgb,
+            has_source_ao: false,
             bake_duration_ms: 12.5,
             jfa_duration_ms: 0.0,
             ao_duration_ms: 0.0,
@@ -79,6 +80,7 @@ fn make_raw_buffers(
                 double_sided: false,
                 uses_vertex_colors: false,
                 uses_source_uv_transform: false,
+                uses_world_space_shading: false,
                 base_color_factor: [1.0, 1.0, 1.0, 1.0],
                 metallic_factor: 0.25,
                 roughness_factor: 0.5,
@@ -156,10 +158,17 @@ fn extra_physical_extension_aovs_dilate_downsample_and_encode() {
     let mut extras = BTreeMap::new();
     for (kind, val, _) in &specs {
         let mut buf = vec![0.0f32; n * 4];
+        let val_b = [
+            (val[0] * 0.65).max(0.25),
+            (val[1] * 0.75 + 0.15).min(1.0),
+            (val[2] * 0.5 + 0.2).min(1.0),
+            val[3],
+        ];
         for y in 0..bw {
+            let px = if y < bw / 2 { val } else { &val_b };
             for x in 0..(bw / 2) {
                 let b = ((y * bw + x) as usize) * 4;
-                buf[b..b + 4].copy_from_slice(val);
+                buf[b..b + 4].copy_from_slice(px);
             }
         }
         extras.insert(*kind, buf);
@@ -203,4 +212,53 @@ fn extra_physical_extension_aovs_dilate_downsample_and_encode() {
             "expected JFA dilation into right gutter for {kind:?}, got {gutter_px:?}"
         );
     }
+}
+
+#[test]
+fn constant_uniform_map_folds_to_4x4_and_encodes_rgb8_when_opaque() {
+    let ctx = GpuContext::new_headless().expect("gpu ctx");
+    let finalizer = MaterialFinalizer::new(&ctx);
+    let mut raw = make_raw_buffers(32, SsaaFactor::X1, false, [0.2, 0.4, 0.6, 1.0], BTreeMap::new());
+    raw.meta.pbr.uses_world_space_shading = true;
+    let out = finalizer
+        .finalize_material(&ctx, &raw, None, None, &MaterialFinalizeOptions::default())
+        .expect("finalize constant");
+    assert!(out.encoded.material_ir.uses_world_space_shading);
+
+    for kind in [BakeChannelKind::BaseColor, BakeChannelKind::Normal, BakeChannelKind::Orm] {
+        let desc = out
+            .encoded
+            .material_ir
+            .channels
+            .iter()
+            .find(|c| c.channel == kind)
+            .expect("channel descriptor");
+        assert_eq!((desc.width, desc.height), (4, 4), "{kind:?} should fold to 4x4");
+        let png = &out.encoded.textures_by_channel[&kind];
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(png[25], 2, "{kind:?} opaque PNG must use ColorType::Rgb8 (2)");
+        let img = image::load_from_memory(png).expect("decode folded png");
+        assert_eq!((img.width(), img.height()), (4, 4));
+    }
+
+    let mut alpha_raw = make_raw_buffers(16, SsaaFactor::X1, false, [0.5, 0.5, 0.5, 0.5], BTreeMap::new());
+    alpha_raw.meta.pbr.alpha_mode = MaterialAlphaMode::Blend;
+    let bw = alpha_raw.meta.bake_width;
+    for x in 0..(bw / 4) {
+        let b = (x as usize) * 4;
+        alpha_raw.base_color[b..b + 4].copy_from_slice(&[0.9, 0.1, 0.1, 0.25]);
+    }
+    let alpha_out = finalizer
+        .finalize_material(&ctx, &alpha_raw, None, None, &MaterialFinalizeOptions::default())
+        .expect("finalize alpha");
+    let bc_desc = alpha_out
+        .encoded
+        .material_ir
+        .channels
+        .iter()
+        .find(|c| c.channel == BakeChannelKind::BaseColor)
+        .expect("baseColor desc");
+    assert_eq!((bc_desc.width, bc_desc.height), (16, 16));
+    let bc_png = &alpha_out.encoded.textures_by_channel[&BakeChannelKind::BaseColor];
+    assert_eq!(bc_png[25], 6, "translucent PNG must keep ColorType::Rgba8 (6)");
 }

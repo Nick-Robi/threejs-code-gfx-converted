@@ -6,13 +6,17 @@ mod laplacian_tree;
 pub mod manifold;
 mod marching_tets;
 pub mod mesh_math;
+mod shell_winding;
 pub mod skeleton;
 pub mod tangents;
+mod uv_area_weights;
 pub mod uv_atlas;
 mod uv_charts;
 mod uv_cylindrical;
 mod uv_obb;
 pub mod uv_pack;
+
+use std::collections::BTreeMap;
 
 use t2a_ir::{validate_clay_mesh_ir, validate_skeleton_ir};
 use t2a_types::{
@@ -33,6 +37,7 @@ pub use laplacian::{
     LaplacianSkeletonResult,
 };
 pub use manifold::{build_manifold_watertight_parts, is_watertight_manifold, ManifoldOptions};
+pub use shell_winding::repair_closed_shell_winding;
 pub use mesh_math::{
     apply_pivot_to_point, apply_pivot_to_positions, compute_crease_normals,
     compute_pivot_normalization, compute_tight_bounds, mat4_determinant, merge_bounds,
@@ -66,6 +71,14 @@ pub fn condition_raw_scene(
     raw: &RawSceneExtract,
     opts: &ConversionOptions,
 ) -> T2aResult<ConditionedGeometryOutput> {
+    condition_raw_scene_with_material_resolutions(raw, opts, &BTreeMap::new())
+}
+
+pub fn condition_raw_scene_with_material_resolutions(
+    raw: &RawSceneExtract,
+    opts: &ConversionOptions,
+    per_material_resolutions: &BTreeMap<String, u32>,
+) -> T2aResult<ConditionedGeometryOutput> {
     let cond_opts = ConditionOptions {
         crease_angle_deg: opts.crease_angle_deg,
         force_recompute_normals: false,
@@ -88,6 +101,7 @@ pub fn condition_raw_scene(
         atlas_width: res,
         atlas_height: res,
         padding_px: (res / 512).clamp(4, 16),
+        per_material_resolutions: per_material_resolutions.clone(),
         ..DualUvOptions::default()
     };
     let mut uv_out = unwrap_and_pack_dual_uv(&topology_parts, &uv_opts);

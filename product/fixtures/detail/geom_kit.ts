@@ -233,9 +233,9 @@ export function makeGeomKit(THREE: any, mergeGeometries: (geos: any[], useGroups
       const side = new THREE.Vector3().crossVectors(tan, nh);
       const up = side.lengthSq() > 1e-6 ? new THREE.Vector3().crossVectors(side.normalize(), tan).normalize() : nh;
       loops.push(tube([
-        [p0.x - up.x * threadR * 0.6, p0.y - up.y * threadR * 0.6, p0.z - up.z * threadR * 0.6],
+        [p0.x - up.x * threadR * 1.35, p0.y - up.y * threadR * 1.35, p0.z - up.z * threadR * 1.35],
         [pm.x + up.x * archH, pm.y + up.y * archH, pm.z + up.z * archH],
-        [p1.x - up.x * threadR * 0.6, p1.y - up.y * threadR * 0.6, p1.z - up.z * threadR * 0.6],
+        [p1.x - up.x * threadR * 1.35, p1.y - up.y * threadR * 1.35, p1.z - up.z * threadR * 1.35],
       ], 8, threadR, 7, false));
     }
     return weld(loops);

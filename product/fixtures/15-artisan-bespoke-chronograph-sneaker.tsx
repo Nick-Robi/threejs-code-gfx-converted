@@ -73,8 +73,19 @@ function buildSneakerMaterials() {
     baseRoughness: 0.64, baseMetalness: 0.02, seed: 1604,
   });
   const braidedLace = new THREE.MeshPhysicalMaterial({
-    name: "waxed_herringbone_cotton_lace_and_thread",
+    name: "waxed_herringbone_cotton_lace",
     ...laceMaps, normalScale: new THREE.Vector2(1.2, 1.2),
+    sheen: 0.55, sheenRoughness: 0.45,
+  });
+
+  const stitchMaps = buildMicroPbrMaps(THREE, {
+    preset: "woven_odoshi_silk", size: 1536, repeat: [12, 3], normalStrength: 3.6,
+    primaryRgb: [0.92, 0.88, 0.79], secondaryRgb: [0.58, 0.52, 0.42], accentRgb: [0.84, 0.38, 0.12],
+    baseRoughness: 0.64, baseMetalness: 0.02, seed: 1604,
+  });
+  const stitchThread = new THREE.MeshPhysicalMaterial({
+    name: "waxed_saddle_stitch_thread",
+    ...stitchMaps, normalScale: new THREE.Vector2(1.2, 1.2),
     sheen: 0.55, sheenRoughness: 0.45,
   });
 
@@ -124,7 +135,29 @@ function buildSneakerMaterials() {
     ...plinthMaps, normalScale: new THREE.Vector2(0.9, 0.9),
   });
 
-  return { cognacLeather, obsidianNubuck, ballisticMesh, braidedLace, evaMidsole, gumOutsole, anodizedGold, airWindow, displayPlinth };
+  return { cognacLeather, obsidianNubuck, ballisticMesh, braidedLace, stitchThread, evaMidsole, gumOutsole, anodizedGold, airWindow, displayPlinth };
+}
+
+function evalShellPoint(
+  yMinFrac: number,
+  yMaxFrac: number,
+  t: number,
+  fu: number,
+  inflate: number,
+): [number, number, number] {
+  const z = -0.96 + t * 1.96 + (t < 0.12 ? -(1 - t / 0.12) * inflate : t > 0.88 ? ((t - 0.88) / 0.12) * inflate : 0);
+  const hw = shoeWidthHalf(t) + inflate;
+  const cx = shoeCenterX(t);
+  const soleY = 0.28 + (t > 0.72 ? Math.pow((t - 0.72) / 0.28, 1.8) * 0.06 : 0) - inflate * 0.5;
+  const topY = soleY + shoeTopHeight(t) + inflate * 1.5;
+  const ang = -Math.PI * 0.5 + fu * Math.PI * 2;
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  const yFrac = yMinFrac + ((sa + 1) * 0.5) * (yMaxFrac - yMinFrac);
+  const archPinch = t > 0.3 && t < 0.6 && ca < 0 ? 1 - 0.14 * Math.min(1, -ca * 2.5) : 1.0;
+  const throatOpen = t > 0.26 && t < 0.64 && yFrac > 0.82 ? 1 - 0.10 * Math.min(1, (yFrac - 0.82) / 0.08) : 1.0;
+  const px = cx + ca * hw * archPinch * throatOpen * (1 - Math.pow(yFrac, 2.2) * 0.22);
+  const py = soleY + yFrac * (topY - soleY);
+  return [px, py, z];
 }
 
 function buildLastShell(yMinFrac: number, yMaxFrac: number, tMin: number, tMax: number, inflate: number, segsT = 72, segsU = 56): THREE.BufferGeometry {
@@ -134,20 +167,10 @@ function buildLastShell(yMinFrac: number, yMaxFrac: number, tMin: number, tMax: 
   let vi = 0, ui = 0;
   for (let it = 0; it <= segsT; it += 1) {
     const ft = it / segsT, t = tMin + (tMax - tMin) * ft;
-    const z = -0.96 + t * 1.96;
-    const hw = shoeWidthHalf(t) + inflate;
-    const cx = shoeCenterX(t);
-    const soleY = 0.28 + (t > 0.72 ? Math.pow((t - 0.72) / 0.28, 1.8) * 0.06 : 0);
-    const topY = soleY + shoeTopHeight(t) + inflate;
     for (let iu = 0; iu <= segsU; iu += 1) {
       const fu = iu / segsU;
-      const ang = -Math.PI * 0.5 + fu * Math.PI * 2;
-      const ca = Math.cos(ang), sa = Math.sin(ang);
-      const yFrac = clampVal((sa + 1) * 0.5, yMinFrac, yMaxFrac);
-      const archPinch = t > 0.3 && t < 0.6 && ca < 0 ? 0.86 : 1.0;
-      const throatOpen = t > 0.26 && t < 0.64 && yFrac > 0.82 ? 0.90 : 1.0;
-      const px = cx + ca * hw * archPinch * throatOpen * (1 - Math.pow(yFrac, 2.2) * 0.22);
-      const py = soleY + yFrac * (topY - soleY) + (tileFbm2D(fu, ft, 8, 2, 71) - 0.5) * 0.004;
+      const [px, py0, z] = evalShellPoint(yMinFrac, yMaxFrac, t, fu, inflate);
+      const py = py0 + (tileFbm2D(fu, ft, 8, 2, 71) - 0.5) * 0.004;
       positions[vi] = px; positions[vi + 1] = py; positions[vi + 2] = z;
       vi += 3;
       uvs[ui] = ft * 2.2; uvs[ui + 1] = fu * 2.0;
@@ -169,90 +192,88 @@ function buildLastShell(yMinFrac: number, yMaxFrac: number, tMin: number, tMax: 
   return geo;
 }
 
-function clampVal(v: number, lo: number, hi: number): number {
-  return v < lo ? lo : v > hi ? hi : v;
-}
-
 function buildSneakerGeometries() {
   const plinth = G.weld([
     G.box(1.42, 0.10, 2.46, [0, 0.05, 0.02]),
-    G.box(1.26, 0.06, 2.30, [0, 0.13, 0.02]),
+    G.box(1.26, 0.17, 2.30, [0, 0.175, 0.02]),
   ]);
 
-  const outsoleParts: THREE.BufferGeometry[] = [buildLastShell(0.0, 0.09, 0.0, 1.0, 0.030, 64, 44)];
+  const outsoleParts: THREE.BufferGeometry[] = [buildLastShell(0.0, 0.09, 0.0, 1.0, 0.034, 64, 44)];
   for (let it = 0; it < 18; it += 1) {
     const t = 0.04 + (it / 17) * 0.92;
     const z = -0.96 + t * 1.96;
     const hw = shoeWidthHalf(t) * 0.82;
     const cx = shoeCenterX(t);
-    const lugY = 0.175 + (t > 0.72 ? Math.pow((t - 0.72) / 0.28, 1.8) * 0.05 : 0);
+    const lugY = 0.270 + (t > 0.72 ? Math.pow((t - 0.72) / 0.28, 1.8) * 0.06 : 0);
     for (const side of [-1, 0, 1]) {
       outsoleParts.push(G.box(hw * 0.52, 0.034, 0.052, [cx + side * hw * 0.54, lugY, z], [0, side * 0.28, 0]));
     }
   }
 
   const midsole = G.weld([
-    buildLastShell(0.06, 0.25, 0.0, 1.0, 0.022, 68, 48),
+    buildLastShell(0.092, 0.24, 0.0, 1.0, 0.026, 68, 48),
     ...[-1, 1].flatMap((s) => [0, 1, 2].map((p) => G.cyl(0.024, 0.024, 0.085, 16, [s * 0.21, 0.29, -0.68 + p * 0.13]))),
   ]);
   const airWin = G.weld([-1, 1].map((s) => G.box(0.045, 0.072, 0.36, [s * 0.255, 0.29, -0.55])));
 
-  const quarterMesh = buildLastShell(0.22, 1.0, 0.0, 1.0, 0.0, 76, 56);
+  const quarterMesh = buildLastShell(0.242, 1.0, 0.0, 1.0, 0.0, 76, 56);
   const cognacPanels = G.weld([
-    buildLastShell(0.20, 0.62, 0.60, 0.86, 0.009, 28, 48),
-    buildLastShell(0.20, 1.0, 0.84, 1.0, 0.010, 24, 48),
-    buildLastShell(0.22, 1.0, 0.0, 0.34, 0.010, 36, 48),
+    buildLastShell(0.21, 0.62, 0.60, 0.835, 0.014, 28, 48),
+    buildLastShell(0.21, 1.0, 0.842, 1.0, 0.017, 24, 48),
+    buildLastShell(0.20, 1.0, 0.0, 0.34, 0.016, 36, 48),
     G.sculptGeometry(new THREE.BoxGeometry(0.24, 0.56, 0.045, 8, 24, 2), (x, y, z) => [
       x, 0.74 + y * 0.72, -0.08 + (y + 0.28) * -0.34 + z + Math.sin(y * 36) * 0.006,
     ]),
   ]);
 
   const obsidianOverlays = G.weld([
-    buildLastShell(0.20, 0.44, 0.0, 0.42, 0.017, 32, 44),
+    buildLastShell(0.16, 0.44, 0.0, 0.42, 0.023, 32, 44),
     G.xform(new THREE.CylinderGeometry(0.18, 0.16, 0.28, 32), [0.01, 0.68, -0.60], [-0.14, 0, 0], [1.0, 1.0, 1.48]),
+    ...[-1, 1].map((s) => {
+      const fu = s > 0 ? 0.39 : 0.61;
+      return G.tube([
+        evalShellPoint(0.242, 1.0, 0.30, fu, 0.010),
+        evalShellPoint(0.242, 1.0, 0.46, fu, 0.010),
+        evalShellPoint(0.242, 1.0, 0.66, s > 0 ? 0.36 : 0.64, 0.010),
+      ], 28, 0.032, 12, false);
+    }),
     ...[-1, 1].map((s) =>
       G.tube([
-        [shoeCenterX(0.30) + s * 0.24, 0.82, -0.38],
-        [shoeCenterX(0.46) + s * 0.21, 0.72, -0.05],
-        [shoeCenterX(0.66) + s * 0.18, 0.54, 0.34],
-      ], 28, 0.034, 12, false),
-    ),
-    ...[-1, 1].map((s) =>
-      G.tube([
-        [s * 0.255, 0.70, -0.56],
-        [s * 0.285, 0.54, -0.14],
-        [s * 0.275, 0.47, 0.28],
+        [s * 0.205, 0.68, -0.56],
+        [s * 0.265, 0.54, -0.14],
+        [s * 0.255, 0.47, 0.28],
         [s * 0.215, 0.56, 0.06],
       ], 32, 0.024, 10, false),
     ),
   ]);
 
   const stitches: THREE.BufferGeometry[] = [];
-  const mudLeft: number[][] = [], mudRight: number[][] = [];
-  for (let i = 0; i <= 16; i += 1) {
-    const t = 0.60 + (i / 16) * 0.38;
-    const z = -0.96 + t * 1.96, hw = (shoeWidthHalf(t) + 0.013) * 0.92, cx = shoeCenterX(t);
-    const y = 0.44 - (t - 0.60) * 0.26;
-    mudLeft.push([cx - hw, y, z]);
-    mudRight.push([cx + hw, y, z]);
-  }
-  stitches.push(
-    G.saddleStitchRun(mudLeft, 34, 0.0032, 0.005, [-1, 0.4, 0]),
-    G.saddleStitchRun(mudRight, 34, 0.0032, 0.005, [1, 0.4, 0]),
-  );
-
   for (const s of [-1, 1]) {
+    const mudBack: number[][] = [];
+    for (let i = 0; i <= 10; i += 1) {
+      const t = 0.60 + (i / 10) * 0.22;
+      mudBack.push(evalShellPoint(0.21, 0.62, t, s > 0 ? 0.24 : 0.76, 0.013));
+    }
+    const mudToe: number[][] = [];
+    for (let i = 0; i <= 6; i += 1) {
+      const t = 0.855 + (i / 6) * 0.13;
+      mudToe.push(evalShellPoint(0.21, 1.0, t, s > 0 ? 0.172 : 0.828, 0.016));
+    }
+    const stayFu = s > 0 ? 0.37 : 0.63;
+    const heelFu = s > 0 ? 0.25 : 0.75;
     stitches.push(
+      G.saddleStitchRun(mudBack, 18, 0.0028, 0.0044, [s, 0.4, 0]),
+      G.saddleStitchRun(mudToe, 10, 0.0028, 0.0044, [s * 0.5, 0.3, 0.8]),
       G.saddleStitchRun([
-        [shoeCenterX(0.30) + s * 0.27, 0.95, -0.38],
-        [shoeCenterX(0.46) + s * 0.23, 0.77, -0.05],
-        [shoeCenterX(0.66) + s * 0.20, 0.57, 0.34],
-      ], 32, 0.0030, 0.0048, [s * 0.8, 0.6, 0]),
+        evalShellPoint(0.242, 1.0, 0.30, stayFu, 0.020),
+        evalShellPoint(0.242, 1.0, 0.46, stayFu, 0.020),
+        evalShellPoint(0.242, 1.0, 0.66, s > 0 ? 0.35 : 0.65, 0.020),
+      ], 24, 0.0028, 0.0044, [s * 0.8, 0.6, 0]),
       G.saddleStitchRun([
-        [s * 0.28, 0.88, -0.68],
-        [s * 0.29, 0.64, -0.50],
-        [s * 0.28, 0.42, -0.34],
-      ], 28, 0.0030, 0.0048, [s, 0.2, 0]),
+        evalShellPoint(0.20, 1.0, 0.14, heelFu, 0.0145),
+        evalShellPoint(0.20, 1.0, 0.23, heelFu, 0.0145),
+        evalShellPoint(0.20, 1.0, 0.32, heelFu, 0.0145),
+      ], 16, 0.0026, 0.0042, [s, 0.2, 0]),
     );
   }
 
@@ -262,39 +283,35 @@ function buildSneakerGeometries() {
   for (let r = 0; r < 8; r += 1) {
     const u = r / 7;
     const t = 0.64 - u * 0.32;
-    const z = -0.96 + t * 1.96;
-    const y = 0.58 + u * 0.35;
-    const spread = 0.145 + (1 - u) * 0.035;
-    const cx = shoeCenterX(t);
-    const lp: [number, number, number] = [cx - spread, y, z];
-    const rp: [number, number, number] = [cx + spread, y, z];
+    const lp = evalShellPoint(0.22, 1.0, t, 0.62 - u * 0.01, 0.022);
+    const rp = evalShellPoint(0.22, 1.0, t, 0.38 + u * 0.01, 0.022);
     rungPts.push([lp, rp]);
     eyelets.push({ pos: lp, rot: [0.4, 0, 0.6] }, { pos: rp, rot: [0.4, 0, -0.6] });
   }
   for (let r = 0; r < 7; r += 1) {
     const [l0, r0] = rungPts[r], [l1, r1] = rungPts[r + 1];
     laces.push(
-      G.tube([l0, [(l0[0] + r1[0]) * 0.5, (l0[1] + r1[1]) * 0.5 + 0.024, (l0[2] + r1[2]) * 0.5 + 0.015], r1], 20, 0.013, 10, false),
-      G.tube([r0, [(r0[0] + l1[0]) * 0.5, (r0[1] + l1[1]) * 0.5 + 0.014, (r0[2] + l1[2]) * 0.5 + 0.012], l1], 20, 0.013, 10, false),
+      G.tube([l0, [(l0[0] + r1[0]) * 0.5, (l0[1] + r1[1]) * 0.5 + 0.026, (l0[2] + r1[2]) * 0.5 + 0.015], r1], 20, 0.013, 10, false),
+      G.tube([r0, [(r0[0] + l1[0]) * 0.5, (r0[1] + l1[1]) * 0.5 + 0.016, (r0[2] + l1[2]) * 0.5 + 0.012], l1], 20, 0.013, 10, false),
     );
   }
   const [lt, rt] = rungPts[7];
   laces.push(
-    G.tube([lt, [lt[0] - 0.06, lt[1] + 0.05, lt[2] + 0.06], [lt[0] - 0.09, lt[1] - 0.08, lt[2] + 0.11]], 18, 0.012, 10, false),
-    G.tube([rt, [rt[0] + 0.06, rt[1] + 0.05, rt[2] + 0.06], [rt[0] + 0.09, rt[1] - 0.08, rt[2] + 0.11]], 18, 0.012, 10, false),
+    G.tube([lt, [lt[0] - 0.05, lt[1] + 0.04, lt[2] + 0.05], [lt[0] - 0.07, lt[1] - 0.07, lt[2] + 0.09]], 18, 0.012, 10, false),
+    G.tube([rt, [rt[0] + 0.05, rt[1] + 0.04, rt[2] + 0.05], [rt[0] + 0.07, rt[1] - 0.07, rt[2] + 0.09]], 18, 0.012, 10, false),
   );
 
   const hardware = G.weld([
-    G.cyl(0.055, 0.055, 0.014, 32, [0, 1.00, -0.22], [0.95, 0, 0]),
-    G.box(0.11, 0.026, 0.018, [0, 0.58, 0.36], [-0.45, 0, 0]),
-    G.cyl(0.014, 0.012, 0.048, 14, [lt[0] - 0.09, lt[1] - 0.10, lt[2] + 0.11]),
-    G.cyl(0.014, 0.012, 0.048, 14, [rt[0] + 0.09, rt[1] - 0.10, rt[2] + 0.11]),
+    G.cyl(0.055, 0.055, 0.016, 32, [0, 0.895, -0.242], [1.12, 0, 0]),
+    G.box(0.11, 0.026, 0.018, [0, 0.56, 0.34], [-0.45, 0, 0]),
+    G.cyl(0.014, 0.012, 0.048, 14, [lt[0] - 0.07, lt[1] - 0.082, lt[2] + 0.09]),
+    G.cyl(0.014, 0.012, 0.048, 14, [rt[0] + 0.07, rt[1] - 0.082, rt[2] + 0.09]),
   ]);
 
   return {
     plinth, outsole: G.weld(outsoleParts), midsole, airWin,
     quarterMesh, cognacPanels, obsidianOverlays,
-    lacesAndStitches: G.weld([...laces, ...stitches]),
+    laces: G.weld(laces), stitches: G.weld(stitches),
     hardware, eyelets,
   };
 }
@@ -312,7 +329,8 @@ function BespokeChronographSneaker() {
       <mesh name="sneaker_ballistic_ripstop_quarter" geometry={geos.quarterMesh} material={mats.ballisticMesh} castShadow />
       <mesh name="sneaker_cognac_calfskin_panels" geometry={geos.cognacPanels} material={mats.cognacLeather} castShadow />
       <mesh name="sneaker_obsidian_nubuck_overlays" geometry={geos.obsidianOverlays} material={mats.obsidianNubuck} castShadow />
-      <mesh name="sneaker_herringbone_laces_and_saddle_stitches" geometry={geos.lacesAndStitches} material={mats.braidedLace} castShadow />
+      <mesh name="sneaker_herringbone_laces" geometry={geos.laces} material={mats.braidedLace} castShadow />
+      <mesh name="sneaker_saddle_stitches" geometry={geos.stitches} material={mats.stitchThread} castShadow />
       <mesh name="sneaker_anodized_medallion_and_aglets" geometry={geos.hardware} material={mats.anodizedGold} castShadow />
       <Instances name="sneaker_hex_eyelets" limit={geos.eyelets.length} material={mats.anodizedGold}>
         <torusGeometry args={[0.022, 0.007, 12, 6]} />

@@ -86,7 +86,7 @@ function buildTslBakeFrame(hasBakeTangent, bakeUv) {
 function projectTslNormalToTangent(pertN, frame, hasSourceTangent) {
   const T = THREE_TSL;
   const nDot = T.dot(pertN, frame.gN);
-  // WHY(invariant): Back faces without source tangents yield (+T,+B,-N) via TangentUtils (reflect across gN); with tangents they yield (-T,-B,-N) (negate).
+  // WHY(invariant): Back faces with `hasSourceTangent` yield (-T,-B,-N) (negate); without it TangentUtils yields (+T,+B,-N) (reflect across gN).
   const backAligned = hasSourceTangent ? pertN.negate() : pertN.sub(frame.gN.mul(nDot.mul(2)));
   const aligned = T.select(nDot.lessThan(0), backAligned, pertN);
   const enc = T.normalize(T.vec3(T.dot(aligned, frame.tVec), T.dot(aligned, frame.bVec), T.dot(aligned, frame.gN))).mul(0.5).add(0.5);

@@ -58,7 +58,7 @@ pub fn compute_material_chart_weights(
             hero_area += a;
         }
     }
-    // WHY(perf): Only down-weight tiny repeated instances when >=8 small parts risk starving hero UVs.
+    // WHY(invariant): `compute_material_chart_weights` only down-weights tiny repeated parts when >=8 small parts risk starving hero UVs.
     if small_part_count < 8 || hero_area <= 1.0e-12 {
         return vec![1.0; charts.len()];
     }

@@ -61,7 +61,7 @@ fn is_island_strictly_watertight(tris: &[usize], weld: &[u32], indices: &[u32]) 
         }
         matched += fwd_cnt.min(rev_cnt) * 2;
     }
-    // WHY(invariant): Require 100% opposite-paired half-edges per island so open lathes never flip closed sibling islands.
+    // WHY(invariant): `repair_closed_shell_winding` requires 100% opposite-paired half-edges per island so open lathes never flip closed siblings.
     matched == total_edges
 }
 

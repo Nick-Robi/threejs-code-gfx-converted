@@ -152,7 +152,7 @@ pub fn run_canonical_and_engine_exports(
     });
     let capped_2048_glb = if needs_2048_cap {
         let dst = stage_dir.dir.join("capped_2048.glb");
-        // WHY(platform): gltfpack 1.3 rejects `-tl` without `-tc/-tu`; pre-cap non-Web presets to 2048px here.
+        // WHY(compat): gltfpack 1.3 rejects -tl without -tc/-tu; `optimize_glb_images` pre-caps non-Web presets to 2048px here.
         optimize_glb_images(&long_path_safe(&canonical_glb_path), &dst, 2048)?;
         Some(dst)
     } else {

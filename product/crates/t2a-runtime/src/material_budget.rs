@@ -83,7 +83,7 @@ pub fn compute_per_material_resolutions(
         return area_by_mat.into_keys().map(|id| (id, base_res)).collect();
     }
 
-    // WHY(perf): Anchor budgets to max hero area instead of raw m^2 because pivot_normalization scales scenes to ~1m.
+    // WHY(invariant): `adaptive_material_resolution` anchors budgets to max hero area because normalized scenes scale to ~1m.
     area_by_mat
         .into_iter()
         .map(|(id, mat_area)| {

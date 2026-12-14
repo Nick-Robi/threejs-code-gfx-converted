@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tomllib
@@ -96,12 +97,16 @@ def check_content(name, raw, previous=None):
         tomllib.loads(raw.decode("utf-8"))
 
 
+def reject_links(path):
+    if any(p.is_symlink() or p.is_junction() for p in (path, *path.parents)):
+        raise ValueError(f"Refusing linked input: {path}")
+
+
 def check_file(name, base):
     path = Path(name)
     if path.suffix.lower() not in TEXT:
         return
-    if any(p.is_symlink() or p.is_junction() for p in (path, *path.parents)):
-        raise ValueError("Refusing linked input")
+    reject_links(path)
     if not path.exists():
         if name == BASELINE:
             raise ValueError("Baseline removed")
@@ -114,9 +119,25 @@ def check_file(name, base):
     check_content(name, path.read_bytes(), previous)
 
 
+def check_defects(base, paths, explicit, full):
+    here = Path(__file__).absolute().parent
+    guard = here / "defect_guard.py"
+    reject_links(guard)
+    reject_links(here / "defect_rules.py")
+    if os.getenv("GITHUB_ACTIONS"):
+        tests = (here.parent / "templates" if here.name == "linters" else here) / "test_defects.py"
+        reject_links(tests)
+        env = os.environ.copy()
+        env.pop("GITHUB_ACTIONS", None)
+        subprocess.run([sys.executable, "-IB", str(tests)], env=env, check=True)
+    runpy.run_path(str(guard))["check"](base, paths, explicit=explicit, full=full)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="HEAD", help="Commit to compare against the working tree")
+    parser.add_argument("--fix", action="store_true", help="Require new defect evidence for this diff")
+    parser.add_argument("--audit-defects", action="store_true", help="Scan all source in rule scope")
     args = parser.parse_args()
     try:
         base, paths = changed(args.base)
@@ -130,6 +151,11 @@ def main():
         except (OSError, SyntaxError, ValueError, subprocess.CalledProcessError) as exc:
             print(f"{name!r}: {exc}", file=sys.stderr)
             failed += 1
+    try:
+        check_defects(base, paths, args.fix, args.audit_defects)
+    except (OSError, SyntaxError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"Defect prevention: {exc}", file=sys.stderr)
+        failed += 1
     print(f"{len(paths)} changed paths, {failed} failures")
     return int(bool(failed))
 

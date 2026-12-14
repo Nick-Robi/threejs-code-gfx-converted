@@ -1,5 +1,7 @@
 # Three2Asset — Direct Code-to-Asset Translation Studio
 
+On any defect follow `tools/rehab/DEFECTS.md` immediately.
+
 Local-first full-stack compiler translating pure Three.js, React Three Fiber (R3F), and WebGPU/TSL code directly into 1:1 textured, unrigged game-engine assets (`SkeletonIR` + `ClayMeshIR` + `MaterialBakeIR` -> `.glb`/`.fbx`/`.usdz`).
 
 ## What Done Means

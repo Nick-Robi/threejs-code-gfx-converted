@@ -18,6 +18,115 @@ export function fillConstantRgba(pixelCount, rgba) {
   return out;
 }
 
+export const MAX_RAW_AOV_TEXELS = 4096 * 4096;
+export const MAX_TILE_DIM = 8192;
+export const STRIP_MAX_BYTES = 64 * 1024 * 1024;
+
+export function computeUvTileGrid(w, h, factor = 1, maxTileDim = MAX_TILE_DIM) {
+  const step = Math.max(factor, maxTileDim - (maxTileDim % factor));
+  const tilesX = Math.max(1, Math.ceil(w / step)), tilesY = Math.max(1, Math.ceil(h / step));
+  const specs = [];
+  for (let ty = 0; ty < tilesY; ty += 1) {
+    const y0 = ty * step, tileH = Math.min(step, h - y0);
+    for (let tx = 0; tx < tilesX; tx += 1) {
+      const x0 = tx * step, tileW = Math.min(step, w - x0);
+      specs.push({
+        tx, ty, x0, y0, tileW, tileH,
+        outX0: Math.floor(x0 / factor), outY0: Math.floor(y0 / factor),
+        outW: Math.floor(tileW / factor), outH: Math.floor(tileH / factor),
+      });
+    }
+  }
+  return { step, tilesX, tilesY, specs };
+}
+
+export function uvTileScaleBias(spec, fullW, fullH, originBottomLeft) {
+  const u0 = spec.x0 / fullW, u1 = (spec.x0 + spec.tileW) / fullW;
+  const vBot = originBottomLeft ? spec.y0 / fullH : 1 - (spec.y0 + spec.tileH) / fullH;
+  const vTop = originBottomLeft ? (spec.y0 + spec.tileH) / fullH : 1 - spec.y0 / fullH;
+  const sx = 2 / (u1 - u0), sy = 2 / (vTop - vBot);
+  return [sx, sy, -1 - u0 * sx, -1 - vBot * sy];
+}
+
+export function blitTileRgba(tile, tileW, tileH, dst, dstW, dstX0, dstY0) {
+  const rowLen = tileW * 4;
+  for (let r = 0; r < tileH; r += 1) {
+    const srcOff = r * rowLen;
+    dst.set(tile.subarray(srcOff, srcOff + rowLen), ((dstY0 + r) * dstW + dstX0) * 4);
+  }
+}
+
+export function computeAlignedStripRows(w, h, factor = 1) {
+  const rawRows = Math.max(factor, Math.floor(STRIP_MAX_BYTES / Math.max(16, w * 16)));
+  const aligned = Math.max(factor, rawRows - (rawRows % factor));
+  return Math.min(h, aligned);
+}
+
+export function accumulateCoverageStrip(strip, w, y0, rows, factor, covMask, outCov) {
+  const nw = Math.floor(w / factor), outY0 = Math.floor(y0 / factor), outRows = Math.floor(rows / factor);
+  for (let r = 0; r < rows; r += 1) {
+    const srcOff = r * w * 4, maskOff = (y0 + r) * w;
+    for (let x = 0; x < w; x += 1) {
+      const i = srcOff + x * 4;
+      covMask[maskOff + x] = (strip[i] ?? 0) > 0.5 && (strip[i + 3] ?? 0) > 0.5 ? 1 : 0;
+    }
+  }
+  for (let oy = 0; oy < outRows; oy += 1) {
+    const sy0 = y0 + oy * factor;
+    for (let ox = 0; ox < nw; ox += 1) {
+      const sx0 = ox * factor;
+      let hit = 0;
+      for (let dy = 0; dy < factor && !hit; dy += 1) {
+        const mRow = (sy0 + dy) * w + sx0;
+        for (let dx = 0; dx < factor; dx += 1) if (covMask[mRow + dx]) { hit = 1; break; }
+      }
+      const o = ((outY0 + oy) * nw + ox) * 4;
+      outCov[o] = hit; outCov[o + 1] = hit; outCov[o + 2] = hit; outCov[o + 3] = hit;
+    }
+  }
+}
+
+export function accumulateChannelStrip(strip, w, y0, rows, factor, covMask, out, isNormal = false) {
+  const nw = Math.floor(w / factor), outY0 = Math.floor(y0 / factor), outRows = Math.floor(rows / factor);
+  for (let oy = 0; oy < outRows; oy += 1) {
+    const sy0 = oy * factor, maskY0 = y0 + sy0;
+    for (let ox = 0; ox < nw; ox += 1) {
+      const sx0 = ox * factor, o = ((outY0 + oy) * nw + ox) * 4;
+      if (isNormal) {
+        let nx = 0, ny = 0, nz = 0, cnt = 0;
+        for (let dy = 0; dy < factor; dy += 1) {
+          const sRow = (sy0 + dy) * w + sx0, mRow = (maskY0 + dy) * w + sx0;
+          for (let dx = 0; dx < factor; dx += 1) {
+            if (covMask && !covMask[mRow + dx]) continue;
+            const i = (sRow + dx) * 4;
+            nx += (strip[i] ?? 0.5) * 2 - 1; ny += (strip[i + 1] ?? 0.5) * 2 - 1; nz += (strip[i + 2] ?? 1) * 2 - 1;
+            cnt += 1;
+          }
+        }
+        const len = cnt > 0 ? Math.hypot(nx, ny, nz) : 0;
+        if (len > 1e-6) { out[o] = (nx / len) * 0.5 + 0.5; out[o + 1] = (ny / len) * 0.5 + 0.5; out[o + 2] = (nz / len) * 0.5 + 0.5; }
+        else { out[o] = 0.5; out[o + 1] = 0.5; out[o + 2] = 1; }
+        out[o + 3] = 1;
+      } else {
+        let cr = 0, cg = 0, cb = 0, ca = 0, cnt = 0;
+        for (let dy = 0; dy < factor; dy += 1) {
+          const sRow = (sy0 + dy) * w + sx0, mRow = (maskY0 + dy) * w + sx0;
+          for (let dx = 0; dx < factor; dx += 1) {
+            if (covMask && !covMask[mRow + dx]) continue;
+            const i = (sRow + dx) * 4;
+            cr += strip[i] ?? 0; cg += strip[i + 1] ?? 0; cb += strip[i + 2] ?? 0; ca += strip[i + 3] ?? 0;
+            cnt += 1;
+          }
+        }
+        if (cnt > 0) {
+          const inv = 1 / cnt;
+          out[o] = cr * inv; out[o + 1] = cg * inv; out[o + 2] = cb * inv; out[o + 3] = ca * inv;
+        }
+      }
+    }
+  }
+}
+
 export function downsampleRgba(src, w, h, factor) {
   if (factor <= 1) return new Float32Array(src);
   const nw = Math.max(1, Math.floor(w / factor)), nh = Math.max(1, Math.floor(h / factor));
@@ -188,7 +297,17 @@ export class WebGlJfa {
       this.copyMat.uniforms.uSourceTex.value = srcTex; this.quad.material = this.copyMat;
       renderer.setRenderTarget(this.resolveTarget); renderer.render(this.scene, this.camera);
       const out = new Float32Array(this.width * this.height * 4);
-      renderer.readRenderTargetPixels(this.resolveTarget, 0, 0, this.width, this.height, out);
+      const stepRows = computeAlignedStripRows(this.width, this.height, 1);
+      if (stepRows >= this.height) {
+        renderer.readRenderTargetPixels(this.resolveTarget, 0, 0, this.width, this.height, out);
+      } else {
+        const strip = new Float32Array(this.width * stepRows * 4);
+        for (let y0 = 0; y0 < this.height; y0 += stepRows) {
+          const rows = Math.min(stepRows, this.height - y0);
+          renderer.readRenderTargetPixels(this.resolveTarget, 0, y0, this.width, rows, strip);
+          out.set(strip.subarray(0, this.width * rows * 4), y0 * this.width * 4);
+        }
+      }
       return out;
     } finally {
       renderer.setRenderTarget(rt); renderer.toneMapping = tm; renderer.autoClear = ac;

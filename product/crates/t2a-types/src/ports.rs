@@ -76,6 +76,8 @@ pub struct JobEnqueueRequest {
     pub source_code: String,
     pub entry_file: String,
     pub options: ConversionOptions,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra_files: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

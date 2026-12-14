@@ -1,5 +1,6 @@
 import { THREE } from "./vendor_refs.mjs";
-import { isObjectVisible } from "./clock.mjs";
+import { isObjectVisible, sanitizeGeometryAttributes, sanitizeSceneGeometries } from "./clock.mjs";
+import { isWorldSpaceShader } from "./material_meta.mjs";
 import {
   bakeMorphTargetsInPlace,
   bakeSkinnedPoseAndExtractSkin,
@@ -7,12 +8,6 @@ import {
   buildPointsMarkerGeometry,
   convertUnlitProxyMaterial,
 } from "./scene_primitives.mjs";
-
-function isWorldSpaceShader(mat) {
-  if (!mat) return false;
-  if (mat.type === "ShaderMaterial" || mat.type === "RawShaderMaterial" || mat.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return true;
-  return !!(mat.isNodeMaterial && (mat.colorNode || mat.positionNode));
-}
 
 function bakeVertexColorMultiply(geo, color, hadVertexColors) {
   const pos = geo.getAttribute("position");
@@ -160,7 +155,31 @@ function expandInstancedAttributes(geo, idx) {
   }
 }
 
+function normalizeWebGpuNarrowIntAttributes(parts) {
+  for (const p of parts) {
+    if (!p.geometry?.attributes) continue;
+    sanitizeGeometryAttributes(p.geometry);
+    for (const [name, attr] of Object.entries(p.geometry.attributes)) {
+      if (!(attr instanceof THREE.BufferAttribute)) continue;
+      const isNarrowInt =
+        attr.array instanceof Uint8Array ||
+        attr.array instanceof Int8Array ||
+        attr.array instanceof Uint16Array ||
+        attr.array instanceof Int16Array;
+      // WHY(spec): WebGPU `GPUVertexFormat` lacks 1- and 3-component 8/16-bit vertex formats so promote to float32.
+      if (isNarrowInt && (attr.itemSize === 1 || attr.itemSize === 3)) {
+        const out = new Float32Array(attr.count * attr.itemSize);
+        for (let i = 0; i < attr.count; i += 1) {
+          for (let c = 0; c < attr.itemSize; c += 1) out[i * attr.itemSize + c] = attr.getComponent(i, c);
+        }
+        p.geometry.setAttribute(name, new THREE.BufferAttribute(out, attr.itemSize));
+      }
+    }
+  }
+}
+
 export function extractRawPartsFromScene(scene, opts = {}, uuidToNodeId = null) {
+  sanitizeSceneGeometries(scene);
   scene.updateMatrixWorld(true);
   const parts = [], reasons = new Set();
   const vcClones = new Map();
@@ -264,5 +283,6 @@ export function extractRawPartsFromScene(scene, opts = {}, uuidToNodeId = null) 
     }
   });
 
+  normalizeWebGpuNarrowIntAttributes(parts);
   return { parts, instanceStats: { instancedMeshCount, batchedMeshCount, expandedInstanceCount, preservedInstancingCount, reasons: Array.from(reasons) } };
 }

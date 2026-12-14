@@ -18,6 +18,7 @@ pub struct MaterialBuildResult {
     pub material_indices: HashMap<String, json::Index<json::Material>>,
     pub baked_color_flags: HashMap<String, bool>,
     pub material_uses_vertex_colors: HashMap<String, bool>,
+    pub material_uses_world_space: HashMap<String, bool>,
 }
 
 pub(crate) fn push_aligned_bytes(bin: &mut Vec<u8>, bytes: &[u8]) -> (usize, usize) {
@@ -43,16 +44,29 @@ fn ensure_default_sampler(root: &mut json::Root) -> json::Index<Sampler> {
     })
 }
 
+fn channel_is_srgb(kind: BakeChannelKind) -> bool {
+    matches!(
+        kind,
+        BakeChannelKind::BaseColor
+            | BakeChannelKind::Emissive
+            | BakeChannelKind::Sheen
+            | BakeChannelKind::Specular
+            | BakeChannelKind::Unlit
+    )
+}
+
 fn embed_png_texture(
     root: &mut json::Root,
     bin: &mut Vec<u8>,
-    image_cache: &mut HashMap<String, json::Index<json::Texture>>,
+    image_cache: &mut HashMap<(String, bool), json::Index<json::Texture>>,
     sampler_idx: json::Index<Sampler>,
     label: &str,
+    is_srgb: bool,
     png_bytes: &[u8],
 ) -> json::Index<json::Texture> {
-    let digest = sha256_hex(png_bytes);
-    if let Some(&existing) = image_cache.get(&digest) {
+    // WHY(compat): Blender glTF import sets `colorspace_settings` per Image; never alias sRGB and Non-Color slots on identical PNG bytes.
+    let key = (sha256_hex(png_bytes), is_srgb);
+    if let Some(&existing) = image_cache.get(&key) {
         return existing;
     }
     let (offset, len) = push_aligned_bytes(bin, png_bytes);
@@ -81,7 +95,7 @@ fn embed_png_texture(
         extensions: None,
         extras: None,
     });
-    image_cache.insert(digest, tex_idx);
+    image_cache.insert(key, tex_idx);
     tex_idx
 }
 
@@ -95,6 +109,7 @@ pub fn append_materials(
     let mut material_indices = HashMap::with_capacity(materials.len());
     let mut baked_color_flags = HashMap::with_capacity(materials.len());
     let mut material_uses_vertex_colors = HashMap::with_capacity(materials.len());
+    let mut material_uses_world_space = HashMap::with_capacity(materials.len());
 
     let needs_sampler = materials.iter().any(|m| !m.textures_by_channel.is_empty());
     let sampler_idx = if needs_sampler {
@@ -116,7 +131,15 @@ pub fn append_materials(
                     continue;
                 }
                 let label = format!("{unique_name}_{kind:?}");
-                let t_idx = embed_png_texture(root, bin, &mut image_cache, s_idx, &label, png_bytes);
+                let t_idx = embed_png_texture(
+                    root,
+                    bin,
+                    &mut image_cache,
+                    s_idx,
+                    &label,
+                    channel_is_srgb(*kind),
+                    png_bytes,
+                );
                 channel_textures.insert(*kind, t_idx);
             }
         }
@@ -170,10 +193,19 @@ pub fn append_materials(
             mat.source_material_type.as_str(),
             "LineBasicMaterial" | "LineDashedMaterial" | "PointsMaterial"
         );
-        let extras = if is_prim_proxy {
-            RawValue::from_string(r#"{"three2assetPrimitiveProxy":true}"#.to_string()).ok()
-        } else {
-            None
+        let synthetic_ao = ao_tex.is_some() && mat.synthetic_ao_baked;
+        let extras = match (is_prim_proxy, synthetic_ao) {
+            (true, true) => RawValue::from_string(
+                r#"{"three2assetPrimitiveProxy":true,"three2assetSyntheticAo":true}"#.to_string(),
+            )
+            .ok(),
+            (true, false) => {
+                RawValue::from_string(r#"{"three2assetPrimitiveProxy":true}"#.to_string()).ok()
+            }
+            (false, true) => {
+                RawValue::from_string(r#"{"three2assetSyntheticAo":true}"#.to_string()).ok()
+            }
+            (false, false) => None,
         };
 
         let g_mat = json::Material {
@@ -211,11 +243,13 @@ pub fn append_materials(
         material_indices.insert(mat.id.clone(), mat_idx);
         baked_color_flags.insert(mat.id.clone(), base_tex.is_some());
         material_uses_vertex_colors.insert(mat.id.clone(), mat.uses_vertex_colors);
+        material_uses_world_space.insert(mat.id.clone(), mat.uses_world_space_shading);
     }
 
     MaterialBuildResult {
         material_indices,
         baked_color_flags,
         material_uses_vertex_colors,
+        material_uses_world_space,
     }
 }

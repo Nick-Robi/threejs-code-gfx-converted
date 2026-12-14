@@ -99,6 +99,22 @@ async fn loopback_server_serves_assets_and_accepts_binary_upload() {
     assert_eq!(stored, payload);
     assert!(server.take_upload("batch-1/0/baseColor").is_none());
 
+    for (idx, chunk) in [b"partA_".as_slice(), b"partB".as_slice()].into_iter().enumerate() {
+        let append_hdr = if idx > 0 { "x-t2a-upload-append: 1\r\n" } else { "" };
+        let mut req = format!(
+            "POST /upload/batch-8k/0/normal HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{append_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n",
+            chunk.len()
+        )
+        .into_bytes();
+        req.extend_from_slice(chunk);
+        let resp = raw_http(port, &req).await;
+        assert!(String::from_utf8_lossy(&resp).starts_with("HTTP/1.1 200 OK"));
+    }
+    assert_eq!(
+        server.take_upload("batch-8k/0/normal").expect("chunked upload"),
+        b"partA_partB"
+    );
+
     server.shutdown();
 }
 

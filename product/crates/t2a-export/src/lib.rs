@@ -4,6 +4,8 @@ pub mod channel_packer;
 pub mod engine_scripts;
 pub mod glb_accessors;
 pub mod glb_extensions;
+pub mod glb_image_opt;
+pub mod glb_instancing;
 pub mod glb_materials;
 pub mod glb_validate;
 pub mod glb_writer;
@@ -40,6 +42,8 @@ pub use engine_scripts::{
     render_unity_import_postprocessor, sanitize_material_stem, write_ue5_interchange_script,
     write_unity_import_postprocessor,
 };
+pub use glb_image_opt::{optimize_glb_images, optimize_glb_images_bytes, GlbImageOptReport};
+pub use glb_instancing::{apply_ext_mesh_gpu_instancing, GlbInstancingReport};
 pub use glb_validate::validate_canonical_glb;
 pub use glb_writer::{
     write_canonical_glb, write_canonical_glb_to_file, CanonicalGlbInput, CanonicalGlbOutput,

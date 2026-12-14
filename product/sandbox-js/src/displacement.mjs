@@ -4,10 +4,19 @@ import { createWebGpuBakeHandle } from "./bake_webgpu.mjs";
 import { applyDisplacedPositions } from "./crease_normals.mjs";
 
 const VERTEX_SHADER_DISP_RE = /(?:\bposition(?:\.[xyz]+)?\s*[+\-*/]=|\bposition(?:\.[xyz]+)?\s*[+\-]\s*[^,;)]+|\btransformed\s*[+\-*/]=|\b(?:sin|cos|tan|noise|fbm|snoise|cnoise|texture2D|texture|texelFetch)\s*\()/;
-const CAPTURE_POINT_SNIPPET = `float t2aPx = mod(aVertexIndex, uCaptureGrid.x);
-float t2aPy = floor(aVertexIndex / uCaptureGrid.x);
-gl_Position = vec4(((t2aPx + 0.5) / uCaptureGrid.x) * 2.0 - 1.0, ((t2aPy + 0.5) / uCaptureGrid.y) * 2.0 - 1.0, 0.0, 1.0);
+const CAPTURE_POINT_SNIPPET = `gl_Position = vec4(aCaptureNdc, 0.0, 1.0);
 gl_PointSize = 1.0;`;
+
+function buildCaptureNdcAttribute(count, w, h, flipY) {
+  const arr = new Float32Array(count * 2);
+  for (let i = 0; i < count; i += 1) {
+    const col = i % w, row = Math.floor(i / w);
+    arr[i * 2] = ((col + 0.5) / w) * 2 - 1;
+    const rowFrac = ((row + 0.5) / h) * 2;
+    arr[i * 2 + 1] = flipY ? 1 - rowFrac : rowFrac - 1;
+  }
+  return arr;
+}
 
 function stripComments(src) {
   return src.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, " ");
@@ -71,8 +80,7 @@ function readWebGl2Displacement(renderer, geo, mat, creaseDeg, worldMat) {
   const w = Math.ceil(Math.sqrt(count)), h = Math.ceil(count / w);
   const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, stencilBuffer: false, samples: 0 });
   const pGeo = geo.clone(); pGeo.setIndex(null);
-  pGeo.setAttribute("aVertexIndex", new THREE.BufferAttribute(Float32Array.from({ length: count }, (_, i) => i), 1));
-  const gridUniform = { value: new THREE.Vector2(w, h) };
+  pGeo.setAttribute("aCaptureNdc", new THREE.BufferAttribute(buildCaptureNdcAttribute(count, w, h, false), 2));
   let capMat;
   if (mat instanceof THREE.ShaderMaterial) {
     const mainIdx = mat.vertexShader.search(/\bvoid\s+main\s*\(/);
@@ -81,9 +89,9 @@ function readWebGl2Displacement(renderer, geo, mat, creaseDeg, worldMat) {
       .replace(/\b(?:projectionMatrix|viewMatrix|modelViewMatrix|modelMatrix)\b/g, "mat4(1.0)")
       .replace(/gl_Position\s*=\s*([^;]+);/, `vec4 t2aCaptured = ($1);\nvCapturedPos = t2aCaptured.xyz / max(abs(t2aCaptured.w), 1e-6);\n${CAPTURE_POINT_SNIPPET}`);
     capMat = new THREE.ShaderMaterial({
-      uniforms: Object.assign({}, THREE.UniformsUtils.clone(mat.uniforms), { uCaptureGrid: gridUniform }),
+      uniforms: THREE.UniformsUtils.clone(mat.uniforms),
       defines: Object.assign({}, mat.defines),
-      vertexShader: `attribute float aVertexIndex;\nuniform vec2 uCaptureGrid;\nvarying vec3 vCapturedPos;\n${head}${body}`,
+      vertexShader: `attribute vec2 aCaptureNdc;\nvarying vec3 vCapturedPos;\n${head}${body}`,
       fragmentShader: `varying vec3 vCapturedPos;\nvoid main() { gl_FragColor = vec4(vCapturedPos, 1.0); }`,
       depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false,
     });
@@ -92,8 +100,8 @@ function readWebGl2Displacement(renderer, geo, mat, creaseDeg, worldMat) {
     const origObc = mat.onBeforeCompile;
     capMat.depthTest = false; capMat.depthWrite = false; capMat.blending = THREE.NoBlending; capMat.toneMapped = false;
     capMat.onBeforeCompile = (shader, r) => {
-      origObc.call(capMat, shader, r); shader.uniforms.uCaptureGrid = gridUniform;
-      shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute float aVertexIndex;\nuniform vec2 uCaptureGrid;\nvarying vec3 vCapturedPos;");
+      origObc.call(capMat, shader, r);
+      shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aCaptureNdc;\nvarying vec3 vCapturedPos;");
       const inject = `vCapturedPos = transformed;\n${CAPTURE_POINT_SNIPPET}`;
       if (shader.vertexShader.includes("#include <fog_vertex>")) shader.vertexShader = shader.vertexShader.replace("#include <fog_vertex>", `#include <fog_vertex>\n${inject}`);
       else { const last = shader.vertexShader.lastIndexOf("}"); if (last >= 0) shader.vertexShader = `${shader.vertexShader.slice(0, last)}\n${inject}\n}`; }
@@ -131,14 +139,12 @@ async function readWebGpuPositionNode(renderer, geo, mat, creaseDeg, worldMat, i
   if (!pos || count === 0 || !mat?.positionNode) return null;
   const w = Math.ceil(Math.sqrt(count)), h = Math.ceil(count / w);
   const pGeo = geo.clone(); pGeo.setIndex(null);
-  pGeo.setAttribute("aVertexIndex", new THREE_WEBGPU.BufferAttribute(Float32Array.from({ length: count }, (_, i) => i), 1));
+  // WHY(platform): Chromium WebGPU Dawn f32 reciprocal `vi * (1.0 / w)` rounds `k * w` below `k`, clipping column-0 vertices offscreen.
+  pGeo.setAttribute("aCaptureNdc", new THREE_WEBGPU.BufferAttribute(buildCaptureNdcAttribute(count, w, h, isWebGpuBackend), 2));
   const pMat = new THREE_WEBGPU.PointsNodeMaterial();
-  const vi = THREE_TSL.attribute("aVertexIndex", "float"), wf = THREE_TSL.float(w), hf = THREE_TSL.float(h);
-  const ndcX = THREE_TSL.mod(vi, wf).add(0.5).div(wf).mul(2).sub(1);
-  const rowFrac = THREE_TSL.floor(vi.div(wf)).add(0.5).div(hf).mul(2);
-  const ndcY = isWebGpuBackend ? THREE_TSL.float(1).sub(rowFrac) : rowFrac.sub(THREE_TSL.float(1));
+  const ndc = THREE_TSL.attribute("aCaptureNdc", "vec2");
   const posVar = THREE_TSL.varying(THREE_TSL.vec3(mat.positionNode), "vT2aDispPos");
-  pMat.vertexNode = THREE_TSL.vec4(ndcX, ndcY, THREE_TSL.float(0), THREE_TSL.float(1));
+  pMat.vertexNode = THREE_TSL.vec4(ndc.x, ndc.y, THREE_TSL.float(0), THREE_TSL.float(1));
   pMat.fragmentNode = THREE_TSL.vec4(posVar, THREE_TSL.float(1));
   pMat.toneMapped = false; pMat.depthTest = false; pMat.depthWrite = false; pMat.transparent = false; pMat.blending = THREE_WEBGPU.NoBlending;
   const rt = new THREE_WEBGPU.RenderTarget(w, h, { type: THREE_WEBGPU.FloatType, format: THREE_WEBGPU.RGBAFormat, minFilter: THREE_WEBGPU.NearestFilter, magFilter: THREE_WEBGPU.NearestFilter, depthBuffer: false, stencilBuffer: false, samples: 0 });
@@ -154,7 +160,12 @@ async function readWebGpuPositionNode(renderer, geo, mat, creaseDeg, worldMat, i
     await renderer.renderAsync(sc, cam);
     const pxOut = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h);
     const nextPos = new Float32Array(count * 3);
-    for (let i = 0; i < count; i += 1) { nextPos[i * 3] = pxOut[i * 4]; nextPos[i * 3 + 1] = pxOut[i * 4 + 1]; nextPos[i * 3 + 2] = pxOut[i * 4 + 2]; }
+    for (let i = 0; i < count; i += 1) {
+      const ok = (pxOut[i * 4 + 3] ?? 0) > 0.5;
+      nextPos[i * 3] = ok ? pxOut[i * 4] : pos.getX(i);
+      nextPos[i * 3 + 1] = ok ? pxOut[i * 4 + 1] : pos.getY(i);
+      nextPos[i * 3 + 2] = ok ? pxOut[i * 4 + 2] : pos.getZ(i);
+    }
     return Object.assign(applyDisplacedPositions(geo, nextPos, creaseDeg, 1e-6, materialMutatesVertexNormals(mat)), { method: "webgpu-storage-buffer", readbackMs: realPerformanceNow() - t0 });
   } finally {
     renderer.setRenderTarget(prevRt); renderer.toneMapping = prevTm; renderer.setClearColor(prevCol, prevAlpha);

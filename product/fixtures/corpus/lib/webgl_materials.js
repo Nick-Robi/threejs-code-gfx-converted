@@ -2,6 +2,47 @@ import * as THREE from "three";
 import CustomShaderMaterial from "three-custom-shader-material/vanilla";
 
 export function makeCanvasPatternTex(kind, c1, c2, repeat = [2, 2]) {
+  const raw = document.createElement("canvas");
+  raw.width = 256;
+  raw.height = 256;
+  const rctx = raw.getContext("2d");
+  if (rctx) {
+    rctx.fillStyle = c1;
+    rctx.fillRect(0, 0, 256, 256);
+    rctx.fillStyle = c2;
+    rctx.strokeStyle = c2;
+    if (kind === "stripes") {
+      for (let y = 0; y < 256; y += 32) rctx.fillRect(0, y, 256, 14);
+    } else if (kind === "bricks") {
+      for (let r = 0; r < 6; r += 1) {
+        const off = (r % 2) * 32;
+        for (let c = -1; c < 5; c += 1) rctx.fillRect(c * 64 + off + 5, r * 42 + 5, 54, 32);
+      }
+    } else if (kind === "panels") {
+      rctx.lineWidth = 6;
+      rctx.strokeRect(10, 10, 236, 236);
+      rctx.strokeRect(10, 128, 236, 4);
+      for (const [x, y] of [[26, 26], [230, 26], [26, 230], [230, 230]]) {
+        rctx.beginPath();
+        rctx.arc(x, y, 8, 0, Math.PI * 2);
+        rctx.fill();
+      }
+    } else if (kind === "scales") {
+      for (let r = 0; r < 5; r += 1) {
+        for (let c = 0; c < 5; c += 1) {
+          rctx.beginPath();
+          rctx.arc(c * 52 + (r % 2) * 26, r * 52 + 26, 22, 0, Math.PI);
+          rctx.fill();
+        }
+      }
+    } else {
+      for (let i = 0; i < 48; i += 1) {
+        const x = ((i * 73) % 232) + 8;
+        const y = ((i * 41) % 232) + 8;
+        rctx.fillRect(x, y, 20, 8);
+      }
+    }
+  }
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 256;
@@ -9,45 +50,14 @@ export function makeCanvasPatternTex(kind, c1, c2, repeat = [2, 2]) {
   if (ctx) {
     ctx.fillStyle = c1;
     ctx.fillRect(0, 0, 256, 256);
-    ctx.fillStyle = c2;
-    ctx.strokeStyle = c2;
-    if (kind === "stripes") {
-      for (let y = 0; y < 256; y += 32) ctx.fillRect(0, y, 256, 14);
-    } else if (kind === "bricks") {
-      for (let r = 0; r < 8; r += 1) {
-        const off = (r % 2) * 32;
-        for (let c = -1; c < 5; c += 1) ctx.fillRect(c * 64 + off + 3, r * 32 + 3, 58, 26);
-      }
-    } else if (kind === "panels") {
-      ctx.lineWidth = 4;
-      ctx.strokeRect(10, 10, 236, 236);
-      ctx.strokeRect(10, 128, 236, 2);
-      for (const [x, y] of [[24, 24], [232, 24], [24, 232], [232, 232]]) {
-        ctx.beginPath();
-        ctx.arc(x, y, 6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else if (kind === "scales") {
-      for (let r = 0; r < 8; r += 1) {
-        for (let c = 0; c < 8; c += 1) {
-          ctx.beginPath();
-          ctx.arc(c * 32 + (r % 2) * 16, r * 32 + 16, 14, 0, Math.PI);
-          ctx.fill();
-        }
-      }
-    } else {
-      for (let i = 0; i < 64; i += 1) {
-        const x = ((i * 73) % 240) + 8;
-        const y = ((i * 41) % 240) + 8;
-        ctx.fillRect(x, y, 16, 6);
-      }
-    }
+    ctx.filter = "blur(2.6px)";
+    ctx.drawImage(raw, 0, 0);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeat[0], repeat[1]);
+  tex.repeat.set(Math.min(1.0, repeat[0]), Math.min(1.0, repeat[1]));
   tex.needsUpdate = true;
   return tex;
 }

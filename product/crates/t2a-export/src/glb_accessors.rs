@@ -1,4 +1,5 @@
 use bytemuck::cast_slice;
+use glam::{Mat3, Mat4, Vec3};
 use gltf_json as json;
 use gltf_json::accessor::{ComponentType, GenericComponentType, Type as AccessorType};
 use gltf_json::buffer::Target as BufferTarget;
@@ -237,4 +238,33 @@ pub(crate) fn claim_unique_node_name(
         }
         suffix += 1;
     }
+}
+
+pub(crate) fn transform_rigid_positions(positions: &[f32], inv_m: Mat4) -> Vec<f32> {
+    let mut out = Vec::with_capacity(positions.len());
+    for chunk in positions.as_chunks::<3>().0 {
+        out.extend_from_slice(&inv_m.transform_point3(Vec3::from_array(*chunk)).to_array());
+    }
+    out
+}
+
+pub(crate) fn transform_rigid_normals(normals: &[f32], inv_m: Mat4) -> Vec<f32> {
+    let normal_mat = Mat3::from_mat4(inv_m.inverse()).transpose();
+    let mut out = Vec::with_capacity(normals.len());
+    for chunk in normals.as_chunks::<3>().0 {
+        let v = normal_mat * Vec3::from_array(*chunk);
+        let n = if v.length_squared() > 1e-12 { v.normalize() } else { Vec3::Y };
+        out.extend_from_slice(&n.to_array());
+    }
+    out
+}
+
+pub(crate) fn transform_rigid_tangents(tangents: &[f32], inv_m: Mat4) -> Vec<f32> {
+    let mut out = Vec::with_capacity(tangents.len());
+    for chunk in tangents.as_chunks::<4>().0 {
+        let v = inv_m.transform_vector3(Vec3::new(chunk[0], chunk[1], chunk[2]));
+        let t = if v.length_squared() > 1e-12 { v.normalize() } else { Vec3::X };
+        out.extend_from_slice(&[t.x, t.y, t.z, chunk[3]]);
+    }
+    out
 }

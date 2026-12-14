@@ -86,6 +86,8 @@ fn make_solid_material(id: &str, name: &str) -> EncodedMaterialTextures {
             channels: Vec::new(),
             uses_vertex_colors: false,
             uses_source_uv_transform: false,
+            uses_world_space_shading: false,
+            synthetic_ao_baked: false,
             diagnostics: Vec::new(),
         },
         textures_by_channel: textures,

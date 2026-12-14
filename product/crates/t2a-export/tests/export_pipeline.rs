@@ -38,7 +38,8 @@ fn canonical_glb_roundtrip_skeleton_tangents_extensions_and_color0_stripping() {
     sub_unbaked.tangents.as_mut().unwrap().splice(0..0, [1.0, 0.0, 0.0, 1.0]);
     sub_unbaked.colors.as_mut().unwrap().splice(0..0, [1.0, 1.0, 1.0, 1.0]);
     for idx in &mut sub_unbaked.indices { *idx += 1; }
-    let mat_baked = make_baked_pbr_material("mat_baked", "PaintedMetal", true);
+    let mut mat_baked = make_baked_pbr_material("mat_baked", "PaintedMetal", true);
+    mat_baked.material_ir.synthetic_ao_baked = true;
     let mut mat_unbaked = make_unbaked_unlit_material("mat_unbaked", "VertexColorUnlit");
     mat_unbaked.material_ir.extensions.specular_factor = Some(2.4);
     let skeleton = make_test_skeleton();
@@ -82,6 +83,7 @@ fn canonical_glb_roundtrip_skeleton_tangents_extensions_and_color0_stripping() {
     assert_eq!(m0_ext["KHR_materials_specular"]["specularColorFactor"], serde_json::json!([1.0, 1.0, 1.0]));
     assert_eq!(m0_ext["KHR_materials_sheen"]["sheenColorFactor"], serde_json::json!([1.0, 1.0, 1.0]));
     assert_eq!(m0_ext["KHR_materials_anisotropy"]["anisotropyStrength"], 1.0);
+    assert_eq!(glb_json["materials"][0]["extras"]["three2assetSyntheticAo"], true);
     assert_eq!(glb_json["materials"][1]["extensions"]["KHR_materials_specular"]["specularFactor"], 1.0);
 
     let pbr = doc.materials().next().expect("mat 0").pbr_metallic_roughness();
@@ -177,6 +179,8 @@ fn gltfpack_real_presets_guards_and_long_path_staging() {
     )
     .unwrap();
     assert!(unity_args.contains(&"-cc".to_string()));
+    assert!(unity_args.windows(2).any(|w| w == ["-vt", "16"]));
+    assert!(build_gltfpack_args(EngineTarget::Web, &Default::default()).unwrap().windows(2).any(|w| w == ["-vt", "16"]));
 
     let plan = plan_export_partitions(&EngineTarget::ALL, &dir.join("presets"), true, true);
     let mut seen_paths = HashSet::new();
@@ -250,7 +254,7 @@ fn blender_52_real_audit_and_convert_engines_smoke() {
         targets: vec![EngineTarget::Ue5, EngineTarget::Unity, EngineTarget::Roblox, EngineTarget::Usdz],
         roblox_studs: true, roblox_max_res: 1024,
     }).expect("blender convert_engines.py");
-    assert!(conv.ok && conv.blender_version.contains("5.2"));
+    assert!(conv.ok && (conv.blender_version.contains("5.2") || conv.blender_version.contains("5.3")));
     for rel in ["ue5/asset_ue5.fbx", "ue5/asset_ue5.usd", "unity/asset_unity.fbx", "roblox/asset_roblox.glb", "usdz/asset.usdz"] {
         let p = conv_dir.join(rel);
         assert!(p.is_file() && fs::metadata(&p).unwrap().len() > 0, "missing {rel}");
@@ -315,4 +319,29 @@ fn headless_recipe_and_deterministic_zip_allowlist() {
     }
     assert!(!names.iter().any(|n| n.starts_with("qa-work") || n.starts_with("tmp-scratch") || n == "unlisted.txt"));
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn glb_image_dedup_never_aliases_srgb_and_linear_slots() {
+    let sub = make_watertight_cube_submesh("cube_cs", "m_cs", false);
+    let mut mat = make_baked_pbr_material("m_cs", "SameBytes", false);
+    let identical_png = encode_solid_png(8, 8, [255, 255, 255, 255]);
+    mat.textures_by_channel.clear();
+    mat.textures_by_channel.insert(BakeChannelKind::BaseColor, identical_png.clone());
+    mat.textures_by_channel.insert(BakeChannelKind::Orm, identical_png);
+    let skeleton = make_test_skeleton();
+    let glb = write_canonical_glb(&CanonicalGlbInput {
+        asset_name: "ColorSpaceTest",
+        skeleton: &skeleton,
+        submeshes: &[sub],
+        materials: &[mat],
+        generator: None,
+        include_source_uv: true,
+    })
+    .expect("canonical glb");
+    let doc = gltf::Gltf::from_slice(&glb.bytes).expect("parse glb");
+    let gmat = doc.materials().next().expect("material");
+    let bc_img = gmat.pbr_metallic_roughness().base_color_texture().unwrap().texture().source().index();
+    let mr_img = gmat.pbr_metallic_roughness().metallic_roughness_texture().unwrap().texture().source().index();
+    assert_ne!(bc_img, mr_img, "sRGB BaseColor and Non-Color ORM must not alias one glTF Image");
 }

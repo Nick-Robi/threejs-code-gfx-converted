@@ -172,6 +172,7 @@ async fn live_mount_extract_capture_and_bake_kitbash_turret() {
             upload_base_url: None,
             source_code: None,
             entry_file: None,
+            ..PrepareBakeOptions::default()
         },
     };
     let group_count = session

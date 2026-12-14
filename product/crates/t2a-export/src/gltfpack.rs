@@ -166,7 +166,7 @@ pub fn build_gltfpack_args(
             if options.unity_meshopt_package {
                 v.push("-cc".to_string());
             }
-            v.extend(["-kn", "-km", "-ke"].into_iter().map(str::to_string));
+            v.extend(["-vt", "16", "-kn", "-km", "-ke"].into_iter().map(str::to_string));
             v
         }
         EngineTarget::Ue5 | EngineTarget::Godot | EngineTarget::Roblox => {
@@ -182,6 +182,8 @@ pub fn build_gltfpack_args(
                 "color",
                 "-tu",
                 "normal,attrib",
+                "-vt",
+                "16",
                 "-kn",
                 "-km",
                 "-ke",

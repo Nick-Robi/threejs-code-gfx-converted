@@ -40,15 +40,15 @@ export function createTslMaterial(preset, cfg = {}) {
   });
 
   if (preset === "wood" || preset === "bark") {
-    const fbm = mx_fractal_noise_float(positionWorld.mul(scale), 4, 2.0, 0.5);
-    const rings = sin(positionWorld.x.mul(18.0).add(positionWorld.z.mul(14.0)).add(fbm.mul(5.5))).mul(0.5).add(0.5);
-    const furrow = smoothstep(0.18, 0.82, rings);
+    const fbm = mx_fractal_noise_float(positionWorld.mul(scale * 0.75), 4, 2.0, 0.5);
+    const rings = sin(positionWorld.x.mul(10.5).add(positionWorld.z.mul(8.5)).add(fbm.mul(4.5))).mul(0.5).add(0.5);
+    const furrow = smoothstep(0.12, 0.88, rings);
     mat.colorNode = mix(c1, c2, furrow);
     mat.roughnessNode = clamp(float(preset === "bark" ? 0.72 : 0.48).add(furrow.mul(0.24)), 0.32, 0.95);
     mat.metalnessNode = float(0.02);
   } else if (preset === "marble" || preset === "karstRock") {
-    const warp = mx_fractal_noise_float(positionWorld.mul(scale), 4, 2.1, 0.52);
-    const vein = pow(float(1.0).sub(abs(sin(positionWorld.x.mul(7.0).add(positionWorld.y.mul(5.0)).add(warp.mul(4.2))))), float(3.0));
+    const warp = mx_fractal_noise_float(positionWorld.mul(scale * 0.75), 4, 2.1, 0.52);
+    const vein = pow(float(1.0).sub(abs(sin(positionWorld.x.mul(4.2).add(positionWorld.y.mul(3.2)).add(warp.mul(3.4))))), float(1.6));
     mat.colorNode = mix(c1, c2, clamp(vein, 0.0, 1.0));
     mat.roughnessNode = clamp(float(preset === "marble" ? 0.18 : 0.78).add(vein.mul(0.22)), 0.12, 0.94);
     mat.metalnessNode = float(0.04);
@@ -59,10 +59,10 @@ export function createTslMaterial(preset, cfg = {}) {
     mat.roughnessNode = clamp(mix(float(0.24), float(0.84), mask), 0.18, 0.92);
     mat.metalnessNode = clamp(mix(float(0.88), float(0.14), mask), 0.08, 0.94);
   } else if (preset === "bricks" || preset === "romanPaving") {
-    const bx = abs(sin(positionWorld.x.mul(14.0)));
-    const by = abs(sin(positionWorld.y.mul(24.0)));
-    const mortar = smoothstep(0.06, 0.2, bx.mul(by));
-    const grain = mx_noise_float(positionWorld.mul(scale * 2.0)).mul(0.5).add(0.5);
+    const bx = abs(sin(positionWorld.x.mul(7.5)));
+    const by = abs(sin(positionWorld.y.mul(12.0)));
+    const mortar = smoothstep(0.06, 0.44, bx.mul(by));
+    const grain = mx_noise_float(positionWorld.mul(scale * 1.4)).mul(0.5).add(0.5);
     mat.colorNode = mix(c2, c1.mul(float(0.82).add(grain.mul(0.32))), mortar);
     mat.roughnessNode = clamp(float(0.76).add(grain.mul(0.18)), 0.55, 0.96);
     mat.metalnessNode = float(0.03);
@@ -87,8 +87,8 @@ export function createTslMaterial(preset, cfg = {}) {
     mat.roughnessNode = clamp(float(0.78).add(n.mul(0.16)), 0.65, 0.96);
     mat.metalnessNode = float(0.02);
   } else if (preset === "foliage") {
-    const n = mx_noise_float(positionWorld.mul(scale * 1.8)).mul(0.5).add(0.5);
-    const topSun = smoothstep(-0.2, 0.7, normalWorld.y);
+    const n = mx_noise_float(positionWorld.mul(scale * 1.2)).mul(0.5).add(0.5);
+    const topSun = smoothstep(-0.35, 0.85, normalWorld.y);
     mat.colorNode = mix(c1, c2, n.mul(0.45).add(topSun.mul(0.55)));
     mat.roughnessNode = clamp(float(0.48).add(n.mul(0.24)), 0.35, 0.82);
     mat.metalnessNode = float(0.01);

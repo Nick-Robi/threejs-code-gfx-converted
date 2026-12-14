@@ -1,7 +1,11 @@
 mod artifact_urls;
 pub mod artifacts;
 pub mod colab;
+pub mod corpus_suite;
+mod corpus_types;
+mod export_staging;
 pub mod gold_suite;
+pub mod material_budget;
 pub mod pipeline;
 pub mod pipeline_bake;
 pub mod pipeline_export;
@@ -27,10 +31,15 @@ pub use colab::{
     parse_colab_gpu, tier_to_gpu_flag, ColabBatchScriptOutput, ColabBatchScriptRequest,
     ColabOffloadAdapter, COLAB_MAX_TIMEOUT_SEC, COLAB_PROJECT_NAME, COLAB_SHARED_OUTBOX,
 };
+pub use corpus_suite::{
+    render_corpus_suite_summary, run_corpus_suite, select_corpus_cases, CorpusCaseResult,
+    CorpusManifestCase, CorpusSuiteOptions, CorpusSuiteReport,
+};
 pub use gold_suite::{
     render_gold_suite_markdown, run_gold_suite, GoldSuiteFixtureResult, GoldSuiteOptions,
     GoldSuiteReport,
 };
+pub use material_budget::compute_per_material_resolutions;
 pub use pipeline::{
     run_conversion_pipeline, CancelToken, PipelineRunRequest, PipelineRunResult,
 };
@@ -39,3 +48,4 @@ pub use queue::{
     is_terminal_status, EnrichedJobRecord, JobEventSubscription, JobManager, JobManagerConfig,
 };
 pub use store::{JobOutputUpdate, SqliteJobStore, StoredJobRow};
+pub use t2a_sandbox::capture_glb_showcase_renders as render_glb_showcase;

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use image::{ImageFormat, RgbaImage};
+use image::RgbaImage;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use t2a_types::{
@@ -13,9 +13,9 @@ use crate::engine_scripts::{
     allocate_unique_material_names, write_ue5_interchange_script, write_unity_import_postprocessor,
 };
 pub use crate::pixel_ops::{
-    downscale_rgba_box_max_res, extract_grayscale_channel, flip_normal_green_dx,
-    pack_ue5_orm_image, pack_unity_hdrp_mask_map, pack_unity_urp_metallic_smoothness,
-    resize_rgba_box,
+    downscale_rgba_box_max_res, encode_optimized_png_bytes, extract_grayscale_channel,
+    flip_normal_green_dx, pack_ue5_orm_image, pack_unity_hdrp_mask_map,
+    pack_unity_urp_metallic_smoothness, resize_rgba_box,
 };
 use crate::pixel_ops::{extract_emissive_luma_mask, linear_to_srgb_u8, solid_rgba, unit_to_u8};
 
@@ -76,7 +76,8 @@ fn save_png(img: &RgbaImage, path: &Path) -> T2aResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    img.save_with_format(path, ImageFormat::Png)
+    let bytes = encode_optimized_png_bytes(img)?;
+    fs::write(path, bytes)
         .map_err(|err| T2aError::Export(format!("failed to save PNG '{}': {err}", path.display())))
 }
 

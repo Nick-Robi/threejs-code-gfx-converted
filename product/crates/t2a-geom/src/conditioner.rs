@@ -11,6 +11,7 @@ use crate::mesh_math::{
     normalize_bounds, remap_u16_attribute, remap_vec_attribute, transform_normal, transform_point,
     MIN_TRIANGLE_AREA,
 };
+use crate::shell_winding::repair_closed_shell_winding;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ConditionOptions {
@@ -241,7 +242,7 @@ pub fn condition_single_part(
         None
     };
 
-    let (normals, indices, recomputed_normals) = if let Some(valid_normals) = preserved {
+    let (mut normals, mut indices, recomputed_normals) = if let Some(valid_normals) = preserved {
         (valid_normals, filtered_indices, false)
     } else {
         let crease = compute_crease_normals(&positions, &filtered_indices, opts.crease_angle_deg);
@@ -275,6 +276,9 @@ pub fn condition_single_part(
         (crease.normals, crease.indices, true)
     };
 
+    let shell_flipped = repair_closed_shell_winding(&positions, &mut indices, Some(&mut normals));
+    flipped_triangles += shell_flipped;
+
     let bounds = compute_tight_bounds(&positions).ok_or_else(|| {
         T2aError::Geometry(format!("part '{}' produced empty finite bounds", part.id))
     })?;
@@ -297,7 +301,7 @@ pub fn condition_single_part(
         skin_bone_node_ids: part.skin_bone_node_ids.clone(),
         skin_inverse_bind_matrices: part.skin_inverse_bind_matrices.clone(),
         bounds,
-        negative_scale_repaired: negative_scale && flipped_triangles > 0,
+        negative_scale_repaired: (negative_scale && flipped_triangles > 0) || shell_flipped > 0,
         displaced_vertex_count: part.displaced_vertex_count,
         flipped_triangles,
         recomputed_normals,

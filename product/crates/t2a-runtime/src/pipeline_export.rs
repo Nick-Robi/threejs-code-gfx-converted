@@ -1,16 +1,15 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use t2a_export::{
-    build_and_write_manifest, discover_blender, discover_gltfpack, pack_roblox_textures,
-    pack_ue5_textures, pack_unity_textures, package_deterministic_zip, plan_export_partitions,
-    run_blender_asset_audit, run_blender_convert_engines, run_blender_quad_clay_bake,
+    build_and_write_manifest, discover_blender, discover_gltfpack, optimize_glb_images,
+    pack_roblox_textures, pack_ue5_textures, pack_unity_textures, package_deterministic_zip,
+    plan_export_partitions, run_blender_asset_audit, run_blender_quad_clay_bake,
     run_gltfpack_preset, write_canonical_glb_to_file, write_r3f_component_bundle,
-    write_recipe_bundle, BlenderAuditRequest, BlenderBridgeConfig, BlenderConvertRequest,
-    BlenderQuadBakeRequest, BundleManifestInput, CanonicalGlbInput, GltfpackOptions,
-    ZipPackageResult, ROBLOX_DEFAULT_MAX_RES,
+    write_recipe_bundle, BlenderAuditRequest, BlenderBridgeConfig, BlenderQuadBakeRequest,
+    BundleManifestInput, CanonicalGlbInput, GltfpackOptions, ZipPackageResult,
+    ROBLOX_DEFAULT_MAX_RES,
 };
 use t2a_types::{
     AssetIr, BlenderAuditReport, ClayTopologyMode, ConditionedSubmeshData, ConversionOptions,
@@ -18,87 +17,7 @@ use t2a_types::{
     T2aResult,
 };
 
-static STAGE_SEQ: AtomicU64 = AtomicU64::new(1);
-
-fn long_path_safe(path: &Path) -> PathBuf {
-    #[cfg(windows)]
-    {
-        let raw = path.to_string_lossy();
-        if raw.len() >= 240 && !raw.starts_with(r"\\?\") {
-            return PathBuf::from(format!(r"\\?\{}", raw.replace('/', "\\")));
-        }
-    }
-    path.to_path_buf()
-}
-
-fn copy_dir_recursive(src: &Path, dst: &Path) -> T2aResult<()> {
-    let safe_dst = long_path_safe(dst);
-    fs::create_dir_all(&safe_dst)?;
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let src_path = entry.path();
-        let dst_path = dst.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_dir_recursive(&src_path, &dst_path)?;
-        } else {
-            let safe_target = long_path_safe(&dst_path);
-            if let Some(parent) = safe_target.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::copy(&src_path, &safe_target)?;
-        }
-    }
-    Ok(())
-}
-
-fn run_blender_convert_staged(
-    bridge_cfg: &BlenderBridgeConfig,
-    canonical_glb_path: &Path,
-    presets_root: &Path,
-    targets: &[EngineTarget],
-    roblox_studs: bool,
-) -> T2aResult<()> {
-    // WHY(platform): Pixar OpenUSD inside Blender on Windows fails MAX_PATH (>260 chars) on deep output dirs.
-    let needs_staging = cfg!(windows) && presets_root.as_os_str().len() > 120;
-    if !needs_staging {
-        return run_blender_convert_engines(
-            bridge_cfg,
-            &BlenderConvertRequest {
-                input_glb: canonical_glb_path.to_path_buf(),
-                out_dir: presets_root.to_path_buf(),
-                targets: targets.to_vec(),
-                roblox_studs,
-                roblox_max_res: ROBLOX_DEFAULT_MAX_RES,
-            },
-        )
-        .map(|_| ());
-    }
-    let stage = std::env::temp_dir().join(format!(
-        "t2a-bl-{}-{}",
-        std::process::id(),
-        STAGE_SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    let stage_in = stage.join("in.glb");
-    let stage_out = stage.join("out");
-    fs::create_dir_all(&stage_out)?;
-    fs::copy(long_path_safe(canonical_glb_path), &stage_in)?;
-    let res = run_blender_convert_engines(
-        bridge_cfg,
-        &BlenderConvertRequest {
-            input_glb: stage_in,
-            out_dir: stage_out.clone(),
-            targets: targets.to_vec(),
-            roblox_studs,
-            roblox_max_res: ROBLOX_DEFAULT_MAX_RES,
-        },
-    );
-    let copy_res = match res {
-        Ok(_) => copy_dir_recursive(&stage_out, presets_root),
-        Err(err) => Err(err),
-    };
-    let _ = fs::remove_dir_all(&stage);
-    copy_res
-}
+use crate::export_staging::{long_path_safe, run_blender_convert_staged, TempStageDir};
 
 pub struct ExportStageInput<'a> {
     pub asset_name: &'a str,
@@ -219,8 +138,50 @@ pub fn run_canonical_and_engine_exports(
         extra_args: Vec::new(),
     };
 
-    for job in plan.gltfpack_jobs.iter().filter(|j| !j.runs_after_blender) {
-        let res = run_gltfpack_preset(job.target, &canonical_glb_path, &job.output_path, &gp_opts)?;
+    let stage_dir = TempStageDir::create("t2a-exp")?;
+    let pre_jobs: Vec<_> = plan
+        .gltfpack_jobs
+        .iter()
+        .filter(|j| !j.runs_after_blender)
+        .collect();
+    let needs_2048_cap = pre_jobs.iter().any(|j| {
+        matches!(
+            j.target,
+            EngineTarget::Ue5 | EngineTarget::Unity | EngineTarget::Godot | EngineTarget::R3f
+        )
+    });
+    let capped_2048_glb = if needs_2048_cap {
+        let dst = stage_dir.dir.join("capped_2048.glb");
+        // WHY(compat): gltfpack 1.3 rejects -tl without -tc/-tu; `optimize_glb_images` pre-caps non-Web presets to 2048px here.
+        optimize_glb_images(&long_path_safe(&canonical_glb_path), &dst, 2048)?;
+        Some(dst)
+    } else {
+        None
+    };
+    let needs_1024_cap = pre_jobs.iter().any(|j| j.target == EngineTarget::Roblox);
+    let capped_1024_glb = if needs_1024_cap {
+        let dst = stage_dir.dir.join("capped_1024.glb");
+        optimize_glb_images(
+            &long_path_safe(&canonical_glb_path),
+            &dst,
+            ROBLOX_DEFAULT_MAX_RES,
+        )?;
+        Some(dst)
+    } else {
+        None
+    };
+
+    for job in pre_jobs {
+        let src_glb = match job.target {
+            EngineTarget::Ue5 | EngineTarget::Unity | EngineTarget::Godot | EngineTarget::R3f => {
+                capped_2048_glb.as_deref().unwrap_or(&canonical_glb_path)
+            }
+            EngineTarget::Roblox => capped_1024_glb.as_deref().unwrap_or(&canonical_glb_path),
+            EngineTarget::Web | EngineTarget::CanonicalGlb | EngineTarget::Usdz => {
+                &canonical_glb_path
+            }
+        };
+        let res = run_gltfpack_preset(job.target, src_glb, &job.output_path, &gp_opts)?;
         engine_bundle_paths.insert(job.target, res.output_path);
     }
 
@@ -240,8 +201,21 @@ pub fn run_canonical_and_engine_exports(
         }
     }
 
+    let roblox_src = presets_root.join("roblox").join("asset_roblox.glb");
+    if input.options.targets.contains(&EngineTarget::Roblox)
+        && blender_path.is_some()
+        && roblox_src.is_file()
+    {
+        let rbx_opt_tmp = stage_dir.dir.join("roblox_1024.glb");
+        optimize_glb_images(
+            &long_path_safe(&roblox_src),
+            &rbx_opt_tmp,
+            ROBLOX_DEFAULT_MAX_RES,
+        )?;
+        fs::copy(&rbx_opt_tmp, long_path_safe(&roblox_src))?;
+    }
+
     for job in plan.gltfpack_jobs.iter().filter(|j| j.runs_after_blender) {
-        let roblox_src = presets_root.join("roblox").join("asset_roblox.glb");
         if roblox_src.is_file() {
             let res = run_gltfpack_preset(job.target, &roblox_src, &job.output_path, &gp_opts)?;
             engine_bundle_paths.insert(job.target, res.output_path);
@@ -253,7 +227,7 @@ pub fn run_canonical_and_engine_exports(
         fs::create_dir_all(&r3f_dir)?;
         let r3f_glb = r3f_dir.join("asset_r3f.glb");
         if !r3f_glb.is_file() {
-            fs::copy(long_path_safe(&canonical_glb_path), long_path_safe(&r3f_glb))?;
+            optimize_glb_images(&long_path_safe(&canonical_glb_path), &long_path_safe(&r3f_glb), 2048)?;
         }
         let glb_bytes = fs::read(long_path_safe(&r3f_glb))?;
         let bundle = write_r3f_component_bundle(&glb_bytes, input.asset_name, &r3f_dir, "./asset_r3f.glb")?;

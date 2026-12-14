@@ -188,10 +188,28 @@ export function buildBakeSubmesh(ns, sub, mat, origWorldMat, invPivotMat) {
   return { geo, mesh };
 }
 
+export function resolveGroupBakeResolution(sessOptions, materialId) {
+  const map = sessOptions?.perMaterialResolutions;
+  if (map && typeof map === "object") {
+    const raw = Number(map[materialId]);
+    if (Number.isFinite(raw) && raw > 0) return Math.max(64, Math.round(raw));
+  }
+  const base = Number(sessOptions?.resolution ?? 1024);
+  return Number.isFinite(base) && base > 0 ? Math.max(64, Math.round(base)) : 1024;
+}
+
 export async function uploadChannelBinary(baseUrl, idx, channelName, buf) {
   if (!realFetch) throw new Error("window.fetch unavailable for AOV binary upload.");
   const url = `${baseUrl.replace(/\/+$/, "")}/${idx}/${channelName}`;
-  const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-  const res = await realFetch(url, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: bytes });
-  if (!res.ok) throw new Error(`AOV upload failed (${res.status}) for ${url}`);
+  const totalBytes = buf.byteLength;
+  const chunkSize = 128 * 1024 * 1024;
+  for (let off = 0; off < totalBytes; off += chunkSize) {
+    const len = Math.min(chunkSize, totalBytes - off);
+    const slice = new Uint8Array(buf.buffer, buf.byteOffset + off, len);
+    const headers = off > 0
+      ? { "content-type": "application/octet-stream", "x-t2a-upload-append": "1" }
+      : { "content-type": "application/octet-stream" };
+    const res = await realFetch(url, { method: "POST", headers, body: slice });
+    if (!res.ok) throw new Error(`AOV upload failed (${res.status}) for ${url}`);
+  }
 }

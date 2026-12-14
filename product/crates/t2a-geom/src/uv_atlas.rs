@@ -6,10 +6,11 @@ use t2a_types::{ConditionedSubmeshData, DualUvAtlasMetadata, SubmeshXrefSummary}
 
 use crate::conditioner::ConditionedPart;
 use crate::mesh_math::{remap_u16_attribute, remap_vec_attribute};
+use crate::uv_area_weights::compute_material_chart_weights;
 use crate::uv_charts::{cluster_part_charts, ChartClusterOptions, ChartProjection, ProjectedChart};
 use crate::uv_pack::{pack_charts_skyline, PackOptions, PackRectInput, PackedChartRect};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DualUvOptions {
     pub atlas_width: u32,
     pub atlas_height: u32,
@@ -19,6 +20,7 @@ pub struct DualUvOptions {
     pub max_chart_deviation_deg: f32,
     pub max_chart_aspect: f32,
     pub allow_rotate: bool,
+    pub per_material_resolutions: BTreeMap<String, u32>,
 }
 
 impl Default for DualUvOptions {
@@ -29,9 +31,10 @@ impl Default for DualUvOptions {
             padding_px: 4,
             block_align: 4,
             chart_angle_deg: 46.0,
-            max_chart_deviation_deg: 58.0,
-            max_chart_aspect: 18.0,
+            max_chart_deviation_deg: 45.0,
+            max_chart_aspect: 8.0,
             allow_rotate: true,
+            per_material_resolutions: BTreeMap::new(),
         }
     }
 }
@@ -199,14 +202,6 @@ pub fn unwrap_and_pack_dual_uv(parts: &[ConditionedPart], opts: &DualUvOptions) 
         groups.entry(part.material_id.clone()).or_default().push(idx);
     }
 
-    let pack_opts = PackOptions {
-        atlas_width: opts.atlas_width,
-        atlas_height: opts.atlas_height,
-        padding_px: opts.padding_px,
-        block_align: opts.block_align,
-        allow_rotate: opts.allow_rotate,
-    };
-
     let group_vec: Vec<(String, Vec<usize>)> = groups.into_iter().collect();
     let group_results: Vec<_> = group_vec
         .par_iter()
@@ -217,16 +212,34 @@ pub fn unwrap_and_pack_dual_uv(parts: &[ConditionedPart], opts: &DualUvOptions) 
                     chart_refs.push(ch);
                 }
             }
+            let weights = compute_material_chart_weights(parts, part_indices, &chart_refs);
             let inputs: Vec<PackRectInput> = chart_refs
                 .iter()
                 .enumerate()
-                .map(|(id, ch)| PackRectInput {
-                    id,
-                    metric_w: ch.metric_w,
-                    metric_h: ch.metric_h,
+                .map(|(id, ch)| {
+                    let w = weights.get(id).copied().unwrap_or(1.0);
+                    PackRectInput {
+                        id,
+                        metric_w: ch.metric_w * w,
+                        metric_h: ch.metric_h * w,
+                    }
                 })
                 .collect();
-            let packed = pack_charts_skyline(&inputs, &pack_opts);
+            let (mat_w, mat_h, mat_pad) =
+                if let Some(&mat_res) = opts.per_material_resolutions.get(mat_id) {
+                    let r = mat_res.max(64);
+                    (r, r, (r / 512).clamp(4, 16))
+                } else {
+                    (opts.atlas_width, opts.atlas_height, opts.padding_px)
+                };
+            let group_pack_opts = PackOptions {
+                atlas_width: mat_w,
+                atlas_height: mat_h,
+                padding_px: mat_pad,
+                block_align: opts.block_align,
+                allow_rotate: opts.allow_rotate,
+            };
+            let packed = pack_charts_skyline(&inputs, &group_pack_opts);
 
             let mut by_part: HashMap<usize, Vec<(&ProjectedChart, PackedChartRect)>> =
                 HashMap::new();

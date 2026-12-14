@@ -3,7 +3,14 @@ import { realPerformanceNow } from "./clock.mjs";
 import { BAKE_DEFAULTS, boostTexturesForBake, detectExtraExtensionChannels } from "./material_meta.mjs";
 import { applyOptionalAoToOrm } from "./ao_bvh.mjs";
 import { buildBakeScene, createBakeCamera, finalizeBakePayload } from "./bake_webgl2.mjs";
-import { WebGpuJfa, makeWgRt, toF32 } from "./bake_webgpu_jfa.mjs";
+import { MAX_RAW_AOV_TEXELS, MAX_TILE_DIM, blitTileRgba, computeUvTileGrid, uvTileScaleBias } from "./jfa_ao.mjs";
+import {
+  WebGpuJfa,
+  makeWgRt,
+  readWgChannelDownsampled,
+  readWgCoverageDownsampled,
+  readWgRtStriped,
+} from "./bake_webgpu_jfa.mjs";
 
 const EXTRA_FALLBACKS = {
   clearcoat: [0, 0, 0, 1], clearcoatNormal: [0.5, 0.5, 1, 1], transmission: [0, 0, 0, 1],
@@ -14,8 +21,13 @@ export async function createWebGpuBakeHandle(canvas, width, height) {
   const gpu = globalThis.navigator?.gpu;
   let device, isFallback = false, maxAtt = 4, maxBytes = 32, maxDim = 4096;
   const initDevice = async (adapter) => {
-    const reqBytes = Math.min(128, adapter.limits.maxColorAttachmentBytesPerSample ?? 32);
-    device = await adapter.requestDevice(reqBytes > 32 ? { requiredLimits: { maxColorAttachmentBytesPerSample: reqBytes } } : undefined);
+    const lim = adapter.limits ?? {};
+    const reqLimits = {};
+    if ((lim.maxColorAttachmentBytesPerSample ?? 32) > 32) reqLimits.maxColorAttachmentBytesPerSample = Math.min(128, lim.maxColorAttachmentBytesPerSample);
+    if ((lim.maxTextureDimension2D ?? 8192) > 8192) reqLimits.maxTextureDimension2D = Math.min(16384, lim.maxTextureDimension2D);
+    if ((lim.maxBufferSize ?? 268435456) > 268435456) reqLimits.maxBufferSize = Math.min(2147483648, lim.maxBufferSize);
+    if ((lim.maxStorageBufferBindingSize ?? 134217728) > 134217728) reqLimits.maxStorageBufferBindingSize = Math.min(1073741824, lim.maxStorageBufferBindingSize);
+    device = await adapter.requestDevice(Object.keys(reqLimits).length > 0 ? { requiredLimits: reqLimits } : undefined);
     maxAtt = device.limits.maxColorAttachments;
     maxBytes = device.limits.maxColorAttachmentBytesPerSample;
     maxDim = device.limits.maxTextureDimension2D;
@@ -71,14 +83,17 @@ function buildTslBakeFrame(hasBakeTangent, bakeUv) {
   return { gN, tVec, bVec };
 }
 
-function projectTslNormalToTangent(pertN, frame) {
+function projectTslNormalToTangent(pertN, frame, hasSourceTangent) {
   const T = THREE_TSL;
-  const aligned = T.select(T.dot(pertN, frame.gN).lessThan(0), pertN.negate(), pertN);
+  const nDot = T.dot(pertN, frame.gN);
+  // WHY(invariant): Back faces with `hasSourceTangent` yield (-T,-B,-N) (negate); without it TangentUtils yields (+T,+B,-N) (reflect across gN).
+  const backAligned = hasSourceTangent ? pertN.negate() : pertN.sub(frame.gN.mul(nDot.mul(2)));
+  const aligned = T.select(nDot.lessThan(0), backAligned, pertN);
   const enc = T.normalize(T.vec3(T.dot(aligned, frame.tVec), T.dot(aligned, frame.bVec), T.dot(aligned, frame.gN))).mul(0.5).add(0.5);
   return T.vec4(enc.x, enc.y, enc.z, T.float(1));
 }
 
-function buildTslAovNodes(mat, hasBakeTangent, hasSourceUv) {
+function buildTslAovNodes(mat, hasBakeTangent, hasSourceUv, hasSourceTangent) {
   const T = THREE_TSL;
   const isBasic = mat.isMeshBasicNodeMaterial === true || mat.type === "MeshBasicNodeMaterial";
   const bakeUv = T.attribute("aBakeUv", "vec2");
@@ -87,7 +102,7 @@ function buildTslAovNodes(mat, hasBakeTangent, hasSourceUv) {
   const hasNormalDetail = !!(mat.normalNode || mat.normalMap || mat.bumpMap);
   const normalOutNode = !hasNormalDetail || isBasic
     ? T.vec4(0.5, 0.5, 1, 1)
-    : projectTslNormalToTangent(mat.normalNode ? T.normalize(T.vec3(mat.normalNode)) : T.normalize(T.materialNormal), bakeFrame);
+    : projectTslNormalToTangent(T.normalize(T.normalWorld), bakeFrame, hasSourceTangent);
 
   const aoNode = mat.aoNode ? T.clamp(T.float(mat.aoNode), T.float(0), T.float(1)) : mat.aoMap ? T.clamp(T.materialAO, T.float(0), T.float(1)) : T.float(1);
   const roughNode = isBasic ? T.float(1) : T.clamp(mat.roughnessNode ? T.float(mat.roughnessNode) : T.materialRoughness, T.float(0), T.float(1));
@@ -103,8 +118,8 @@ function buildTslAovNodes(mat, hasBakeTangent, hasSourceUv) {
       const ccr = T.clamp(mat.clearcoatRoughnessNode ? T.float(mat.clearcoatRoughnessNode) : T.materialClearcoatRoughness, T.float(0), T.float(1));
       extraNodes.clearcoat = T.vec4(cc, ccr, T.float(0), T.float(1));
     } else if (name === "clearcoatNormal") {
-      const ccn = mat.clearcoatNormalNode ? T.normalize(T.vec3(mat.clearcoatNormalNode)) : T.normalize(T.materialClearcoatNormal);
-      extraNodes.clearcoatNormal = projectTslNormalToTangent(ccn, bakeFrame);
+      const ccn = T.normalize(T.clearcoatNormalView.transformNormalByInverseViewMatrix(T.cameraViewMatrix));
+      extraNodes.clearcoatNormal = projectTslNormalToTangent(ccn, bakeFrame, hasSourceTangent);
     } else if (name === "transmission") {
       const tr = T.clamp(mat.transmissionNode ? T.float(mat.transmissionNode) : T.materialTransmission, T.float(0), T.float(1));
       const thickFac = Math.max(1e-4, typeof mat.thickness === "number" && mat.thickness > 0 ? mat.thickness : 1);
@@ -144,12 +159,17 @@ function buildTslAovNodes(mat, hasBakeTangent, hasSourceUv) {
   return { bakeUv, isBasic, baseColorNode, normalOutNode, ormOutNode, emissiveOutNode, coverageOutNode, extraNodes };
 }
 
-function cloneForUvRaster(mat, bakeUv) {
+const MAX_MRT_TEXELS = 8192 * 8192;
+
+function cloneForUvRaster(mat, bakeUv, scaleBiasNode = null) {
   const c = mat.clone();
   c.side = THREE_WEBGPU.DoubleSide; c.depthTest = false; c.depthWrite = false;
   c.transparent = false; c.blending = THREE_WEBGPU.NoBlending;
   c.alphaTest = 0; c.alphaTestNode = null; c.positionNode = null;
-  c.vertexNode = THREE_TSL.vec4(THREE_TSL.vec2(bakeUv).mul(2).sub(1), THREE_TSL.float(0), THREE_TSL.float(1));
+  // WHY(compat): Three.js `PhysicalLightingModel` allocates `viewportOpaqueMipTexture` and dims `diffuseColor.a` when `lights` is true.
+  c.lights = false; c.lightsNode = null; c.backdropNode = null; c.backdropAlphaNode = null;
+  const xy = scaleBiasNode ? THREE_TSL.vec2(bakeUv).mul(scaleBiasNode.xy).add(scaleBiasNode.zw) : THREE_TSL.vec2(bakeUv).mul(2).sub(1);
+  c.vertexNode = THREE_TSL.vec4(xy, THREE_TSL.float(0), THREE_TSL.float(1));
   return c;
 }
 
@@ -163,10 +183,16 @@ export class WebGpuBaker {
     const r = this.handle.renderer;
     const hasBakeTangent = meshes.every((m) => !!m.geometry.getAttribute("aBakeTangent"));
     const hasSourceUv = meshes.every((m) => !!m.geometry.getAttribute("uv"));
+    const hasSourceTangent = meshes.every((m) => !!m.geometry.getAttribute("tangent"));
     const maxAniso = typeof r.getMaxAnisotropy === "function" ? r.getMaxAnisotropy() : 16;
     const restoreTex = boostTexturesForBake(material, maxAniso);
-    const nodes = buildTslAovNodes(material, hasBakeTangent, hasSourceUv);
-    const canMrt = this.handle.maxColorAttachments >= 5 && this.handle.maxColorAttachmentBytesPerSample >= 80 && !opts.forceMultipass;
+    const nodes = buildTslAovNodes(material, hasBakeTangent, hasSourceUv, hasSourceTangent);
+    const skipJfa = !!opts.skipJfa;
+    const streamDs = skipJfa && ssaaFactor > 1 && w * h > MAX_RAW_AOV_TEXELS;
+    const originBottomLeft = !this.handle.isWebGpuBackend;
+    const useTiling = streamDs && (w > MAX_TILE_DIM || h > MAX_TILE_DIM);
+    // WHY(platform): Chromium Dawn D3D12 caps single RGBA32F textures at 2 GiB (8192^2 = 1 GiB; 16384^2 = 4 GiB fails), so tile >8192^2.
+    const canMrt = !useTiling && this.handle.maxColorAttachments >= 5 && this.handle.maxColorAttachmentBytesPerSample >= 80 && !opts.forceMultipass && w * h <= MAX_MRT_TEXELS;
     const { scene, bakeMeshes, disposableGeos } = buildBakeScene(meshes, material);
     const cam = createBakeCamera();
 
@@ -176,75 +202,161 @@ export class WebGpuBaker {
     r.toneMapping = THREE_WEBGPU.NoToneMapping; r.outputColorSpace = THREE_WEBGPU.LinearSRGBColorSpace;
     r.autoClear = true; r.setClearColor(0, 0);
 
-    const skipJfa = !!opts.skipJfa;
     const jfa = skipJfa ? null : new WebGpuJfa(w, h);
     const rts = [], mats = [], extraRts = new Map();
+    const onCh = skipJfa && !opts.bakeAo && typeof opts.onChannelReady === "function" ? opts.onChannelReady : null;
+    const emitCh = async (key, buf) => {
+      if (!onCh) return buf;
+      await onCh(key, buf);
+      return null;
+    };
     try {
-      let baseTex, normTex, ormTex, emitTex, covTex, covRt, covIdx = 0, usedMrt = false;
-      if (canMrt) {
-        const m = cloneForUvRaster(material, nodes.bakeUv);
-        m.mrtNode = THREE_TSL.mrt({ baseColor: nodes.baseColorNode, normal: nodes.normalOutNode, orm: nodes.ormOutNode, emissive: nodes.emissiveOutNode, coverage: nodes.coverageOutNode });
-        mats.push(m); for (const bm of bakeMeshes) bm.material = m;
-        const rt = makeWgRt(w, h, 5);
-        ["baseColor", "normal", "orm", "emissive", "coverage"].forEach((k, i) => { rt.textures[i].name = k; });
-        rts.push(rt); r.setRenderTarget(rt); await r.renderAsync(scene, cam);
-        [baseTex, normTex, ormTex, emitTex, covTex] = rt.textures;
-        covRt = rt; covIdx = 4; usedMrt = true;
+      let baseColor = null, normal = null, orm = null, emissive = null, coverage = null, jfaPasses = 0, usedMrt = false;
+      const extraChannels = {};
+      let tBakeEnd = t0;
+      if (useTiling) {
+        const grid = computeUvTileGrid(w, h, ssaaFactor, MAX_TILE_DIM);
+        const sbUniform = THREE_TSL.uniform(new THREE_WEBGPU.Vector4(2, 2, -1, -1));
+        const sharedRt = makeWgRt(grid.step, grid.step);
+        rts.push(sharedRt);
+        const covFull = new Float32Array(resolution * resolution * 4), tileMasks = [];
+        const covM = cloneForUvRaster(material, nodes.bakeUv, sbUniform); covM.outputNode = nodes.coverageOutNode;
+        for (const bm of bakeMeshes) bm.material = covM;
+        for (const sp of grid.specs) {
+          if (sharedRt.width !== sp.tileW || sharedRt.height !== sp.tileH) sharedRt.setSize(sp.tileW, sp.tileH);
+          const sb = uvTileScaleBias(sp, w, h, originBottomLeft); sbUniform.value.set(sb[0], sb[1], sb[2], sb[3]);
+          r.setRenderTarget(sharedRt); await r.renderAsync(scene, cam);
+          const covRes = await readWgCoverageDownsampled(r, sharedRt, sp.tileW, sp.tileH, 0, ssaaFactor);
+          tileMasks.push(covRes.covMask);
+          blitTileRgba(covRes.coverage, sp.outW, sp.outH, covFull, resolution, sp.outX0, sp.outY0);
+        }
+        covM.dispose();
+        coverage = await emitCh("coverage", covFull);
+        const bakeTiledCh = async (key, outNode, isNorm = false) => {
+          const m = cloneForUvRaster(material, nodes.bakeUv, sbUniform); m.outputNode = outNode;
+          for (const bm of bakeMeshes) bm.material = m;
+          const full = new Float32Array(resolution * resolution * 4);
+          for (let ti = 0; ti < grid.specs.length; ti += 1) {
+            const sp = grid.specs[ti];
+            if (sharedRt.width !== sp.tileW || sharedRt.height !== sp.tileH) sharedRt.setSize(sp.tileW, sp.tileH);
+            const sb = uvTileScaleBias(sp, w, h, originBottomLeft); sbUniform.value.set(sb[0], sb[1], sb[2], sb[3]);
+            r.setRenderTarget(sharedRt); await r.renderAsync(scene, cam);
+            const tileBuf = await readWgChannelDownsampled(r, sharedRt, sp.tileW, sp.tileH, 0, ssaaFactor, tileMasks[ti], isNorm);
+            blitTileRgba(tileBuf, sp.outW, sp.outH, full, resolution, sp.outX0, sp.outY0);
+          }
+          m.dispose();
+          return emitCh(key, full);
+        };
+        baseColor = await bakeTiledCh("baseColor", nodes.baseColorNode);
+        normal = await bakeTiledCh("normal", nodes.normalOutNode, true);
+        orm = await bakeTiledCh("orm", nodes.ormOutNode);
+        emissive = await bakeTiledCh("emissive", nodes.emissiveOutNode);
+        for (const [name, outNode] of Object.entries(nodes.extraNodes)) {
+          extraChannels[name] = await bakeTiledCh(name, outNode, name === "clearcoatNormal");
+        }
+        tBakeEnd = realPerformanceNow();
+      } else if (streamDs && !canMrt) {
+        const sharedRt = makeWgRt(w, h);
+        rts.push(sharedRt);
+        const renderPass = async (outNode) => {
+          const m = cloneForUvRaster(material, nodes.bakeUv); m.outputNode = outNode;
+          for (const bm of bakeMeshes) bm.material = m;
+          r.setRenderTarget(sharedRt); await r.renderAsync(scene, cam);
+          m.dispose();
+        };
+        await renderPass(nodes.coverageOutNode);
+        const covRes = await readWgCoverageDownsampled(r, sharedRt, w, h, 0, ssaaFactor);
+        coverage = await emitCh("coverage", covRes.coverage);
+        const bakeCh = async (key, outNode, isNorm = false) => {
+          await renderPass(outNode);
+          const buf = await readWgChannelDownsampled(r, sharedRt, w, h, 0, ssaaFactor, covRes.covMask, isNorm);
+          return emitCh(key, buf);
+        };
+        baseColor = await bakeCh("baseColor", nodes.baseColorNode);
+        normal = await bakeCh("normal", nodes.normalOutNode, true);
+        orm = await bakeCh("orm", nodes.ormOutNode);
+        emissive = await bakeCh("emissive", nodes.emissiveOutNode);
+        for (const [name, outNode] of Object.entries(nodes.extraNodes)) {
+          extraChannels[name] = await bakeCh(name, outNode, name === "clearcoatNormal");
+        }
+        tBakeEnd = realPerformanceNow();
       } else {
-        for (const outNode of [nodes.baseColorNode, nodes.normalOutNode, nodes.ormOutNode, nodes.emissiveOutNode, nodes.coverageOutNode]) {
+        let baseTex, normTex, ormTex, emitTex, covTex, covRt, covIdx = 0;
+        if (canMrt) {
+          const m = cloneForUvRaster(material, nodes.bakeUv);
+          m.mrtNode = THREE_TSL.mrt({ baseColor: nodes.baseColorNode, normal: nodes.normalOutNode, orm: nodes.ormOutNode, emissive: nodes.emissiveOutNode, coverage: nodes.coverageOutNode });
+          mats.push(m); for (const bm of bakeMeshes) bm.material = m;
+          const rt = makeWgRt(w, h, 5);
+          ["baseColor", "normal", "orm", "emissive", "coverage"].forEach((k, i) => { rt.textures[i].name = k; });
+          rts.push(rt); r.setRenderTarget(rt); await r.renderAsync(scene, cam);
+          [baseTex, normTex, ormTex, emitTex, covTex] = rt.textures;
+          covRt = rt; covIdx = 4; usedMrt = true;
+        } else {
+          for (const outNode of [nodes.baseColorNode, nodes.normalOutNode, nodes.ormOutNode, nodes.emissiveOutNode, nodes.coverageOutNode]) {
+            const m = cloneForUvRaster(material, nodes.bakeUv); m.outputNode = outNode; mats.push(m);
+            for (const bm of bakeMeshes) bm.material = m;
+            const rt = makeWgRt(w, h); rts.push(rt); r.setRenderTarget(rt); await r.renderAsync(scene, cam);
+          }
+          [baseTex, normTex, ormTex, emitTex, covTex] = rts.map((x) => x.texture);
+          covRt = rts[4]; covIdx = 0;
+        }
+        for (const [name, outNode] of Object.entries(nodes.extraNodes)) {
           const m = cloneForUvRaster(material, nodes.bakeUv); m.outputNode = outNode; mats.push(m);
           for (const bm of bakeMeshes) bm.material = m;
-          const rt = makeWgRt(w, h); rts.push(rt); r.setRenderTarget(rt); await r.renderAsync(scene, cam);
+          const rt = makeWgRt(w, h); extraRts.set(name, rt);
+          r.setRenderTarget(rt); await r.renderAsync(scene, cam);
         }
-        [baseTex, normTex, ormTex, emitTex, covTex] = rts.map((x) => x.texture);
-        covRt = rts[4]; covIdx = 0;
-      }
-
-      for (const [name, outNode] of Object.entries(nodes.extraNodes)) {
-        const m = cloneForUvRaster(material, nodes.bakeUv); m.outputNode = outNode; mats.push(m);
-        for (const bm of bakeMeshes) bm.material = m;
-        const rt = makeWgRt(w, h); extraRts.set(name, rt);
-        r.setRenderTarget(rt); await r.renderAsync(scene, cam);
-      }
-
-      const tBakeEnd = realPerformanceNow();
-      let baseColor, normal, orm, emissive, jfaPasses = 0;
-      const extraChannels = {};
-      if (skipJfa) {
-        if (usedMrt) {
-          baseColor = toF32(await r.readRenderTargetPixelsAsync(rts[0], 0, 0, w, h, 0));
-          normal = toF32(await r.readRenderTargetPixelsAsync(rts[0], 0, 0, w, h, 1));
-          orm = toF32(await r.readRenderTargetPixelsAsync(rts[0], 0, 0, w, h, 2));
-          emissive = toF32(await r.readRenderTargetPixelsAsync(rts[0], 0, 0, w, h, 3));
+        tBakeEnd = realPerformanceNow();
+        if (streamDs) {
+          const covRes = await readWgCoverageDownsampled(r, covRt, w, h, covIdx, ssaaFactor);
+          coverage = await emitCh("coverage", covRes.coverage);
+          const readCh = (rt, idx, isNorm = false) => readWgChannelDownsampled(r, rt, w, h, idx, ssaaFactor, covRes.covMask, isNorm);
+          baseColor = await emitCh("baseColor", await readCh(rts[0], 0));
+          normal = await emitCh("normal", await readCh(rts[0], 1, true));
+          orm = await emitCh("orm", await readCh(rts[0], 2));
+          emissive = await emitCh("emissive", await readCh(rts[0], 3));
+          for (const [name, rt] of extraRts.entries()) {
+            extraChannels[name] = await emitCh(name, await readCh(rt, 0, name === "clearcoatNormal"));
+          }
+        } else if (skipJfa) {
+          if (usedMrt) {
+            baseColor = await emitCh("baseColor", await readWgRtStriped(r, rts[0], w, h, 0));
+            normal = await emitCh("normal", await readWgRtStriped(r, rts[0], w, h, 1));
+            orm = await emitCh("orm", await readWgRtStriped(r, rts[0], w, h, 2));
+            emissive = await emitCh("emissive", await readWgRtStriped(r, rts[0], w, h, 3));
+          } else {
+            baseColor = await emitCh("baseColor", await readWgRtStriped(r, rts[0], w, h, 0));
+            normal = await emitCh("normal", await readWgRtStriped(r, rts[1], w, h, 0));
+            orm = await emitCh("orm", await readWgRtStriped(r, rts[2], w, h, 0));
+            emissive = await emitCh("emissive", await readWgRtStriped(r, rts[3], w, h, 0));
+          }
+          for (const [name, rt] of extraRts.entries()) {
+            extraChannels[name] = await emitCh(name, await readWgRtStriped(r, rt, w, h, 0));
+          }
+          coverage = await emitCh("coverage", await readWgRtStriped(r, covRt, w, h, covIdx));
         } else {
-          baseColor = toF32(await r.readRenderTargetPixelsAsync(rts[0], 0, 0, w, h, 0));
-          normal = toF32(await r.readRenderTargetPixelsAsync(rts[1], 0, 0, w, h, 0));
-          orm = toF32(await r.readRenderTargetPixelsAsync(rts[2], 0, 0, w, h, 0));
-          emissive = toF32(await r.readRenderTargetPixelsAsync(rts[3], 0, 0, w, h, 0));
+          await jfa.computeSeedMap(r, covTex);
+          baseColor = await jfa.resolveAovToFloatArray(r, baseTex, [0, 0, 0, 1]);
+          normal = await jfa.resolveAovToFloatArray(r, normTex, [0.5, 0.5, 1, 1]);
+          orm = await jfa.resolveAovToFloatArray(r, ormTex, [1, 1, 0, 1]);
+          emissive = await jfa.resolveAovToFloatArray(r, emitTex, [0, 0, 0, 1]);
+          for (const [name, rt] of extraRts.entries()) extraChannels[name] = await jfa.resolveAovToFloatArray(r, rt.texture, EXTRA_FALLBACKS[name]);
+          jfaPasses = jfa.passCount;
+          coverage = await readWgRtStriped(r, covRt, w, h, covIdx);
         }
-        for (const [name, rt] of extraRts.entries()) extraChannels[name] = toF32(await r.readRenderTargetPixelsAsync(rt, 0, 0, w, h, 0));
-      } else {
-        await jfa.computeSeedMap(r, covTex);
-        baseColor = await jfa.resolveAovToFloatArray(r, baseTex, [0, 0, 0, 1]);
-        normal = await jfa.resolveAovToFloatArray(r, normTex, [0.5, 0.5, 1, 1]);
-        orm = await jfa.resolveAovToFloatArray(r, ormTex, [1, 1, 0, 1]);
-        emissive = await jfa.resolveAovToFloatArray(r, emitTex, [0, 0, 0, 1]);
-        for (const [name, rt] of extraRts.entries()) extraChannels[name] = await jfa.resolveAovToFloatArray(r, rt.texture, EXTRA_FALLBACKS[name]);
-        jfaPasses = jfa.passCount;
       }
-      const coverage = toF32(await r.readRenderTargetPixelsAsync(covRt, 0, 0, w, h, covIdx));
+      const outBakeW = streamDs ? resolution : w, outBakeH = streamDs ? resolution : h;
       const tJfaEnd = realPerformanceNow();
-      const originBottomLeft = !this.handle.isWebGpuBackend;
-      const aoRes = applyOptionalAoToOrm(bakeMeshes, orm, w, h, originBottomLeft, opts);
-      return finalizeBakePayload({
+      const aoRes = onCh ? { orm, aoDurationMs: 0 } : applyOptionalAoToOrm(bakeMeshes, orm, outBakeW, outBakeH, originBottomLeft, opts);
+      return Object.assign(finalizeBakePayload({
         materialId, sourceMaterial: material, isUnlit: nodes.isBasic,
         rendererPath: nodes.isBasic ? "unlit" : "webgpu-tsl",
-        resolution, bakeWidth: w, bakeHeight: h, ssaaFactor, originBottomLeft,
+        resolution, bakeWidth: outBakeW, bakeHeight: outBakeH, ssaaFactor, originBottomLeft,
         usedMrt, jfaPasses, baseColorIsSrgb: false,
         baseColor, normal, orm: aoRes.orm, emissive, coverage, extraChannels,
         bakeDurationMs: tBakeEnd - t0, jfaDurationMs: skipJfa ? 0 : tJfaEnd - tBakeEnd,
         aoDurationMs: aoRes.aoDurationMs, options: opts,
-      });
+      }), { preDownsampled: streamDs, streamedChannels: !!onCh });
     } finally {
       restoreTex(); jfa?.dispose();
       for (const rt of rts) rt.dispose();

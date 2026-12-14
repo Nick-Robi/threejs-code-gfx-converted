@@ -128,7 +128,15 @@ impl JobManager {
             return Err(T2aError::Validation(check.issues.join("; ")));
         }
         let entry_file = sanitize_entry_rel_path(Some(&request.entry_file));
-        let analysis = analyze_code_capabilities(&request.source_code, &entry_file)?;
+        let mut analysis = analyze_code_capabilities(&request.source_code, &entry_file)?;
+        for (extra_rel, extra_src) in &extra_files {
+            if let Ok(extra_an) = analyze_code_capabilities(extra_src, extra_rel) {
+                if extra_an.features.has_web_gpu_tsl {
+                    analysis.features.has_web_gpu_tsl = true;
+                    analysis.renderer_mode = t2a_types::RendererMode::WebgpuTsl;
+                }
+            }
+        }
         let asset_name = derive_asset_name_from_file(&entry_file, None);
         let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
         let recipe = build_headless_recipe(&RecipeBuildInput {
@@ -230,8 +238,9 @@ impl JobManager {
 
 #[async_trait]
 impl JobQueue for JobManager {
-    async fn enqueue(&self, request: JobEnqueueRequest) -> T2aResult<JobRecord> {
-        self.enqueue_with_files(request, BTreeMap::new()).await
+    async fn enqueue(&self, mut request: JobEnqueueRequest) -> T2aResult<JobRecord> {
+        let extra = std::mem::take(&mut request.extra_files);
+        self.enqueue_with_files(request, extra).await
     }
 
     async fn get_job(&self, job_id: &str) -> T2aResult<Option<JobRecord>> {

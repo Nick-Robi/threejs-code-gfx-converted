@@ -151,6 +151,7 @@ async fn live_binary_upload_512_stylized_orb_survives_cdp_fetch_surrogates() {
             upload_base_url: None,
             source_code: None,
             entry_file: None,
+            ..PrepareBakeOptions::default()
         },
     };
     let groups = session

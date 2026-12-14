@@ -34,13 +34,49 @@ def _parse_audit_args(argv):
     return ap.parse_args(argv[argv.index("--") + 1 :] if "--" in argv else [])
 
 
+def _gltf_uses_quantization(abs_p, ext):
+    if ext not in (".glb", ".gltf"):
+        return False
+    try:
+        if ext == ".glb":
+            with open(abs_p, "rb") as fh:
+                hdr = fh.read(20)
+                if len(hdr) < 20 or hdr[:4] != b"glTF":
+                    return False
+                jlen = int.from_bytes(hdr[12:16], "little")
+                doc = json.loads(fh.read(jlen).decode("utf-8"))
+        else:
+            with open(abs_p, "r", encoding="utf-8") as fh:
+                doc = json.load(fh)
+    except (OSError, ValueError, UnicodeDecodeError):
+        return False
+    exts = set(doc.get("extensionsUsed") or ()) | set(doc.get("extensionsRequired") or ())
+    return "KHR_mesh_quantization" in exts
+
+
+def _apply_quantized_node_scales():
+    for ob in list(bpy.context.scene.objects):
+        if ob.type != "MESH":
+            continue
+        s = [float(x) for x in ob.scale]
+        if min(s) > 0.0 and (max(s) - min(s)) <= 1e-4 and any(abs(x - 1.0) > 1e-4 for x in s):
+            if ob.data and ob.data.users > 1:
+                ob.data = ob.data.copy()
+            with bpy.context.temp_override(object=ob, active_object=ob, selected_objects=[ob]):
+                bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+
+
 def _load_scene(filepath):
     if not filepath: return
     abs_p = os.path.abspath(filepath)
     if not os.path.isfile(abs_p): raise FileNotFoundError(f"Asset file not found: {abs_p}")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     ext = os.path.splitext(abs_p)[1].lower()
-    if ext in (".glb", ".gltf"): bpy.ops.import_scene.gltf(filepath=abs_p, import_pack_images=True)
+    if ext in (".glb", ".gltf"):
+        bpy.ops.import_scene.gltf(filepath=abs_p, import_pack_images=True)
+        # WHY(spec): glTF `KHR_mesh_quantization` emits uniform dequantization node scales that must be baked before scale audit.
+        if _gltf_uses_quantization(abs_p, ext):
+            _apply_quantized_node_scales()
     elif ext == ".fbx": bpy.ops.import_scene.fbx(filepath=abs_p)
     elif ext in (".usd", ".usda", ".usdc", ".usdz"): bpy.ops.wm.usd_import(filepath=abs_p)
     elif ext == ".obj": bpy.ops.wm.obj_import(filepath=abs_p)

@@ -80,7 +80,7 @@ fn align_up(value: u32, align: u32) -> u32 {
     if rem == 0 { value } else { value.saturating_add(align - rem) }
 }
 
-fn skyline_fit_y(nodes: &[SkyNode], start: usize, req_w: u32, atlas_w: u32) -> Option<u32> {
+fn skyline_fit_y(nodes: &[SkyNode], start: usize, req_w: u32, atlas_w: u32) -> Option<(u32, u64)> {
     if nodes[start].x.saturating_add(req_w) > atlas_w {
         return None;
     }
@@ -98,7 +98,16 @@ fn skyline_fit_y(nodes: &[SkyNode], start: usize, req_w: u32, atlas_w: u32) -> O
         left -= nodes[i].w;
         i += 1;
     }
-    Some(max_y)
+    let mut left_w = req_w;
+    let mut j = start;
+    let mut wasted = 0u64;
+    while left_w > 0 && j < nodes.len() {
+        let span = nodes[j].w.min(left_w);
+        wasted += u64::from(max_y.saturating_sub(nodes[j].y)) * u64::from(span);
+        left_w -= span;
+        j += 1;
+    }
+    Some((max_y, wasted))
 }
 
 fn insert_skyline_node(nodes: &mut Vec<SkyNode>, idx: usize, new_node: SkyNode) {
@@ -130,6 +139,46 @@ fn insert_skyline_node(nodes: &mut Vec<SkyNode>, idx: usize, new_node: SkyNode) 
     }
 }
 
+fn run_skyline_pass(
+    items: &[(usize, u32, u32, u32, u32)],
+    atlas_w: u32,
+    atlas_h: u32,
+    allow_rotate: bool,
+) -> Option<Vec<PlacedCell>> {
+    let mut skyline = vec![SkyNode { x: 0, y: 0, w: atlas_w }];
+    let mut placed = Vec::with_capacity(items.len());
+    for &(id, cw, ch, aw, ah) in items {
+        let mut best: Option<(u32, u64, u32, usize, u32, u32, bool)> = None;
+        for idx in 0..skyline.len() {
+            if let Some((y, waste)) = skyline_fit_y(&skyline, idx, aw, atlas_w) {
+                let top = y.saturating_add(ah);
+                if top <= atlas_h {
+                    let c = (top, waste, skyline[idx].x, idx, aw, ah, false);
+                    if best.is_none_or(|b| (c.0, c.1, c.2) < (b.0, b.1, b.2)) {
+                        best = Some(c);
+                    }
+                }
+            }
+            if allow_rotate && aw != ah {
+                if let Some((y, waste)) = skyline_fit_y(&skyline, idx, ah, atlas_w) {
+                    let top = y.saturating_add(aw);
+                    if top <= atlas_h {
+                        let c = (top, waste, skyline[idx].x, idx, ah, aw, true);
+                        if best.is_none_or(|b| (c.0, c.1, c.2) < (b.0, b.1, b.2)) {
+                            best = Some(c);
+                        }
+                    }
+                }
+            }
+        }
+        let (top, _, bx, bidx, bw, bh, rotated) = best?;
+        insert_skyline_node(&mut skyline, bidx, SkyNode { x: bx, y: top, w: bw });
+        let (content_w, content_h) = if rotated { (ch, cw) } else { (cw, ch) };
+        placed.push(PlacedCell { id, x: bx, y: top - bh, content_w, content_h, rotated });
+    }
+    Some(placed)
+}
+
 fn try_pack_skyline(
     inputs: &[PackRectInput],
     scale: f32,
@@ -159,39 +208,17 @@ fn try_pack_skyline(
             .then_with(|| (u64::from(b.3) * u64::from(b.4)).cmp(&(u64::from(a.3) * u64::from(a.4))))
             .then_with(|| a.0.cmp(&b.0))
     });
-
-    let mut skyline = vec![SkyNode { x: 0, y: 0, w: atlas_w }];
-    let mut placed = Vec::with_capacity(items.len());
-    for (id, cw, ch, aw, ah) in items {
-        let mut best: Option<(u32, u32, usize, u32, u32, bool)> = None;
-        for idx in 0..skyline.len() {
-            if let Some(y) = skyline_fit_y(&skyline, idx, aw, atlas_w) {
-                let top = y.saturating_add(ah);
-                if top <= atlas_h {
-                    let c = (top, skyline[idx].x, idx, aw, ah, false);
-                    if best.is_none_or(|b| (c.0, c.1) < (b.0, b.1)) {
-                        best = Some(c);
-                    }
-                }
-            }
-            if allow_rotate && aw != ah {
-                if let Some(y) = skyline_fit_y(&skyline, idx, ah, atlas_w) {
-                    let top = y.saturating_add(aw);
-                    if top <= atlas_h {
-                        let c = (top, skyline[idx].x, idx, ah, aw, true);
-                        if best.is_none_or(|b| (c.0, c.1) < (b.0, b.1)) {
-                            best = Some(c);
-                        }
-                    }
-                }
-            }
-        }
-        let (top, bx, bidx, bw, bh, rotated) = best?;
-        insert_skyline_node(&mut skyline, bidx, SkyNode { x: bx, y: top, w: bw });
-        let (content_w, content_h) = if rotated { (ch, cw) } else { (cw, ch) };
-        placed.push(PlacedCell { id, x: bx, y: top - bh, content_w, content_h, rotated });
+    if let Some(placed) = run_skyline_pass(&items, atlas_w, atlas_h, allow_rotate) {
+        return Some(placed);
     }
-    Some(placed)
+
+    items.sort_unstable_by(|a, b| {
+        (u64::from(b.3) * u64::from(b.4))
+            .cmp(&(u64::from(a.3) * u64::from(a.4)))
+            .then_with(|| b.3.max(b.4).cmp(&a.3.max(a.4)))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    run_skyline_pass(&items, atlas_w, atlas_h, allow_rotate)
 }
 
 pub fn count_overlapping_rects(rects: &[PackedChartRect]) -> usize {
@@ -331,7 +358,7 @@ pub fn pack_charts_skyline(inputs: &[PackRectInput], opts: &PackOptions) -> Pack
             best_cells = hi_cells;
             best_scale = hi;
         } else {
-            for _ in 0..10 {
+            for _ in 0..18 {
                 let mid = 0.5 * (lo + hi);
                 if let Some(mid_cells) =
                     try_pack_skyline(inputs, mid, atlas_w, atlas_h, pad, align, opts.allow_rotate)

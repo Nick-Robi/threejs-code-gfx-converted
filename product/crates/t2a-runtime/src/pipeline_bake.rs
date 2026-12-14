@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -58,6 +58,7 @@ pub struct BakeStageContext<'a> {
     pub source_code: &'a str,
     pub entry_file: &'a str,
     pub output_dir: &'a Path,
+    pub per_material_resolutions: &'a BTreeMap<String, u32>,
     pub cancel: Option<&'a CancelToken>,
 }
 
@@ -92,6 +93,7 @@ where
             upload_base_url: None,
             source_code: Some(ctx.source_code.to_string()),
             entry_file: Some(ctx.entry_file.to_string()),
+            per_material_resolutions: ctx.per_material_resolutions.clone(),
         },
     };
 

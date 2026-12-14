@@ -28,7 +28,7 @@ pub use bvh::{
 pub use camera::OrbitCamera;
 pub use color::{
     compute_coverage_ratio, compute_max_rgb, encode_linear_rgba_to_u8, encode_rgba8_png,
-    float_to_u8, linear_to_srgb, sha256_hex_bytes, srgb_to_linear,
+    float_to_u8, fold_uniform_rgba8_4x4, linear_to_srgb, sha256_hex_bytes, srgb_to_linear,
 };
 pub use device::{adapter_info_to_t2a, backend_label, probe_wgpu_adapter, GpuContext};
 pub use finalize::{

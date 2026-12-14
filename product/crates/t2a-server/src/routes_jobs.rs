@@ -76,6 +76,7 @@ pub async fn post_jobs(
                 source_code: body.source_code,
                 entry_file,
                 options,
+                extra_files: BTreeMap::new(),
             },
             body.extra_files,
         )

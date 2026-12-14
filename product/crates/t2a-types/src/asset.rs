@@ -63,6 +63,12 @@ pub struct ConversionOptions {
     pub quad_target_faces: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub studio_filter_overrides: Option<StudioFilterOverrides>,
+    #[serde(default = "default_adaptive_material_resolution")]
+    pub adaptive_material_resolution: bool,
+}
+
+fn default_adaptive_material_resolution() -> bool {
+    true
 }
 
 impl Default for ConversionOptions {
@@ -86,6 +92,7 @@ impl Default for ConversionOptions {
             compute_tier: ComputeTier::Local,
             quad_target_faces: None,
             studio_filter_overrides: None,
+            adaptive_material_resolution: default_adaptive_material_resolution(),
         }
     }
 }

@@ -1,12 +1,11 @@
-use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fs;
-use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
-use t2a_ir::analyze_code_capabilities;
+use t2a_ir::collect_imported_local_files;
 use t2a_runtime::{
-    probe_environment, render_gold_suite_markdown, run_conversion_pipeline, run_gold_suite,
-    ColabBatchScriptRequest, ColabOffloadAdapter, GoldSuiteOptions, PipelineRunRequest,
+    probe_environment, render_corpus_suite_summary, render_glb_showcase, render_gold_suite_markdown,
+    run_conversion_pipeline, run_corpus_suite, run_gold_suite, ColabBatchScriptRequest,
+    ColabOffloadAdapter, CorpusSuiteOptions, GoldSuiteOptions, PipelineRunRequest,
 };
 use t2a_server::{serve, ServerConfig};
 use t2a_types::{ConversionOptions, JobEvent};
@@ -14,139 +13,9 @@ use tokio::sync::broadcast;
 
 use crate::args::{
     parse_clay_mode, parse_fixture_list, parse_resolution, parse_ssaa, parse_targets,
-    resolve_convert_bake_ao, ConvertArgs, EmitColabBatchArgs, GoldSuiteArgs, ProbeArgs, ServeArgs,
+    resolve_convert_bake_ao, resolve_corpus_bake_ao, ConvertArgs, CorpusSuiteArgs,
+    EmitColabBatchArgs, GoldSuiteArgs, ProbeArgs, RenderGlbArgs, ServeArgs,
 };
-
-fn resolve_local_import_file(base_dir: &Path, spec: &str) -> Option<PathBuf> {
-    let raw = base_dir.join(spec);
-    if raw.is_file() {
-        return fs::canonicalize(&raw).ok();
-    }
-    for ext in ["ts", "tsx", "js", "jsx", "mjs"] {
-        let mut os = raw.as_os_str().to_os_string();
-        os.push(".");
-        os.push(ext);
-        let cand = PathBuf::from(os);
-        if cand.is_file() {
-            return fs::canonicalize(&cand).ok();
-        }
-    }
-    for idx in ["index.ts", "index.tsx", "index.js", "index.jsx", "index.mjs"] {
-        let cand = raw.join(idx);
-        if cand.is_file() {
-            return fs::canonicalize(&cand).ok();
-        }
-    }
-    None
-}
-
-fn common_ancestor_dir(paths: &[PathBuf]) -> Option<PathBuf> {
-    let first_parent = paths.first()?.parent()?;
-    let mut prefix: Vec<Component<'_>> = first_parent.components().collect();
-    for p in &paths[1..] {
-        let comps: Vec<Component<'_>> = p.parent()?.components().collect();
-        let common = prefix
-            .iter()
-            .zip(comps.iter())
-            .take_while(|(a, b)| a == b)
-            .count();
-        prefix.truncate(common);
-    }
-    if prefix.is_empty() {
-        return None;
-    }
-    let mut out = PathBuf::new();
-    for c in prefix {
-        out.push(c.as_os_str());
-    }
-    Some(out)
-}
-
-fn path_to_posix_rel(path: &Path, root: &Path) -> Option<String> {
-    let rel = path.strip_prefix(root).ok()?;
-    let segs: Vec<String> = rel
-        .components()
-        .filter_map(|c| match c {
-            Component::Normal(s) => Some(s.to_string_lossy().to_string()),
-            _ => None,
-        })
-        .collect();
-    if segs.is_empty() {
-        None
-    } else {
-        Some(segs.join("/"))
-    }
-}
-
-fn collect_imported_local_files(
-    entry_path: &Path,
-    source_code: &str,
-) -> (String, BTreeMap<String, String>) {
-    let fallback_name = entry_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("entry.js")
-        .to_string();
-    let Ok(entry_canon) = fs::canonicalize(entry_path) else {
-        return (fallback_name, BTreeMap::new());
-    };
-    // WHY(invariant): Walk only imports from `analyze_code_capabilities` so unrelated sibling files never break transpilation.
-    let mut visited: HashSet<PathBuf> = HashSet::from([entry_canon.clone()]);
-    let mut collected: Vec<(PathBuf, String)> = Vec::new();
-    let mut queue: VecDeque<(PathBuf, String)> =
-        VecDeque::from([(entry_canon.clone(), source_code.to_string())]);
-
-    while let Some((cur_path, cur_src)) = queue.pop_front() {
-        let name_hint = cur_path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("module.tsx");
-        let Ok(analysis) = analyze_code_capabilities(&cur_src, name_hint) else {
-            continue;
-        };
-        let Some(base_dir) = cur_path.parent() else {
-            continue;
-        };
-        for spec in analysis.imports {
-            if !spec.starts_with("./") && !spec.starts_with("../") {
-                continue;
-            }
-            if collected.len() >= 64 {
-                break;
-            }
-            let Some(resolved) = resolve_local_import_file(base_dir, &spec) else {
-                continue;
-            };
-            if !visited.insert(resolved.clone()) {
-                continue;
-            }
-            if let Ok(text) = fs::read_to_string(&resolved) {
-                collected.push((resolved.clone(), text.clone()));
-                queue.push_back((resolved, text));
-            }
-        }
-    }
-
-    if collected.is_empty() {
-        return (fallback_name, BTreeMap::new());
-    }
-    let mut all_paths = Vec::with_capacity(collected.len() + 1);
-    all_paths.push(entry_canon.clone());
-    for (p, _) in &collected {
-        all_paths.push(p.clone());
-    }
-    let Some(root) = common_ancestor_dir(&all_paths) else {
-        return (fallback_name, BTreeMap::new());
-    };
-    let entry_rel = path_to_posix_rel(&entry_canon, &root).unwrap_or(fallback_name);
-    let mut extra_files = BTreeMap::new();
-    for (p, text) in collected {
-        if let Some(rel) = path_to_posix_rel(&p, &root) {
-            extra_files.insert(rel, text);
-        }
-    }
-    (entry_rel, extra_files)
-}
 
 pub async fn run_convert(args: ConvertArgs) -> Result<()> {
     let source_code = fs::read_to_string(&args.input)
@@ -184,6 +53,10 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
     let mut req = PipelineRunRequest::new("cli-convert", source_code, entry_file, options, args.out);
     req.extra_files = extra_files;
     req.enable_blender = !args.no_blender;
+    let cap_dim = args.capture_res.clamp(256, 2048);
+    req.capture_width = cap_dim;
+    req.capture_height = cap_dim;
+    req.hero_render_res = args.hero_res;
 
     let res = run_conversion_pipeline(req, Some(tx)).await;
     let _ = progress_task.await;
@@ -202,6 +75,7 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
         "flipMean": output.parity_report.as_ref().map(|p| p.aggregate.flip_mean),
         "silhouetteIoUMin": output.parity_report.as_ref().map(|p| p.aggregate.silhouette_iou_min),
         "worldNormalMeanDeg": output.parity_report.as_ref().map(|p| p.aggregate.world_normal_error_mean_deg),
+        "showcaseRenders": output.showcase_render_paths,
         "warnings": output.warnings,
         "durationMs": output.duration_ms,
     });
@@ -265,6 +139,39 @@ pub async fn run_gold_suite_cmd(args: GoldSuiteArgs) -> Result<()> {
     };
     let report = run_gold_suite(&opts).await?;
     println!("{}", render_gold_suite_markdown(&report));
+    Ok(())
+}
+
+pub async fn run_corpus_suite_cmd(args: CorpusSuiteArgs) -> Result<()> {
+    let bake_ao = resolve_corpus_bake_ao(&args);
+    let case_list = parse_fixture_list(args.cases.as_deref());
+    let opts = CorpusSuiteOptions {
+        out_dir: args.out_dir,
+        resolution: parse_resolution(args.res)?,
+        ssaa_factor: parse_ssaa(args.ssaa)?,
+        targets: parse_targets(&args.targets)?,
+        category: args.category.filter(|c| !c.trim().is_empty()),
+        archetypes_only: args.archetypes_only,
+        case_ids: (!case_list.is_empty()).then_some(case_list),
+        bake_ao,
+        enable_blender: !args.no_blender,
+        strict: args.strict,
+    };
+    let report = run_corpus_suite(&opts).await?;
+    println!("{}", render_corpus_suite_summary(&report));
+    Ok(())
+}
+
+pub async fn run_render_glb(args: RenderGlbArgs) -> Result<()> {
+    let written = render_glb_showcase(&args.input, &args.out, args.res, None).await?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "input": args.input,
+            "resolution": args.res,
+            "showcaseRenders": written,
+        }))?
+    );
     Ok(())
 }
 

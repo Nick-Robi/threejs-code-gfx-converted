@@ -116,3 +116,43 @@ export function isObjectVisible(obj, root) {
   }
   return true;
 }
+
+export function sanitizeGeometryAttributes(geometry) {
+  if (!geometry || !geometry.attributes) return 0;
+  let fixed = 0;
+  let posFixed = false;
+  for (const [name, attr] of Object.entries(geometry.attributes)) {
+    const arr = attr && attr.array;
+    if (!(arr instanceof Float32Array || arr instanceof Float64Array)) continue;
+    let touched = false;
+    for (let i = 0; i < arr.length; i += 1) {
+      if (!Number.isFinite(arr[i])) {
+        arr[i] = 0;
+        fixed += 1;
+        touched = true;
+      }
+    }
+    if (touched) {
+      attr.needsUpdate = true;
+      if (name === "position") posFixed = true;
+    }
+  }
+  if (posFixed) {
+    geometry.boundingBox = null;
+    geometry.boundingSphere = null;
+  }
+  return fixed;
+}
+
+export function sanitizeSceneGeometries(scene) {
+  if (!scene || typeof scene.traverse !== "function") return 0;
+  const seen = new Set();
+  let fixed = 0;
+  scene.traverse((obj) => {
+    if (obj && obj.geometry && !seen.has(obj.geometry)) {
+      seen.add(obj.geometry);
+      fixed += sanitizeGeometryAttributes(obj.geometry);
+    }
+  });
+  return fixed;
+}

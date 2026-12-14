@@ -27,8 +27,8 @@ fn all_eight_gold_fixtures_load_analyze_and_transpile_cleanly() {
     let dir = resolve_fixtures_dir().expect("resolve product/fixtures");
     let discovered = discover_fixtures_in(&dir).expect("discover fixtures");
     let gold = gold_fixtures();
-    assert_eq!(gold.len(), 8, "expected all 8 registered gold fixtures");
-    assert!(discovered.len() >= 8, "expected at least 8 discovered fixtures");
+    assert_eq!(gold.len(), 18, "expected all 18 registered gold + ultra-HD fixtures");
+    assert!(discovered.len() >= 18, "expected at least 18 discovered fixtures");
 
     for desc in gold {
         let loaded = load_gold_fixture_source(&desc.id).expect("load fixture");
@@ -66,6 +66,17 @@ fn all_eight_gold_fixtures_load_analyze_and_transpile_cleanly() {
         )
         .expect("transpile fixture");
         assert_valid_browser_esm(&transpiled.code, &desc.id);
+        for (rel, extra_src) in &loaded.extra_files {
+            let extra_tx = transpile_to_browser_esm(
+                extra_src,
+                &TranspileOptions {
+                    entry_file: rel.clone(),
+                    allow_unpinned_imports: false,
+                },
+            )
+            .expect("transpile imported local helper");
+            assert_valid_browser_esm(&extra_tx.code, rel);
+        }
 
         if desc.expected_renderer_mode == RendererMode::R3f {
             assert!(
@@ -169,6 +180,28 @@ fn fixture_specific_ast_features_and_entry_shapes_match_spec() {
     assert!(a08.features.primitive_spines.contains(&PrimitiveSpineKind::Extrude));
     assert!(a08.features.primitive_spines.contains(&PrimitiveSpineKind::Cylinder));
     assert!(a08.features.primitive_spines.contains(&PrimitiveSpineKind::Cone));
+
+    let f09 = load_gold_fixture_source("09-celestial-armillary-chronometer").unwrap();
+    let a09 = analyze_code_capabilities(&f09.source, &f09.descriptor.file_name).unwrap();
+    assert_eq!(a09.renderer_mode, RendererMode::WebgpuTsl);
+    assert_eq!(a09.source_kind, SourceInputKind::WebgpuTslJs);
+    assert_eq!(a09.entry_shape, EntryCodeShape::Factory);
+    assert!(a09.features.has_web_gpu_tsl);
+    assert!(a09.features.has_physical_material);
+    assert!(a09.features.has_vertex_displacement);
+    assert!(a09.features.has_instanced_mesh);
+    assert!(a09.unbakeable_terms.is_empty());
+
+    let f10 = load_gold_fixture_source("10-karakuri-shogun-mecha-shrine").unwrap();
+    assert!(!f10.extra_files.is_empty(), "expected multi-file detail imports on f10");
+    let a10 = analyze_code_capabilities(&f10.source, &f10.descriptor.file_name).unwrap();
+    assert_eq!(a10.renderer_mode, RendererMode::R3f);
+    assert_eq!(a10.source_kind, SourceInputKind::R3fTsx);
+    assert_eq!(a10.entry_shape, EntryCodeShape::R3fCanvas);
+    assert!(a10.features.has_canvas_tag);
+    assert!(a10.features.has_physical_material);
+    assert!(a10.features.has_transmission);
+    assert!(a10.unbakeable_terms.is_empty());
 
     let tsl_time_src = r#"
 import * as THREE from "three/webgpu";

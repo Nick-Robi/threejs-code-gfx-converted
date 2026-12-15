@@ -249,40 +249,64 @@ def _write_ue5_script(out_dir, manifest):
     with open(path, "w", encoding="utf-8") as fh: fh.write("\n".join(lines) + "\n")
     return path
 
+UNITY_POSTPROCESSOR = r"""#if UNITY_EDITOR
+using System.IO; using System.Text.RegularExpressions;
+using UnityEditor; using UnityEngine; using UnityEngine.Rendering;
+public sealed class Three2AssetImportPostprocessor : AssetPostprocessor {
+    public override uint GetVersion() => 1;
+    string Folder => Path.GetDirectoryName(assetPath).Replace('\\', '/');
+    bool IsBundle => Path.GetFileName(assetPath) == "asset_unity.fbx" && Directory.Exists(Folder + "/textures")
+        && Directory.GetFiles(Folder + "/textures", "T_*_BaseMap.png").Length > 0;
+    void OnPreprocessModel() {
+        if (!IsBundle) return;
+        var m = (ModelImporter)assetImporter;
+        m.globalScale = 1f; m.useFileScale = true;
+        m.importNormals = ModelImporterNormals.Import; m.importTangents = ModelImporterTangents.Import;
+    }
+    void OnPreprocessTexture() {
+        var match = Regex.Match(assetPath, @"^(.+)/textures/(T_[A-Za-z0-9_]+)_(Normal_GL|MetallicSmoothness|MaskMap|AO)\.png$");
+        if (!match.Success || !File.Exists(match.Groups[1].Value + "/asset_unity.fbx")
+            || !File.Exists(Folder + "/" + match.Groups[2].Value + "_BaseMap.png")) return;
+        var ti = (TextureImporter)assetImporter;
+        if (match.Groups[3].Value == "Normal_GL") ti.textureType = TextureImporterType.NormalMap;
+        ti.sRGBTexture = false;
+    }
+    void OnPreprocessMaterialDescription(UnityEditor.AssetImporters.MaterialDescription desc, Material mat, AnimationClip[] clips) {
+        if (!IsBundle) return;
+        string stem = Regex.Replace(mat.name.Trim(), "[^A-Za-z0-9_]+", "_").Trim('_');
+        string prefix = Folder + "/textures/T_" + (stem == "" ? "Material" : stem) + "_";
+        var pipeline = GraphicsSettings.currentRenderPipeline;
+        bool hdrp = pipeline != null && pipeline.GetType().Name.Contains("HDRenderPipeline");
+        var shader = Shader.Find(hdrp ? "HDRP/Lit" : pipeline == null ? "Standard" : "Universal Render Pipeline/Lit");
+        if (!shader || !File.Exists(prefix + "BaseMap.png")) return;
+        mat.shader = shader;
+        bool Bind(string slot, string suffix) {
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(prefix + suffix + ".png");
+            if (!tex || !mat.HasProperty(slot)) return false;
+            mat.SetTexture(slot, tex); return true;
+        }
+        Bind(hdrp ? "_BaseColorMap" : pipeline == null ? "_MainTex" : "_BaseMap", "BaseMap");
+        mat.SetColor(pipeline == null ? "_Color" : "_BaseColor", Color.white);
+        if (Bind(hdrp ? "_NormalMap" : "_BumpMap", "Normal_GL")) mat.EnableKeyword("_NORMALMAP");
+        if (Bind(hdrp ? "_MaskMap" : "_MetallicGlossMap", hdrp ? "MaskMap" : "MetallicSmoothness")) {
+            mat.EnableKeyword(hdrp ? "_MASKMAP" : pipeline == null ? "_METALLICGLOSSMAP" : "_METALLICSPECGLOSSMAP");
+            mat.SetFloat(pipeline == null ? "_GlossMapScale" : "_Smoothness", 1f); mat.SetFloat("_Metallic", 1f);
+        }
+        if (!hdrp && Bind("_OcclusionMap", "AO") && pipeline != null) mat.EnableKeyword("_OCCLUSIONMAP");
+        if (Bind(hdrp ? "_EmissiveColorMap" : "_EmissionMap", "Emissive")) {
+            mat.EnableKeyword(hdrp ? "_EMISSIVE_COLOR_MAP" : "_EMISSION");
+            mat.SetColor(hdrp ? "_EmissiveColor" : "_EmissionColor", Color.white);
+        }
+    }
+}
+#endif
+"""
+
 def _write_unity_postprocessor(out_dir):
-    lines = [
-        "#if UNITY_EDITOR",
-        "using System.IO; using System.Text.RegularExpressions; using UnityEditor; using UnityEngine; using UnityEngine.Rendering;",
-        "public sealed class Three2AssetFbxMaterialPostprocessor : AssetPostprocessor {",
-        "    static string Sanitize(string name) { string s = Regex.Replace((name ?? \"Material\").Trim(), \"[^A-Za-z0-9_]+\", \"_\").Trim('_'); return string.IsNullOrEmpty(s) ? \"Material\" : s; }",
-        "    void OnPreprocessModel() { var m = (ModelImporter)assetImporter; m.globalScale = 1f; m.useFileScale = true; m.importNormals = ModelImporterNormals.Import; m.importTangents = ModelImporterTangents.Import; }",
-        "    void OnPreprocessTexture() {",
-        "        var ti = (TextureImporter)assetImporter; string n = Path.GetFileNameWithoutExtension(assetPath);",
-        "        if (n.EndsWith(\"_Normal_GL\")) { ti.textureType = TextureImporterType.NormalMap; ti.sRGBTexture = false; }",
-        "        else if (n.EndsWith(\"_MetallicSmoothness\") || n.EndsWith(\"_MaskMap\") || n.EndsWith(\"_AO\")) ti.sRGBTexture = false;",
-        "    }",
-        "    Material OnAssignMaterialModel(Material mat, Renderer r) {",
-        "        string texDir = Path.Combine(Path.GetDirectoryName(assetPath) ?? \"\", \"textures\"); string s = Sanitize(mat.name);",
-        "        bool hdrp = GraphicsSettings.currentRenderPipeline != null && GraphicsSettings.currentRenderPipeline.GetType().Name.Contains(\"HDRenderPipeline\");",
-        "        Shader sh = Shader.Find(hdrp ? \"HDRP/Lit\" : \"Universal Render Pipeline/Lit\"); if (sh != null) mat.shader = sh;",
-        "        Bind(mat, hdrp ? \"_BaseColorMap\" : \"_BaseMap\", texDir, $\"T_{s}_BaseMap.png\");",
-        "        if (Bind(mat, hdrp ? \"_NormalMap\" : \"_BumpMap\", texDir, $\"T_{s}_Normal_GL.png\")) mat.EnableKeyword(\"_NORMALMAP\");",
-        "        if (hdrp) {",
-        "            if (Bind(mat, \"_MaskMap\", texDir, $\"T_{s}_MaskMap.png\")) mat.EnableKeyword(\"_MASKMAP\");",
-        "            if (Bind(mat, \"_EmissiveColorMap\", texDir, $\"T_{s}_Emissive.png\")) { mat.EnableKeyword(\"_EMISSION\"); if (mat.HasProperty(\"_EmissiveColor\")) mat.SetColor(\"_EmissiveColor\", Color.white); }",
-        "        } else {",
-        "            if (Bind(mat, \"_MetallicGlossMap\", texDir, $\"T_{s}_MetallicSmoothness.png\")) { mat.EnableKeyword(\"_METALLICSPECGLOSSMAP\"); if (mat.HasProperty(\"_Smoothness\")) mat.SetFloat(\"_Smoothness\", 1f); if (mat.HasProperty(\"_Metallic\")) mat.SetFloat(\"_Metallic\", 1f); }",
-        "            Bind(mat, \"_OcclusionMap\", texDir, $\"T_{s}_AO.png\");",
-        "            if (Bind(mat, \"_EmissionMap\", texDir, $\"T_{s}_Emissive.png\")) { mat.EnableKeyword(\"_EMISSION\"); if (mat.HasProperty(\"_EmissionColor\")) mat.SetColor(\"_EmissionColor\", Color.white); }",
-        "        }",
-        "        return mat;",
-        "    }",
-        "    static bool Bind(Material m, string p, string d, string f) { var t = AssetDatabase.LoadAssetAtPath<Texture2D>(Path.Combine(d, f).Replace(\"\\\\\", \"/\")); if (t == null || !m.HasProperty(p)) return false; m.SetTexture(p, t); return true; }",
-        "}",
-        "#endif",
-    ]
-    path = os.path.join(out_dir, "Three2AssetFbxMaterialPostprocessor.cs")
-    with open(path, "w", encoding="utf-8") as fh: fh.write("\n".join(lines) + "\n")
+    name = "Three2AssetFbxMaterialPostprocessor"
+    path = os.path.join(out_dir, name + ".cs")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(UNITY_POSTPROCESSOR.replace("Three2AssetImportPostprocessor", name))
     return path
 
 def pack_ue5_textures(materials, out_dir):

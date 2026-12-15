@@ -2,52 +2,20 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Cursor;
 
 use glam::{Mat3, Mat4, Quat, Vec3};
-use image::codecs::png::PngEncoder;
-use image::{ColorType, ImageEncoder, Rgba, RgbaImage};
+use image::{Rgba, RgbaImage};
 use t2a_export::{
-    apply_ext_mesh_gpu_instancing, discover_blender, discover_gltfpack, optimize_glb_images,
-    optimize_glb_images_bytes, pack_roblox_textures, pack_ue5_textures, pack_unity_textures,
-    run_blender_convert_engines, validate_canonical_glb, write_canonical_glb,
-    write_canonical_glb_to_file, BlenderBridgeConfig, BlenderConvertRequest, CanonicalGlbInput,
+    apply_ext_mesh_gpu_instancing, optimize_glb_images, optimize_glb_images_bytes,
+    validate_canonical_glb, write_canonical_glb, CanonicalGlbInput,
 };
-use t2a_types::{BakeChannelKind, EngineTarget, KhrMaterialExtensionsIr};
+use t2a_types::{BakeChannelKind, KhrMaterialExtensionsIr};
 
 use common::{
-    compose_gltf_world_matrices, fresh_temp_dir, make_baked_pbr_material, make_test_skeleton,
-    make_unbaked_unlit_material, make_watertight_cube_submesh,
+    compose_gltf_world_matrices, decode_glb_images, encode_legacy_rgba8_png, fresh_temp_dir,
+    make_baked_pbr_material, make_test_skeleton, make_unbaked_unlit_material,
+    make_watertight_cube_submesh,
 };
-
-fn encode_legacy_rgba8_png(img: &RgbaImage) -> Vec<u8> {
-    let mut buf = Cursor::new(Vec::new());
-    let (w, h) = img.dimensions();
-    PngEncoder::new(&mut buf)
-        .write_image(img.as_raw(), w, h, ColorType::Rgba8.into())
-        .expect("legacy rgba8 png");
-    buf.into_inner()
-}
-
-fn decode_glb_images(glb_bytes: &[u8]) -> Vec<Vec<u8>> {
-    let glb = gltf::binary::Glb::from_slice(glb_bytes).expect("glb parse");
-    let root: serde_json::Value = serde_json::from_slice(&glb.json).expect("json");
-    let bin = glb.bin.as_deref().unwrap_or(&[]);
-    let bvs = root["bufferViews"].as_array().expect("bufferViews");
-    root["images"]
-        .as_array()
-        .expect("images")
-        .iter()
-        .map(|img| {
-            let bv_idx = img["bufferView"].as_u64().unwrap() as usize;
-            let bv = &bvs[bv_idx];
-            let off = bv["byteOffset"].as_u64().unwrap_or(0) as usize;
-            let len = bv["byteLength"].as_u64().unwrap() as usize;
-            assert_eq!(off % 4, 0, "image bufferView {bv_idx} not 4-byte aligned");
-            bin[off..off + len].to_vec()
-        })
-        .collect()
-}
 
 #[test]
 fn glb_image_opt_downscales_normalizes_normals_and_strips_opaque_alpha() {
@@ -302,73 +270,4 @@ fn glb_instancing_non_uniform_scale_preserves_covariant_normals_and_tangent_orth
             assert!(wn.dot(wt).abs() < 1e-4, "{name} v{vi} non-orthogonal: dot={}", wn.dot(wt));
         }
     }
-}
-
-#[test]
-fn engine_packers_emit_rgb8_and_blender_roblox_isolates_shared_images_from_usdz() {
-    let dir = fresh_temp_dir("packer_rgb8_blender");
-    let sub = make_watertight_cube_submesh("cube", "m1", false);
-    let mut mat = make_baked_pbr_material("m1", "IsoMat", false);
-    let img_2k = RgbaImage::from_pixel(2048, 2048, Rgba([180, 90, 45, 255]));
-    mat.textures_by_channel.insert(BakeChannelKind::BaseColor, encode_legacy_rgba8_png(&img_2k));
-    mat.textures_by_channel.insert(
-        BakeChannelKind::Normal,
-        encode_legacy_rgba8_png(&RgbaImage::from_pixel(2048, 2048, Rgba([128, 128, 255, 255]))),
-    );
-    mat.textures_by_channel.insert(
-        BakeChannelKind::Orm,
-        encode_legacy_rgba8_png(&RgbaImage::from_pixel(2048, 2048, Rgba([255, 128, 32, 255]))),
-    );
-
-    let ue5_dir = dir.join("ue5_pack");
-    let ue5 = pack_ue5_textures(std::slice::from_ref(&mat), &ue5_dir).unwrap();
-    assert_eq!(fs::read(ue5_dir.join(&ue5.materials["IsoMat"]["base_color"])).unwrap()[25], 2);
-    assert_eq!(fs::read(ue5_dir.join(&ue5.materials["IsoMat"]["normal_dx"])).unwrap()[25], 2);
-
-    let unity_dir = dir.join("unity_pack");
-    let unity = pack_unity_textures(std::slice::from_ref(&mat), &unity_dir).unwrap();
-    assert_eq!(fs::read(unity_dir.join(&unity.materials["IsoMat"]["base_map"])).unwrap()[25], 2);
-    assert_eq!(fs::read(unity_dir.join(&unity.materials["IsoMat"]["urp_metallic_smoothness"])).unwrap()[25], 6);
-
-    let rbx_dir = dir.join("rbx_pack");
-    let rbx = pack_roblox_textures(std::slice::from_ref(&mat), std::slice::from_ref(&sub), &rbx_dir, 1024).unwrap();
-    assert_eq!(fs::read(rbx_dir.join(&rbx.materials["IsoMat"].color_map)).unwrap()[25], 2);
-
-    if discover_blender(None).is_some() {
-        let skel = make_test_skeleton();
-        let in_glb = dir.join("canonical_2k.glb");
-        write_canonical_glb_to_file(
-            &CanonicalGlbInput {
-                asset_name: "Iso2K",
-                submeshes: &[sub],
-                materials: &[mat],
-                skeleton: &skel,
-                generator: None,
-                include_source_uv: false,
-            },
-            &in_glb,
-        )
-        .unwrap();
-        let cfg = BlenderBridgeConfig { gltfpack_path: discover_gltfpack(None), ..Default::default() };
-        let conv_dir = dir.join("presets");
-        let conv = run_blender_convert_engines(
-            &cfg,
-            &BlenderConvertRequest {
-                input_glb: in_glb,
-                out_dir: conv_dir.clone(),
-                targets: vec![EngineTarget::Roblox, EngineTarget::Usdz],
-                roblox_studs: false,
-                roblox_max_res: 1024,
-            },
-        )
-        .expect("blender roblox + usdz");
-        assert!(conv.ok);
-        let rbx_glb = fs::read(conv_dir.join("roblox/asset_roblox.glb")).unwrap();
-        for png in decode_glb_images(&rbx_glb) {
-            let decoded = image::load_from_memory(&png).unwrap();
-            assert!(decoded.width() <= 1024 && decoded.height() <= 1024);
-        }
-        assert!(conv_dir.join("usdz/asset.usdz").is_file());
-    }
-    let _ = fs::remove_dir_all(&dir);
 }

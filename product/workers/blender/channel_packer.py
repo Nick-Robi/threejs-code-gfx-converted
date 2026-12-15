@@ -81,25 +81,64 @@ def _orm_png_passthrough(occ_sock, rgh_sock, met_sock, hw):
         return _packed_png8_bytes(o_img, hw)
     return None
 
-def resize_rgba(arr, target_h, target_w, is_normal=False):
+def _srgb_to_linear(rgb):
+    c = np.clip(rgb, 0.0, 1.0)
+    return np.where(c <= 0.04045, c / 12.92, np.power((c + 0.055) / 1.055, 2.4))
+
+
+def _linear_to_srgb(rgb):
+    c = np.clip(rgb, 0.0, 1.0)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.power(c, 1.0 / 2.4) - 0.055)
+
+
+def _box_downsample_rgba(arr, target_h, target_w):
+    src_h, src_w = arr.shape[:2]
+    dy = np.arange(target_h, dtype=np.int64)
+    dx = np.arange(target_w, dtype=np.int64)
+    y0 = (dy * src_h) // target_h
+    y1 = np.minimum(src_h, np.maximum(y0 + 1, ((dy + 1) * src_h + target_h - 1) // target_h))
+    x0 = (dx * src_w) // target_w
+    x1 = np.minimum(src_w, np.maximum(x0 + 1, ((dx + 1) * src_w + target_w - 1) // target_w))
+    counts = ((y1 - y0)[:, None] * (x1 - x0)[None, :]).astype(np.float64)
+    out = np.empty((target_h, target_w, arr.shape[2]), dtype=np.float32)
+    sat = np.zeros((src_h + 1, src_w + 1), dtype=np.float64)
+    for c in range(arr.shape[2]):
+        np.cumsum(arr[:, :, c], axis=0, dtype=np.float64, out=sat[1:, 1:])
+        np.cumsum(sat[1:, 1:], axis=1, dtype=np.float64, out=sat[1:, 1:])
+        box = sat[y1[:, None], x1[None, :]] - sat[y0[:, None], x1[None, :]] - sat[y1[:, None], x0[None, :]] + sat[y0[:, None], x0[None, :]]
+        out[:, :, c] = (box / counts).astype(np.float32)
+    return out
+
+
+def resize_rgba(arr, target_h, target_w, is_normal=False, is_srgb=False):
     src_h, src_w = arr.shape[:2]
     if src_h == target_h and src_w == target_w: return arr
-    ys, xs = np.linspace(0.0, src_h - 1.0, target_h, dtype=np.float32), np.linspace(0.0, src_w - 1.0, target_w, dtype=np.float32)
-    y0, x0 = np.floor(ys).astype(np.int32), np.floor(xs).astype(np.int32)
-    y1, x1 = np.minimum(y0 + 1, src_h - 1), np.minimum(x0 + 1, src_w - 1)
-    wy, wx = (ys - y0)[:, None, None], (xs - x0)[None, :, None]
-    out = (arr[y0][:, x0] * (1.0 - wx) + arr[y0][:, x1] * wx) * (1.0 - wy) + (arr[y1][:, x0] * (1.0 - wx) + arr[y1][:, x1] * wx) * wy
+    # WHY(spec): Downscaling glTF sRGB and normal maps must box-average in linear light or unit-vector space to prevent aliasing.
+    work = arr.astype(np.float32, copy=True)
     if is_normal:
-        xyz, out = out[:, :, :3] * 2.0 - 1.0, out.copy()
-        out[:, :, :3] = (xyz / np.maximum(np.linalg.norm(xyz, axis=2, keepdims=True), 1e-6)) * 0.5 + 0.5
+        work[:, :, :3] = work[:, :, :3] * 2.0 - 1.0
+    elif is_srgb:
+        work[:, :, :3] = _srgb_to_linear(work[:, :, :3])
+    if src_h > target_h or src_w > target_w:
+        out = _box_downsample_rgba(work, target_h, target_w)
+    else:
+        ys, xs = np.linspace(0.0, src_h - 1.0, target_h, dtype=np.float32), np.linspace(0.0, src_w - 1.0, target_w, dtype=np.float32)
+        y0, x0 = np.floor(ys).astype(np.int32), np.floor(xs).astype(np.int32)
+        y1, x1 = np.minimum(y0 + 1, src_h - 1), np.minimum(x0 + 1, src_w - 1)
+        wy, wx = (ys - y0)[:, None, None], (xs - x0)[None, :, None]
+        out = (work[y0][:, x0] * (1.0 - wx) + work[y0][:, x1] * wx) * (1.0 - wy) + (work[y1][:, x0] * (1.0 - wx) + work[y1][:, x1] * wx) * wy
+    if is_normal:
+        out[:, :, :3] = (out[:, :, :3] / np.maximum(np.linalg.norm(out[:, :, :3], axis=2, keepdims=True), 1e-6)) * 0.5 + 0.5
         out[:, :, 3] = 1.0
+    elif is_srgb:
+        out[:, :, :3] = _linear_to_srgb(out[:, :, :3])
     return np.clip(out, 0.0, 1.0).astype(np.float32)
 
-def clamp_resolution(arr, max_res, is_normal=False):
+def clamp_resolution(arr, max_res, is_normal=False, is_srgb=False):
     h, w = arr.shape[:2]
     if max(h, w) <= max_res: return arr
     s = float(max_res) / float(max(h, w))
-    return resize_rgba(arr, max(1, int(round(h * s))), max(1, int(round(w * s))), is_normal=is_normal)
+    return resize_rgba(arr, max(1, int(round(h * s))), max(1, int(round(w * s))), is_normal=is_normal, is_srgb=is_srgb)
 
 def save_png(arr_rgba, out_path, colorspace="Non-Color", alpha=True):
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
@@ -131,14 +170,14 @@ def _extract_channel(socket, hw, default_val, cache=None):
     elif isinstance(fac, tuple): plane = plane * float(fac[ch if ch is not None else 0])
     return np.clip(plane, 0.0, 1.0).astype(np.float32)
 
-def _extract_rgba(socket, hw, default_rgba, is_normal=False, cache=None):
+def _extract_rgba(socket, hw, default_rgba, is_normal=False, is_srgb=False, cache=None):
     img, _, fac = _trace_source(socket)
     rgba = read_image_rgba(img, cache) if img is not None else None
     if rgba is None:
         out = np.empty((hw[0], hw[1], 4), dtype=np.float32)
         out[:, :] = _socket_rgba(socket, default_rgba) if socket else default_rgba
         return out
-    out = resize_rgba(rgba, hw[0], hw[1], is_normal=is_normal)
+    out = resize_rgba(rgba, hw[0], hw[1], is_normal=is_normal, is_srgb=is_srgb)
     if isinstance(fac, tuple) and not is_normal: out = out * np.array(fac, dtype=np.float32)[None, None, :]
     return np.clip(out, 0.0, 1.0).astype(np.float32)
 
@@ -167,12 +206,12 @@ def extract_material_channels(mat, safe_name=None, lazy=False):
     wrap = (lambda fn: fn) if lazy else (lambda fn: fn())
     return {
         "name": safe_name or sanitize_name(mat.name), "raw_name": mat.name, "resolution": [hw[1], hw[0]],
-        "base_color": wrap(lambda: _extract_rgba(bc_sock, hw, (0.8, 0.8, 0.8, 1.0), cache=cache)),
+        "base_color": wrap(lambda: _extract_rgba(bc_sock, hw, (0.8, 0.8, 0.8, 1.0), is_srgb=True, cache=cache)),
         "normal_gl": wrap(lambda: _extract_rgba(nm_sock, hw, (0.5, 0.5, 1.0, 1.0), is_normal=True, cache=cache)),
         "ao": wrap(lambda: _extract_channel(occ_sock, hw, 1.0, cache=cache)),
         "roughness": wrap(lambda: _extract_channel(rg_sock, hw, 0.5, cache=cache)),
         "metallic": wrap(lambda: _extract_channel(mt_sock, hw, 0.0, cache=cache)),
-        "emissive": (wrap(lambda: _extract_rgba(em_sock, hw, (0.0, 0.0, 0.0, 1.0), cache=cache)) if has_em else None),
+        "emissive": (wrap(lambda: _extract_rgba(em_sock, hw, (0.0, 0.0, 0.0, 1.0), is_srgb=True, cache=cache)) if has_em else None),
         "raw_png": {
             "base_color": _socket_png_passthrough(bc_sock, hw),
             "normal_gl": _socket_png_passthrough(nm_sock, hw),
@@ -285,7 +324,7 @@ def pack_roblox_textures(materials, out_dir, max_res=1024):
     tex_dir, manifest, seen = os.path.join(out_dir, "textures"), {}, set()
     for mat in materials:
         ch = extract_material_channels(mat, _unique_name(mat.name, seen))
-        p, bc = f"{ch['name']}_", clamp_resolution(ch["base_color"], max_res)
+        p, bc = f"{ch['name']}_", clamp_resolution(ch["base_color"], max_res, is_srgb=True)
         nm, rg, mt = clamp_resolution(ch["normal_gl"], max_res, is_normal=True), clamp_resolution(_gray(ch["roughness"]), max_res), clamp_resolution(_gray(ch["metallic"]), max_res)
         entry = {
             "color_map": _save_rel(bc, tex_dir, f"{p}ColorMap.png", out_dir, "sRGB", True), "normal_map": _save_rel(nm, tex_dir, f"{p}NormalMap.png", out_dir),
@@ -293,7 +332,7 @@ def pack_roblox_textures(materials, out_dir, max_res=1024):
             "resolution": [int(bc.shape[1]), int(bc.shape[0])],
         }
         if ch["emissive"] is not None:
-            em = clamp_resolution(ch["emissive"], max_res)
+            em = clamp_resolution(ch["emissive"], max_res, is_srgb=True)
             entry["emissive_mask"] = _save_rel(_gray(0.2126 * em[:, :, 0] + 0.7152 * em[:, :, 1] + 0.0722 * em[:, :, 2]), tex_dir, f"{p}EmissiveMask.png", out_dir)
         manifest[ch["name"]] = entry
     return {"materials": manifest, "max_res": int(max_res)}
@@ -316,14 +355,15 @@ def clone_materials_clamped(materials, max_res):
             if n.type != "TEX_IMAGE" or n.image is None or max(int(n.image.size[0]), int(n.image.size[1])) <= max_res:
                 continue
             orig_img, is_norm = n.image, _node_is_normal_tex(n)
-            key = (orig_img.name, is_norm)
+            cs = orig_img.colorspace_settings.name
+            is_srgb = (not is_norm) and (cs == "sRGB")
+            key = (orig_img.name, is_norm, is_srgb)
             if key not in img_map:
                 rgba = read_image_rgba(orig_img)
                 if rgba is None:
                     continue
-                clamped = clamp_resolution(rgba, max_res, is_normal=is_norm)
+                clamped = clamp_resolution(rgba, max_res, is_normal=is_norm, is_srgb=is_srgb)
                 ch, cw = int(clamped.shape[0]), int(clamped.shape[1])
-                cs = orig_img.colorspace_settings.name
                 i_copy = bpy.data.images.new(f"__t2a_rbx_{orig_img.name}", cw, ch, alpha=True, is_data=(cs != "sRGB"))
                 i_copy.colorspace_settings.name = cs
                 i_copy.pixels.foreach_set(np.ascontiguousarray(np.clip(clamped, 0.0, 1.0), dtype=np.float32).ravel())

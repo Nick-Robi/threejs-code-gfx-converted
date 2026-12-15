@@ -279,6 +279,29 @@ pub fn condition_single_part(
     let shell_flipped = repair_closed_shell_winding(&positions, &mut indices, Some(&mut normals));
     flipped_triangles += shell_flipped;
 
+    let welded = crate::vertex_weld::weld_identical_part_vertices(
+        &crate::vertex_weld::VertexWeldBuffers {
+            positions: &positions,
+            normals: &normals,
+            indices: &indices,
+            source_uvs: source_uvs.as_deref(),
+            colors: colors.as_deref(),
+            bake_local_positions: bake_local_positions.as_deref(),
+            bake_local_normals: bake_local_normals.as_deref(),
+            skin_joints: skin_joints.as_deref(),
+            skin_weights: skin_weights.as_deref(),
+        },
+    );
+    let positions = welded.positions;
+    let normals = welded.normals;
+    let indices = welded.indices;
+    let source_uvs = welded.source_uvs;
+    let colors = welded.colors;
+    let bake_local_positions = welded.bake_local_positions;
+    let bake_local_normals = welded.bake_local_normals;
+    let skin_joints = welded.skin_joints;
+    let skin_weights = welded.skin_weights;
+
     let bounds = compute_tight_bounds(&positions).ok_or_else(|| {
         T2aError::Geometry(format!("part '{}' produced empty finite bounds", part.id))
     })?;

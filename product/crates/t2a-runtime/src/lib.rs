@@ -16,6 +16,7 @@ mod queue_types;
 mod queue_worker;
 pub mod store;
 mod store_schema;
+pub mod verify_glb;
 
 pub const CRATE_NAME: &str = "t2a-runtime";
 
@@ -49,3 +50,4 @@ pub use queue::{
 };
 pub use store::{JobOutputUpdate, SqliteJobStore, StoredJobRow};
 pub use t2a_sandbox::capture_glb_showcase_renders as render_glb_showcase;
+pub use verify_glb::{verify_glb_against_reference, QaFramingSpec, VerifyGlbRequest, VerifyGlbResult};

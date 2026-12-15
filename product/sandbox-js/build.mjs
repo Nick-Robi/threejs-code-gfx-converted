@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
@@ -27,6 +28,10 @@ const VENDOR_IMPORTS = new Set([
   "maath",
   "three/examples/jsm/loaders/GLTFLoader.js",
   "three/addons/loaders/GLTFLoader.js",
+  "three/examples/jsm/loaders/KTX2Loader.js",
+  "three/addons/loaders/KTX2Loader.js",
+  "three/examples/jsm/libs/meshopt_decoder.module.js",
+  "three/addons/libs/meshopt_decoder.module.js",
   "three/examples/jsm/environments/RoomEnvironment.js",
   "three/addons/environments/RoomEnvironment.js",
   "three/examples/jsm/utils/BufferGeometryUtils.js",
@@ -64,6 +69,10 @@ async function main() {
     legalComments: "none",
     define: { "process.env.NODE_ENV": '"production"' },
   });
+  const vendorOut = path.join(outDir, "vendor.min.js");
+  // WHY(compat): Upstream `vendor.min.js` BarrierNode comment emits a trailing space before newline that fails git diff check.
+  const cleanedVendor = fs.readFileSync(vendorOut, "utf8").replace("addFlowCode(`\t// ${a}() \n`)", "addFlowCode(`\t// ${a}()\n`)");
+  fs.writeFileSync(vendorOut, cleanedVendor, "utf8");
 
   await esbuild.build({
     entryPoints: [path.join(__dirname, "src/bridge.mjs")],
@@ -76,6 +85,13 @@ async function main() {
     legalComments: "none",
     plugins: [createVendorGlobalPlugin()],
   });
+
+  const basisSrcDir = path.join(__dirname, "node_modules/three/examples/jsm/libs/basis");
+  const basisDstDir = path.join(outDir, "basis");
+  fs.mkdirSync(basisDstDir, { recursive: true });
+  for (const fname of ["basis_transcoder.js", "basis_transcoder.wasm"]) {
+    fs.copyFileSync(path.join(basisSrcDir, fname), path.join(basisDstDir, fname));
+  }
 }
 
 main().catch((err) => {

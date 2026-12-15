@@ -202,23 +202,37 @@ fn try_pack_skyline(
         items.push((inp.id, cw, ch, aw, ah));
     }
 
-    items.sort_unstable_by(|a, b| {
-        b.3.max(b.4)
-            .cmp(&a.3.max(a.4))
-            .then_with(|| (u64::from(b.3) * u64::from(b.4)).cmp(&(u64::from(a.3) * u64::from(a.4))))
-            .then_with(|| a.0.cmp(&b.0))
-    });
-    if let Some(placed) = run_skyline_pass(&items, atlas_w, atlas_h, allow_rotate) {
-        return Some(placed);
+    let heuristics = [
+        |a: &(usize, u32, u32, u32, u32), b: &(usize, u32, u32, u32, u32)| {
+            b.3.max(b.4)
+                .cmp(&a.3.max(a.4))
+                .then_with(|| (u64::from(b.3) * u64::from(b.4)).cmp(&(u64::from(a.3) * u64::from(a.4))))
+                .then_with(|| a.0.cmp(&b.0))
+        },
+        |a: &(usize, u32, u32, u32, u32), b: &(usize, u32, u32, u32, u32)| {
+            (u64::from(b.3) * u64::from(b.4))
+                .cmp(&(u64::from(a.3) * u64::from(a.4)))
+                .then_with(|| b.3.max(b.4).cmp(&a.3.max(a.4)))
+                .then_with(|| a.0.cmp(&b.0))
+        },
+        |a: &(usize, u32, u32, u32, u32), b: &(usize, u32, u32, u32, u32)| {
+            b.4.cmp(&a.4)
+                .then_with(|| b.3.cmp(&a.3))
+                .then_with(|| a.0.cmp(&b.0))
+        },
+        |a: &(usize, u32, u32, u32, u32), b: &(usize, u32, u32, u32, u32)| {
+            b.3.cmp(&a.3)
+                .then_with(|| b.4.cmp(&a.4))
+                .then_with(|| a.0.cmp(&b.0))
+        },
+    ];
+    for sort_fn in heuristics {
+        items.sort_unstable_by(sort_fn);
+        if let Some(placed) = run_skyline_pass(&items, atlas_w, atlas_h, allow_rotate) {
+            return Some(placed);
+        }
     }
-
-    items.sort_unstable_by(|a, b| {
-        (u64::from(b.3) * u64::from(b.4))
-            .cmp(&(u64::from(a.3) * u64::from(a.4)))
-            .then_with(|| b.3.max(b.4).cmp(&a.3.max(a.4)))
-            .then_with(|| a.0.cmp(&b.0))
-    });
-    run_skyline_pass(&items, atlas_w, atlas_h, allow_rotate)
+    None
 }
 
 pub fn count_overlapping_rects(rects: &[PackedChartRect]) -> usize {

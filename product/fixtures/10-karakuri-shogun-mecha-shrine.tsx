@@ -89,13 +89,13 @@ function buildShogunMaterials() {
   });
 
   const stoneMaps = buildMicroPbrMaps(THREE, {
-    preset: "chiselled_limestone", size: 1536, repeat: [6, 6], normalStrength: 3.5,
+    preset: "chiselled_limestone", size: 1536, repeat: [4, 4], normalStrength: 2.5,
     primaryRgb: [0.27, 0.29, 0.33], secondaryRgb: [0.13, 0.14, 0.17],
     baseRoughness: 0.78, baseMetalness: 0.03, seed: 1107,
   });
   const basaltStone = new THREE.MeshStandardMaterial({
     name: "chiselled_basalt_shrine_masonry",
-    ...stoneMaps, normalScale: new THREE.Vector2(1.25, 1.25),
+    ...stoneMaps, normalScale: new THREE.Vector2(1.0, 1.0),
   });
 
   const vermilionMaps = buildMicroPbrMaps(THREE, {
@@ -168,7 +168,7 @@ function buildShogunGeometries() {
   ];
   const gold = [
     G.ringBand(0.21, 0.036, 0.032, 64, [0, 1.74, 0.295], [Math.PI * 0.5, 0, 0]),
-    G.cyl(0.16, 0.16, 0.024, 48, [0, 1.74, 0.292], [Math.PI * 0.5, 0, 0]),
+    G.cyl(0.16, 0.16, 0.024, 48, [0, 1.74, 0.288], [Math.PI * 0.5, 0, 0]),
     ...[-1, 1].map((s) =>
       G.xform(
         G.extrudePoly([[0, 0], [s * 0.09, 0.10], [s * 0.28, 0.30], [s * 0.40, 0.56], [s * 0.32, 0.58], [s * 0.19, 0.34], [s * 0.04, 0.15]], [], 0.022, 0.004, 6),
@@ -215,7 +215,7 @@ function buildShogunGeometries() {
     );
     for (let sl = 0; sl < 6; sl += 1) {
       crimson.push(G.xform(curvedArmorLame(0.38, 0.086, 0.32, 1.32, 0.028, 22), [s * (0.58 + sl * 0.026), 2.04 - sl * 0.072, 0.02], [0.06 * sl, s * (Math.PI * 0.5), s * -0.30]));
-      silk.push(G.box(0.125, 0.082, 0.236 - sl * 0.006, [s * (0.54 + sl * 0.026), 2.04 - sl * 0.072, 0.02], [0, 0, s * -0.30]));
+      silk.push(G.box(0.115, 0.070, 0.216 - sl * 0.006, [s * (0.532 + sl * 0.026), 2.04 - sl * 0.072, 0.02], [0, 0, s * -0.30]));
     }
     obsidian.push(
       G.xform(curvedArmorLame(0.19, 0.34, 0.15, 1.75, 0.032, 24), [s * 0.74, 1.27, 0.24], [0.55, s * 0.3, 0]),
@@ -253,14 +253,14 @@ function buildShogunGeometries() {
     G.xform(new THREE.OctahedronGeometry(0.092, 3), [0, 1.74, 0.19]),
     G.cyl(0.014, 0.014, 0.28, 12, [0, 1.74, 0.19]),
     G.cyl(0.014, 0.014, 0.28, 12, [0, 1.74, 0.19], [0, 0, Math.PI * 0.5]),
-    G.box(0.18, 0.026, 0.036, [0, 2.34, 0.24]),
+    G.box(0.18, 0.026, 0.036, [0, 2.34, 0.232]),
     ...[-1.34, 1.34].map((sx) => G.xform(new THREE.SphereGeometry(0.064, 20, 16), [sx * 0.94, 0.80, 0.88])),
   ]);
 
   const studPositions: [number, number, number][] = [];
   for (let i = 0; i < 36; i += 1) {
     const a = (i / 36) * Math.PI * 2;
-    studPositions.push([Math.cos(a) * 1.43, 0.362, Math.sin(a) * 1.43]);
+    studPositions.push([Math.cos(a) * 1.41, 0.354, Math.sin(a) * 1.41]);
   }
   for (let r = 0; r < 24; r += 1) {
     const a = (r / 24) * Math.PI * 2;

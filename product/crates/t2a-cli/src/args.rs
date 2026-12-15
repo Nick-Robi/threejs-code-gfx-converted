@@ -24,6 +24,7 @@ pub enum Commands {
     Serve(ServeArgs),
     EmitColabBatch(EmitColabBatchArgs),
     RenderGlb(RenderGlbArgs),
+    VerifyGlb(VerifyGlbArgs),
 }
 
 #[derive(Debug, Args)]
@@ -69,6 +70,8 @@ pub struct ConvertArgs {
     pub capture_res: u32,
     #[arg(long)]
     pub hero_res: Option<u32>,
+    #[arg(long, default_value_t = false)]
+    pub lods: bool,
 }
 
 #[derive(Debug, Args)]
@@ -160,6 +163,23 @@ pub struct RenderGlbArgs {
     pub out: PathBuf,
     #[arg(long, alias = "resolution", default_value_t = 2048)]
     pub res: u32,
+}
+
+#[derive(Debug, Args)]
+pub struct VerifyGlbArgs {
+    pub input: PathBuf,
+    #[arg(long)]
+    pub ref_dir: PathBuf,
+    #[arg(long, alias = "out-dir")]
+    pub out: PathBuf,
+    #[arg(long, default_value = "web")]
+    pub target: String,
+    #[arg(long)]
+    pub framing_json: Option<PathBuf>,
+    #[arg(long, alias = "resolution")]
+    pub capture_res: Option<u32>,
+    #[arg(long, default_value_t = false)]
+    pub strict: bool,
 }
 
 pub fn parse_resolution(val: u32) -> Result<TextureResolution> {
@@ -293,5 +313,35 @@ mod tests {
         assert!(!resolve_corpus_bake_ao(&c));
         assert_eq!(c.category.as_deref(), Some("humanoids"));
         assert_eq!(parse_fixture_list(c.cases.as_deref()), vec!["c1", "c2"]);
+    }
+
+    #[test]
+    fn verify_glb_cli_parses_all_flags() {
+        let parsed = Cli::try_parse_from([
+            "three2asset",
+            "verify-glb",
+            "preset.glb",
+            "--ref-dir",
+            "qa-work/reference",
+            "--out",
+            "qa-verify/web",
+            "--target",
+            "roblox",
+            "--framing-json",
+            "qa-work/qa-framing.json",
+            "--capture-res",
+            "512",
+            "--strict",
+        ])
+        .expect("parse verify-glb args");
+        let Commands::VerifyGlb(v) = parsed.command else {
+            panic!("expected verify-glb");
+        };
+        assert_eq!(v.input, PathBuf::from("preset.glb"));
+        assert_eq!(v.ref_dir, PathBuf::from("qa-work/reference"));
+        assert_eq!(v.out, PathBuf::from("qa-verify/web"));
+        assert_eq!(v.target, "roblox");
+        assert_eq!(v.capture_res, Some(512));
+        assert!(v.strict);
     }
 }

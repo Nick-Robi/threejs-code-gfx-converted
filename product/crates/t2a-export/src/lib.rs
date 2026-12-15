@@ -5,11 +5,16 @@ pub mod engine_scripts;
 pub mod glb_accessors;
 pub mod glb_extensions;
 pub mod glb_image_opt;
+mod glb_image_roles;
 pub mod glb_instancing;
+pub mod glb_lod_prune;
 pub mod glb_materials;
+pub mod glb_merge;
+mod glb_merge_ops;
 pub mod glb_validate;
 pub mod glb_writer;
 pub mod gltfpack;
+mod gltfpack_exec;
 pub mod packager;
 pub mod pixel_ops;
 pub mod r3f_component;
@@ -42,14 +47,19 @@ pub use engine_scripts::{
     render_unity_import_postprocessor, sanitize_material_stem, write_ue5_interchange_script,
     write_unity_import_postprocessor,
 };
-pub use glb_image_opt::{optimize_glb_images, optimize_glb_images_bytes, GlbImageOptReport};
+pub use glb_image_opt::{
+    optimize_glb_images, optimize_glb_images_bytes, optimize_glb_images_bytes_with_budget,
+    optimize_glb_images_with_budget, GlbImageBudget, GlbImageOptReport,
+};
 pub use glb_instancing::{apply_ext_mesh_gpu_instancing, GlbInstancingReport};
+pub use glb_merge::{consolidate_static_submeshes_by_material, prune_consolidated_skeleton};
 pub use glb_validate::validate_canonical_glb;
 pub use glb_writer::{
     write_canonical_glb, write_canonical_glb_to_file, CanonicalGlbInput, CanonicalGlbOutput,
 };
 pub use gltfpack::{
-    build_gltfpack_args, discover_gltfpack, guard_reject_vrm, needs_long_path_staging,
+    build_gltfpack_args, build_gltfpack_lod_args, discover_gltfpack, guard_reject_vrm,
+    needs_long_path_staging, prune_degenerate_lod_triangles, run_gltfpack_lod,
     run_gltfpack_preset, validate_gltfpack_args, GltfpackOptions, GltfpackRunResult,
     WINDOWS_LONG_PATH_THRESHOLD,
 };
@@ -58,6 +68,7 @@ pub use packager::{
     package_deterministic_zip, BundleManifestInput, CollectedBundleFiles, ZipPackageResult,
     ALLOWED_TOP_LEVEL_DIRS, ALLOWED_TOP_LEVEL_FILES,
 };
+pub use pixel_ops::resize_rgba_box_srgb;
 pub use r3f_component::{
     render_r3f_component_tsx, sanitize_component_name, write_r3f_component_bundle,
     R3fComponentBundle,

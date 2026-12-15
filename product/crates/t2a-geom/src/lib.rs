@@ -11,10 +11,13 @@ pub mod skeleton;
 pub mod tangents;
 mod uv_area_weights;
 pub mod uv_atlas;
+mod uv_chart_adj;
 mod uv_charts;
 mod uv_cylindrical;
 mod uv_obb;
+pub mod uv_overlap;
 pub mod uv_pack;
+pub mod vertex_weld;
 
 use std::collections::BTreeMap;
 

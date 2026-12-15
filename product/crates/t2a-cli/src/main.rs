@@ -8,7 +8,7 @@ use tracing_subscriber::EnvFilter;
 use crate::args::{Cli, Commands};
 use crate::commands::{
     run_convert, run_corpus_suite_cmd, run_emit_colab_batch, run_gold_suite_cmd, run_probe,
-    run_render_glb, run_serve,
+    run_render_glb, run_serve, run_verify_glb,
 };
 
 #[tokio::main]
@@ -28,5 +28,6 @@ async fn main() -> Result<()> {
         Commands::Serve(args) => run_serve(args).await,
         Commands::EmitColabBatch(args) => run_emit_colab_batch(args),
         Commands::RenderGlb(args) => run_render_glb(args).await,
+        Commands::VerifyGlb(args) => run_verify_glb(args).await,
     }
 }

@@ -11,8 +11,8 @@ const G = makeGeomKit(THREE, mergeGeometries);
 
 function createMaterials() {
   const fbm = mx_fractal_noise_float(positionWorld.mul(3.6), 4, 2.0, 0.5).mul(0.5).add(0.5);
-  const goldVein = smoothstep(0.77, 0.94, float(1.0).sub(abs(sin(positionWorld.x.mul(4.8).add(positionWorld.z.mul(4.1)).add(fbm.mul(3.8))))));
-  const whiteVein = smoothstep(0.73, 0.92, float(1.0).sub(abs(cos(positionWorld.z.mul(5.5).sub(fbm.mul(2.9))))));
+  const goldVein = smoothstep(0.70, 0.96, float(1.0).sub(abs(sin(positionWorld.x.mul(3.4).add(positionWorld.z.mul(3.0)).add(fbm.mul(3.4))))));
+  const whiteVein = smoothstep(0.66, 0.95, float(1.0).sub(abs(cos(positionWorld.z.mul(3.8).sub(fbm.mul(2.6))))));
 
   const marble = makeTslMicroMaterial(
     "nero_marquina_honed_marble",
@@ -134,7 +134,7 @@ function buildPedestal(mats) {
     G.cyl(1.24, 1.32, 0.11, 8, [0, 0.205, 0]),
     G.lathe([[0.01, 0.25], [1.14, 0.25], [1.18, 0.285], [1.08, 0.33], [1.02, 0.365], [0.01, 0.365]], 96),
   ];
-  const woodParts = [G.lathe([[0.76, 0.365], [0.98, 0.365], [0.95, 0.43], [0.89, 0.53], [0.93, 0.59], [0.76, 0.59]], 96)];
+  const woodParts = [G.lathe([[0.76, 0.361], [0.98, 0.361], [0.95, 0.43], [0.89, 0.53], [0.93, 0.59], [0.76, 0.59]], 96)];
   const bronzeParts = [G.ringBand(1.03, 0.055, 0.048, 96, [0, 0.365, 0]), G.ringBand(0.89, 0.048, 0.042, 96, [0, 0.59, 0])];
   const dialParts = [G.cyl(0.755, 0.755, 0.022, 96, [0, 0.601, 0]), G.ringBand(0.72, 0.03, 0.026, 96, [0, 0.616, 0])];
 
@@ -189,15 +189,15 @@ function buildTourbillonVault(mats) {
     const [teeth, pr, th, hr, sp, gx, gy, gz] = gearSpecs[idx];
     const gGeo = G.xform(G.involuteGear(teeth, pr, th, hr, sp), [gx, gy, gz], [Math.PI * 0.5, idx * 0.35, 0]);
     (idx % 3 === 1 ? steel : brass).push(gGeo);
-    steel.push(G.cyl(hr * 0.34, hr * 0.34, 0.34, 20, [gx, 0.79, gz]));
-    brass.push(G.cyl(hr * 0.72, hr * 0.80, 0.026, 28, [gx, 0.625, gz]));
+    steel.push(G.cyl(hr * 0.34, hr * 0.34, 0.35, 20, [gx, 0.795, gz]));
+    brass.push(G.cyl(hr * 0.72, hr * 0.80, 0.026, 28, [gx, 0.620, gz]));
     rubies.push(G.xform(new THREE.OctahedronGeometry(hr * 0.44, 2), [gx, gy + th * 0.85, gz], [0, 0, 0], [1, 0.62, 1]));
   }
   for (let p = 0; p < 6; p += 1) {
     const a = (p / 6) * Math.PI * 2;
     const [px, pz] = [Math.cos(a) * 0.77, Math.sin(a) * 0.77];
     brass.push(G.lathe([[0.01, 0.62], [0.05, 0.62], [0.036, 0.68], [0.032, 0.93], [0.05, 0.985], [0.01, 0.985]], 28, [px, 0, pz]));
-    steel.push(G.helicalCoil([Math.cos(a) * 0.55, 0.64, Math.sin(a) * 0.55], [Math.cos(a) * 0.55, 0.96, Math.sin(a) * 0.55], 8.5, 0.032, 0.0065, 96));
+    steel.push(G.helicalCoil([Math.cos(a) * 0.52, 0.64, Math.sin(a) * 0.52], [Math.cos(a) * 0.52, 0.93, Math.sin(a) * 0.52], 8.5, 0.032, 0.0065, 96));
   }
 
   const dome = new THREE.SphereGeometry(0.755, 72, 32, 0, Math.PI * 2, 0, Math.PI * 0.46);
@@ -318,8 +318,8 @@ function buildArmillarySphere(mats) {
     G.cyl(0.018, 0.022, 0.36, 18, [0, -0.16, 0]),
   ]);
   const lenses = G.weld([
-    G.cyl(0.052, 0.052, 0.018, 36, [-0.75, 0, 0], [0, 0, Math.PI * 0.5]),
-    G.cyl(0.032, 0.032, 0.018, 28, [0.76, 0, 0], [0, 0, Math.PI * 0.5]),
+    G.cyl(0.055, 0.055, 0.018, 36, [-0.75, 0, 0], [0, 0, Math.PI * 0.5]),
+    G.cyl(0.036, 0.036, 0.018, 28, [0.755, 0, 0], [0, 0, Math.PI * 0.5]),
   ]);
   scope.add(new THREE.Mesh(scopeBrass, mats.guillocheBrass), new THREE.Mesh(lenses, mats.glass));
 

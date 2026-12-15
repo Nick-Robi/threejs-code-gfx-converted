@@ -46,6 +46,7 @@ import * as TeapotGeomMod from "three/examples/jsm/geometries/TeapotGeometry.js"
 import * as OrbitControlsMod from "three/examples/jsm/controls/OrbitControls.js";
 import * as CurveExtrasMod from "three/examples/jsm/curves/CurveExtras.js";
 import * as SimplifyMod from "three/examples/jsm/modifiers/SimplifyModifier.js";
+import * as MeshoptDecoderMod from "three/examples/jsm/libs/meshopt_decoder.module.js";
 
 function normalizeCjs(defVal, ns) {
   const out = Object.assign({}, ns || {}, defVal && typeof defVal === "object" ? defVal : {});
@@ -260,6 +261,7 @@ const ADDON_MODULES = [
   ["controls/OrbitControls.js", OrbitControlsMod],
   ["curves/CurveExtras.js", Object.assign({ Curves: CurveExtrasMod }, CurveExtrasMod)],
   ["modifiers/SimplifyModifier.js", SimplifyMod],
+  ["libs/meshopt_decoder.module.js", MeshoptDecoderMod],
 ];
 
 const VENDOR = {

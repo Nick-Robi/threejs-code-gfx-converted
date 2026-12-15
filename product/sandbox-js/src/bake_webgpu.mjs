@@ -159,7 +159,7 @@ function buildTslAovNodes(mat, hasBakeTangent, hasSourceUv, hasSourceTangent) {
   return { bakeUv, isBasic, baseColorNode, normalOutNode, ormOutNode, emissiveOutNode, coverageOutNode, extraNodes };
 }
 
-const MAX_MRT_TEXELS = 8192 * 8192;
+const MAX_MRT_TEXELS = 4096 * 4096;
 
 function cloneForUvRaster(mat, bakeUv, scaleBiasNode = null) {
   const c = mat.clone();
@@ -191,7 +191,7 @@ export class WebGpuBaker {
     const streamDs = skipJfa && ssaaFactor > 1 && w * h > MAX_RAW_AOV_TEXELS;
     const originBottomLeft = !this.handle.isWebGpuBackend;
     const useTiling = streamDs && (w > MAX_TILE_DIM || h > MAX_TILE_DIM);
-    // WHY(platform): Chromium Dawn D3D12 caps single RGBA32F textures at 2 GiB (8192^2 = 1 GiB; 16384^2 = 4 GiB fails), so tile >8192^2.
+    // WHY(platform): 4K/8K SSAA=2 MRTs (8192^2 RGBA32F = 5.37 GiB) exhaust Windows WDDM VRAM and zero-fill, so tile above 4096^2.
     const canMrt = !useTiling && this.handle.maxColorAttachments >= 5 && this.handle.maxColorAttachmentBytesPerSample >= 80 && !opts.forceMultipass && w * h <= MAX_MRT_TEXELS;
     const { scene, bakeMeshes, disposableGeos } = buildBakeScene(meshes, material);
     const cam = createBakeCamera();

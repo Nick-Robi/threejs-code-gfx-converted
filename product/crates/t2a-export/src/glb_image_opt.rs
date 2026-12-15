@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -10,7 +10,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use t2a_types::{T2aError, T2aResult};
 
-use crate::pixel_ops::{encode_optimized_png_bytes, resize_rgba_box};
+use crate::glb_image_roles::{collect_image_roles, resolve_target_dim};
+use crate::pixel_ops::{
+    encode_optimized_png_bytes, resize_rgba_box, resize_rgba_box_srgb, try_fold_near_constant_4x4,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,40 +26,74 @@ pub struct GlbImageOptReport {
     pub images_reencoded: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlbImageBudget {
+    pub base_color_max: u32,
+    pub normal_max: u32,
+    pub orm_max: u32,
+    pub emissive_max: u32,
+    pub extra_max: u32,
+    pub min_dim: u32,
+    pub fold_near_constant_tol: u8,
+}
+
+impl GlbImageBudget {
+    pub const fn uniform(max_dim: u32) -> Self {
+        Self {
+            base_color_max: max_dim,
+            normal_max: max_dim,
+            orm_max: max_dim,
+            emissive_max: max_dim,
+            extra_max: max_dim,
+            min_dim: max_dim,
+            fold_near_constant_tol: 0,
+        }
+    }
+
+    pub const fn game_2048() -> Self {
+        Self {
+            base_color_max: 2048,
+            normal_max: 2048,
+            orm_max: 1024,
+            emissive_max: 1024,
+            extra_max: 1024,
+            min_dim: 1024,
+            fold_near_constant_tol: 2,
+        }
+    }
+
+    pub const fn web_ktx2() -> Self {
+        Self {
+            base_color_max: 2048,
+            normal_max: 1024,
+            orm_max: 1024,
+            emissive_max: 1024,
+            extra_max: 512,
+            min_dim: 1024,
+            fold_near_constant_tol: 2,
+        }
+    }
+
+    pub const fn roblox_1024() -> Self {
+        Self {
+            base_color_max: 1024,
+            normal_max: 1024,
+            orm_max: 512,
+            emissive_max: 1024,
+            extra_max: 512,
+            min_dim: 1024,
+            fold_near_constant_tol: 2,
+        }
+    }
+}
+
 struct ImageJob<'a> {
     bv_idx: usize,
     raw: &'a [u8],
     is_normal: bool,
-}
-
-fn resolve_tex_image(textures: &[Value], tex_obj: Option<&Value>) -> Option<usize> {
-    let tex_idx = tex_obj?.get("index")?.as_u64()? as usize;
-    textures.get(tex_idx)?.get("source")?.as_u64().map(|s| s as usize)
-}
-
-fn collect_image_roles(root: &Value) -> (BTreeSet<usize>, BTreeSet<usize>) {
-    let mut normals = BTreeSet::new();
-    let mut occlusions = BTreeSet::new();
-    let textures = root.get("textures").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-    let materials = root.get("materials").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-    for mat in materials {
-        if let Some(idx) = resolve_tex_image(textures, mat.get("normalTexture")) {
-            normals.insert(idx);
-        }
-        if let Some(cc_norm) = mat
-            .get("extensions")
-            .and_then(|e| e.get("KHR_materials_clearcoat"))
-            .and_then(|c| c.get("clearcoatNormalTexture"))
-        {
-            if let Some(idx) = resolve_tex_image(textures, Some(cc_norm)) {
-                normals.insert(idx);
-            }
-        }
-        if let Some(idx) = resolve_tex_image(textures, mat.get("occlusionTexture")) {
-            occlusions.insert(idx);
-        }
-    }
-    (normals, occlusions)
+    is_srgb: bool,
+    target_max_dim: u32,
 }
 
 fn png_ihdr_color_type(raw: &[u8]) -> Option<u8> {
@@ -67,20 +104,31 @@ fn png_ihdr_color_type(raw: &[u8]) -> Option<u8> {
     }
 }
 
-fn process_image_job(job: &ImageJob<'_>, max_dim: u32) -> T2aResult<(usize, Option<Vec<u8>>, bool, bool)> {
+fn process_image_job(
+    job: &ImageJob<'_>,
+    fold_near_constant_tol: u8,
+) -> T2aResult<(usize, Option<Vec<u8>>, bool, bool)> {
     let dyn_img = image::load_from_memory_with_format(job.raw, ImageFormat::Png)
         .map_err(|err| T2aError::Export(format!("failed to decode GLB PNG image: {err}")))?;
     let rgba = dyn_img.to_rgba8();
+    if let Some(folded) = try_fold_near_constant_4x4(&rgba, job.is_normal, fold_near_constant_tol) {
+        let encoded = encode_optimized_png_bytes(&folded)?;
+        return Ok((job.bv_idx, Some(encoded), true, true));
+    }
     let (w, h) = rgba.dimensions();
     let orig_ct = png_ihdr_color_type(job.raw);
+    let max_dim = job.target_max_dim;
     if max_dim > 0 && (w > max_dim || h > max_dim) {
         let scale = (max_dim as f64) / (w.max(h) as f64);
         let dst_w = ((w as f64) * scale).round().max(1.0) as u32;
         let dst_h = ((h as f64) * scale).round().max(1.0) as u32;
+        // WHY(spec): sRGB baseColor/emissive maps must average in linear light to avoid gamma-darkening bias during budget downscaling.
         let resized = if job.is_normal {
             resize_rgba_box(&rgba, dst_w, dst_h, true)
+        } else if job.is_srgb {
+            resize_rgba_box_srgb(&rgba, dst_w, dst_h)
         } else {
-            image::imageops::resize(&rgba, dst_w, dst_h, image::imageops::FilterType::Triangle)
+            resize_rgba_box(&rgba, dst_w, dst_h, false)
         };
         let encoded = encode_optimized_png_bytes(&resized)?;
         return Ok((job.bv_idx, Some(encoded), true, true));
@@ -102,17 +150,24 @@ fn push_padded_4(bin: &mut Vec<u8>, bytes: &[u8]) -> usize {
     offset
 }
 
-pub fn optimize_glb_images_bytes(
+pub fn optimize_glb_images_bytes_with_budget(
     glb_bytes: &[u8],
-    max_dim: u32,
+    budget: GlbImageBudget,
 ) -> T2aResult<(Vec<u8>, GlbImageOptReport)> {
     let glb = Glb::from_slice(glb_bytes)
         .map_err(|err| T2aError::Export(format!("invalid GLB container: {err}")))?;
     let mut root: Value = serde_json::from_slice(&glb.json)?;
     let old_bin = glb.bin.as_deref().unwrap_or(&[]);
-    let (normal_imgs, _occlusion_imgs) = collect_image_roles(&root);
+    let image_roles = collect_image_roles(&root, old_bin);
 
-    let images_total = root.get("images").and_then(Value::as_array).map_or(0, Vec::len);
+    let mat_count = root
+        .get("materials")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let images_total = root
+        .get("images")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
     let mut jobs_by_bv: BTreeMap<usize, ImageJob<'_>> = BTreeMap::new();
     if let (Some(images), Some(bvs)) = (
         root.get("images").and_then(Value::as_array),
@@ -136,18 +191,34 @@ pub fn optimize_glb_images_bytes(
             if !is_png {
                 continue;
             }
-            let is_norm = normal_imgs.contains(&img_idx);
+            let meta = image_roles.get(&img_idx);
+            let is_norm = meta.is_some_and(|m| m.is_normal);
+            let is_srgb = meta.is_some_and(|m| m.is_srgb);
+            let target_max_dim = resolve_target_dim(meta, mat_count, &budget);
             jobs_by_bv
                 .entry(bv_idx)
-                .and_modify(|j| j.is_normal |= is_norm)
-                .or_insert(ImageJob { bv_idx, raw, is_normal: is_norm });
+                .and_modify(|j| {
+                    j.is_normal |= is_norm;
+                    j.is_srgb |= is_srgb;
+                    j.target_max_dim = match (j.target_max_dim, target_max_dim) {
+                        (0, _) | (_, 0) => 0,
+                        (a, b) => a.max(b),
+                    };
+                })
+                .or_insert(ImageJob {
+                    bv_idx,
+                    raw,
+                    is_normal: is_norm,
+                    is_srgb,
+                    target_max_dim,
+                });
         }
     }
 
     let jobs: Vec<ImageJob<'_>> = jobs_by_bv.into_values().collect();
     let results = jobs
         .par_iter()
-        .map(|job| process_image_job(job, max_dim))
+        .map(|job| process_image_job(job, budget.fold_near_constant_tol))
         .collect::<T2aResult<Vec<_>>>()?;
 
     let mut replaced_bvs = BTreeMap::new();
@@ -169,7 +240,7 @@ pub fn optimize_glb_images_bytes(
         return Ok((
             glb_bytes.to_vec(),
             GlbImageOptReport {
-                max_dim,
+                max_dim: budget.base_color_max,
                 input_bytes: glb_bytes.len() as u64,
                 output_bytes: glb_bytes.len() as u64,
                 images_total,
@@ -250,7 +321,7 @@ pub fn optimize_glb_images_bytes(
         .to_vec()
         .map_err(|err| T2aError::Export(format!("GLB rebuild failed: {err}")))?;
     let report = GlbImageOptReport {
-        max_dim,
+        max_dim: budget.base_color_max,
         input_bytes: glb_bytes.len() as u64,
         output_bytes: out_bytes.len() as u64,
         images_total,
@@ -260,16 +331,31 @@ pub fn optimize_glb_images_bytes(
     Ok((out_bytes, report))
 }
 
-pub fn optimize_glb_images(
+pub fn optimize_glb_images_bytes(
+    glb_bytes: &[u8],
+    max_dim: u32,
+) -> T2aResult<(Vec<u8>, GlbImageOptReport)> {
+    optimize_glb_images_bytes_with_budget(glb_bytes, GlbImageBudget::uniform(max_dim))
+}
+
+pub fn optimize_glb_images_with_budget(
     input_path: &Path,
     output_path: &Path,
-    max_dim: u32,
+    budget: GlbImageBudget,
 ) -> T2aResult<GlbImageOptReport> {
     let bytes = fs::read(input_path)?;
-    let (out_bytes, report) = optimize_glb_images_bytes(&bytes, max_dim)?;
+    let (out_bytes, report) = optimize_glb_images_bytes_with_budget(&bytes, budget)?;
     if let Some(parent) = output_path.parent() {
         fs::create_dir_all(parent)?;
     }
     fs::write(output_path, &out_bytes)?;
     Ok(report)
+}
+
+pub fn optimize_glb_images(
+    input_path: &Path,
+    output_path: &Path,
+    max_dim: u32,
+) -> T2aResult<GlbImageOptReport> {
+    optimize_glb_images_with_budget(input_path, output_path, GlbImageBudget::uniform(max_dim))
 }

@@ -223,7 +223,7 @@ function buildBonsaiGeometries() {
   const foliageItems: { pos: [number, number, number]; rot: [number, number, number]; scale: number }[] = [];
   for (const [cx, cy, cz, rx, ry] of padCenters) {
     let padCount = 0;
-    for (let attempt = 0; attempt < 1400 && padCount < 64; attempt += 1) {
+    for (let attempt = 0; attempt < 2000 && padCount < 64; attempt += 1) {
       const rad = Math.sqrt(rng()) * rx * 0.82;
       const ang = rng() * Math.PI * 2;
       const rimT = rad / Math.max(0.05, rx);
@@ -232,14 +232,14 @@ function buildBonsaiGeometries() {
       const rot: [number, number, number] = [Math.sin(ang) * rimT * 0.45 + (rng() - 0.5) * 0.45, rng() * Math.PI * 2, -Math.cos(ang) * rimT * 0.45 + (rng() - 0.5) * 0.45];
       const scale = (0.95 - rimT * 0.22) + rng() * 0.38;
       if (shariPoints.some((sp) => distSq3(pos, sp) < 0.075 * 0.075)) continue;
-      if (foliageItems.some((item) => distSq3(pos, item.pos) < 0.092 * 0.092)) continue;
+      if (foliageItems.some((item) => distSq3(pos, item.pos) < 0.112 * 0.112)) continue;
       foliageItems.push({ pos, rot, scale });
       padCount += 1;
     }
   }
 
   const pebbles: { pos: [number, number, number]; scale: [number, number, number] }[] = [];
-  for (let attempt = 0; attempt < 960 && pebbles.length < 96; attempt += 1) {
+  for (let attempt = 0; attempt < 1400 && pebbles.length < 96; attempt += 1) {
     const r = 0.16 + Math.sqrt(rng()) * 0.66;
     const a = rng() * Math.PI * 2;
     const px = Math.cos(a) * r, pz = Math.sin(a) * r * 0.68;
@@ -248,7 +248,7 @@ function buildBonsaiGeometries() {
     const pos: [number, number, number] = [px, h, pz];
     if ((px + 0.42) * (px + 0.42) + (pz - 0.12) * (pz - 0.12) < 0.36 * 0.36) continue;
     if ((px - lx) * (px - lx) + (pz - lz) * (pz - lz) < 0.18 * 0.18) continue;
-    if (pebbles.some((p) => distSq3(pos, p.pos) < 0.068 * 0.068)) continue;
+    if (pebbles.some((p) => distSq3(pos, p.pos) < 0.088 * 0.088)) continue;
     pebbles.push({ pos, scale: [s * 1.25, s * 0.9, s] });
   }
 

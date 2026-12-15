@@ -177,7 +177,20 @@ pub async fn run_conversion_pipeline(
             82.0,
             "Capturing 14 candidate views and running FLIP/IoU/DeltaE00/Normal QA",
         );
-        let cand_dir = req.output_dir.join("qa-work").join("candidate");
+        let qa_work_dir = req.output_dir.join("qa-work");
+        std::fs::create_dir_all(&qa_work_dir)?;
+        let framing_spec = crate::verify_glb::QaFramingSpec {
+            framing_bounds: candidate_framing_bounds,
+            capture_width: req.capture_width,
+            capture_height: req.capture_height,
+            use_web_gpu: session_is_webgpu,
+            disable_synthetic_ao: req.options.bake_ao,
+        };
+        std::fs::write(
+            qa_work_dir.join("qa-framing.json"),
+            serde_json::to_string_pretty(&framing_spec)?,
+        )?;
+        let cand_dir = qa_work_dir.join("candidate");
         let cand_opts = CaptureViewsOptions {
             width: req.capture_width,
             height: req.capture_height,

@@ -1,5 +1,6 @@
 pub mod analyzer;
 mod ast_visitor;
+pub mod design;
 pub mod fixtures;
 pub mod glsl_scan;
 pub mod hash;

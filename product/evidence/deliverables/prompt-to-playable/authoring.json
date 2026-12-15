@@ -1,0 +1,291 @@
+{
+  "checkpoint": "A",
+  "base_sha": "310f5e69b6fb7b9528ecf1686fdebe3d32441fd4",
+  "scope": "Trusted local starters and the public Rust API only. Engine acceptance and visual grading belong to integration.",
+  "verdict": "HOLD",
+  "checks_run": [
+    {
+      "command": "python -IB scripts/check_repository.py",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB scripts/done_contract.py ci-check",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/test_verify_changes.py",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/test_defects.py",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/verify_changes.py --fix",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/verify_changes.py --audit-defects",
+      "exit_code": 0
+    },
+    {
+      "command": "python -B -m unittest discover -s scripts",
+      "exit_code": 0
+    },
+    {
+      "command": "node --test scripts/test_comment_rules.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node scripts/comment_rules.ts --diff HEAD",
+      "exit_code": 0
+    },
+    {
+      "command": "node scripts/comment_rules.ts --strict product/crates/t2a-ir/src/lib.rs product/crates/t2a-ir/src/design/mod.rs product/crates/t2a-ir/src/design/brief.rs product/crates/t2a-ir/src/design/character.js product/crates/t2a-ir/src/design/wardrobe.js product/crates/t2a-ir/src/design/vehicle.js product/crates/t2a-ir/src/design/environment.js product/crates/t2a-ir/tests/design.rs product/sandbox-js/tests/design_character.test.mjs product/sandbox-js/tests/design_vehicle.test.mjs product/sandbox-js/tests/design_environment.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "npm ci --prefix product/sandbox-js --offline",
+      "exit_code": 0
+    },
+    {
+      "command": "node --test product/sandbox-js/tests/*.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --locked --offline -p t2a-ir --test design",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --locked --offline -p t2a-ir",
+      "exit_code": 0
+    }
+  ],
+  "verification": {
+    "checkout": "The defect flags ran from the resolved shared checkout and included concurrent B and C0 records. The offline npm install and full t2a-ir suite ran in a fresh archive of the base with only A files overlaid.",
+    "sandbox_tests": 55,
+    "ir_design_tests": 10,
+    "ir_tests_including_design": 22,
+    "revision_combinations": 81,
+    "revision": "At three heights and builds, three roles and three accessory choices, a primary color edit preserved all other source. Changes to the assembly name were rejected.",
+    "generated_modules": "Each prompt was replayed and revised. Concept and model had only the DETAILED switch changed. Both original and transpiled local modules were executed and extracted. Positions, UVs, hierarchy, material data and skin streams were compared across repeat builds. No zero-area geometry or UV triangles, duplicate mesh names or unnormalized weights were found.",
+    "lint": "The full checkout still reported the original 19 findings in ignored recovered scratch. No findings appeared elsewhere."
+  },
+  "mutations": [
+    {
+      "fault": "invalid custom createScene syntax",
+      "exit_code": 101,
+      "restored_exit": 0
+    },
+    {
+      "fault": "accept an assembly rename during revision",
+      "exit_code": 101,
+      "restored_exit": 0
+    },
+    {
+      "fault": "compare only module lengths",
+      "exit_code": 101,
+      "restored_exit": 0
+    },
+    {
+      "fault": "zero skin weights",
+      "exit_code": 1,
+      "restored_exit": 0
+    },
+    {
+      "fault": "remove front left wheel",
+      "exit_code": 1,
+      "restored_exit": 0
+    },
+    {
+      "fault": "remove workshop floor",
+      "exit_code": 1,
+      "restored_exit": 0
+    },
+    {
+      "fault": "lift tool chest by two millimetres",
+      "exit_code": 1,
+      "restored_exit": 0
+    },
+    {
+      "fault": "restore overlapping wall panels",
+      "exit_code": 1,
+      "restored_exit": 0
+    }
+  ],
+  "contact_probe": "Blender 5.3.1 with the coordinator's inspect-builder.py using the repository asset audit. Concepts used generated trusted source in a disposable archive. Models used inspect-builder.mjs on live templates with pass1 specifications. The probe covers shared edge, coplanar and detached island findings.",
+  "samples": [
+    {
+      "name": "explorer",
+      "prompt": "Tall slim teal explorer with a backpack",
+      "concept": {
+        "source_sha256": "b5d10c54bfe90819f187d033731398838a990a996e5a9f44032737674307a82c",
+        "meshes": 53,
+        "triangles": 8572,
+        "vertices": 6233,
+        "textured_materials": 8,
+        "rigs": 1,
+        "bones": 51,
+        "blended_vertices": 1165,
+        "contact_exit": 0,
+        "overlap_groups": 0,
+        "detached_islands": 0
+      },
+      "model": {
+        "source_sha256": "dad1ee97816b5bce78830f7aac290cac6c2ddce9be7585d238ea615204be8a3e",
+        "meshes": 98,
+        "triangles": 31824,
+        "vertices": 22880,
+        "textured_materials": 8,
+        "rigs": 1,
+        "bones": 51,
+        "blended_vertices": 5459,
+        "contact_exit": 0,
+        "overlap_groups": 0,
+        "detached_islands": 0
+      }
+    },
+    {
+      "name": "pilot",
+      "prompt": "Short broad red pilot with a hat",
+      "concept": {
+        "source_sha256": "3f9dcdde26f11535e7cea912f0fa13e1bd16f6bd867cbf680436a908109deee1",
+        "meshes": 49,
+        "triangles": 6864,
+        "vertices": 4952,
+        "textured_materials": 8,
+        "rigs": 1,
+        "bones": 51,
+        "blended_vertices": 1159,
+        "contact_exit": 0,
+        "overlap_groups": 0,
+        "detached_islands": 0
+      },
+      "model": {
+        "source_sha256": "af7ce3b7080d2851f7ea03136036ada6bb14ce2f1a31a656c5bc350f96947db9",
+        "meshes": 90,
+        "triangles": 26824,
+        "vertices": 19011,
+        "textured_materials": 8,
+        "rigs": 1,
+        "bones": 51,
+        "blended_vertices": 5557,
+        "contact_exit": 0,
+        "overlap_groups": 0,
+        "detached_islands": 0
+      }
+    },
+    {
+      "name": "prop",
+      "prompt": "Orange backpack",
+      "concept": {
+        "source_sha256": "00afef7c56170ab6dec0c57088b5eb57dc0566667b35e9a043b852ed9340ade0",
+        "meshes": 15,
+        "triangles": 2296,
+        "vertices": 1799,
+        "textured_materials": 7,
+        "contact_exit": 0,
+        "overlap_groups": 0,
+        "detached_islands": 0
+      },
+      "model": {
+        "source_sha256": "4896cfa1b0e41b3e10791a14031375b5ca9c8feb4d4c58aa8fb94636380252e0",
+        "meshes": 22,
+        "triangles": 7592,
+        "vertices": 5786,
+        "textured_materials": 7,
+        "contact_exit": 0,
+        "overlap_groups": 0,
+        "detached_islands": 0
+      }
+    },
+    {
+      "name": "vehicle",
+      "prompt": "Blue sports car",
+      "concept": {
+        "source_sha256": "b870a9202a75e22e6261eb841a9fc616560ac76b3454ce2dd7f3f0b360f9eaf6",
+        "meshes": 54,
+        "triangles": 11688,
+        "vertices": 8226,
+        "textured_materials": 8,
+        "contact_exit": 1,
+        "overlap_groups": 0,
+        "detached_islands": 5
+      },
+      "model": {
+        "source_sha256": "a7eac3c35ab02db3846c9f15054dc4c1cd7fe2c029fc0277040124ee1800191f",
+        "meshes": 131,
+        "triangles": 38192,
+        "vertices": 26026,
+        "textured_materials": 8,
+        "contact_exit": 1,
+        "overlap_groups": 1,
+        "detached_islands": 23
+      }
+    },
+    {
+      "name": "room",
+      "prompt": "Green abandoned industrial workshop",
+      "concept": {
+        "source_sha256": "94583d2ef09d3b78bf454a9172156f7c63afa81286ec2b1a36fa99fc608061d0",
+        "meshes": 31,
+        "triangles": 3060,
+        "vertices": 4667,
+        "textured_materials": 7,
+        "contact_exit": 0,
+        "overlap_groups": 0,
+        "detached_islands": 0
+      },
+      "model": {
+        "source_sha256": "cf0dc58998018884bddb171993c3f83cd31d33050a2ce1e325728c8894bb5bfc",
+        "meshes": 81,
+        "triangles": 18652,
+        "vertices": 25101,
+        "textured_materials": 8,
+        "contact_exit": 0,
+        "overlap_groups": 0,
+        "detached_islands": 0
+      }
+    }
+  ],
+  "open_work": {
+    "owner": "Wave C",
+    "vehicle_concept_detached": [
+      "Mouth",
+      "LightBridge",
+      "Daylight_L",
+      "Duct_R",
+      "Brake_RL"
+    ],
+    "vehicle_model_detached": [
+      "Mouth",
+      "LightBridge",
+      "DeckLouvers",
+      "DeckLouvers",
+      "DeckLouvers",
+      "DeckLouvers",
+      "NoseInlay",
+      "TailInlay",
+      "HoodVent_L",
+      "FinLight_L0",
+      "FinLight_L1",
+      "Vane_L1",
+      "FinLight_L2",
+      "Duct_R",
+      "HoodVent_R",
+      "FinLight_R0",
+      "FinLight_R1",
+      "FinLight_R2",
+      "Rotor_FR",
+      "Brake_RL",
+      "Brake_RR",
+      "Pinstripe_RR",
+      "Rotor_RR"
+    ],
+    "vehicle_model_overlap": [
+      "Coachwork",
+      "Steering"
+    ],
+    "remaining": "Repair vehicle contacts, run both probes again and record the category defects. Existing local checks do not prove engine import or final visual quality."
+  }
+}

@@ -1,13 +1,7 @@
 use egui::text::{ByteIndex, LayoutJob, LayoutSection, TextFormat};
 use egui::{Color32, FontId};
 
-use crate::theme::{ICE, TEXT_PRIMARY};
-
-pub const SYNTAX_KEYWORD: Color32 = Color32::from_rgb(226, 149, 100);
-pub const SYNTAX_STRING: Color32 = Color32::from_rgb(124, 196, 154);
-pub const SYNTAX_NUMBER: Color32 = Color32::from_rgb(240, 188, 104);
-pub const SYNTAX_COMMENT: Color32 = Color32::from_rgb(108, 116, 132);
-pub const SYNTAX_PUNCTUATION: Color32 = Color32::from_rgb(145, 153, 168);
+use crate::theme::{StudioPalette, PALETTE_LIGHT};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyntaxTokenKind {
@@ -251,16 +245,20 @@ pub fn tokenize_code_spans(code: &str) -> Vec<SyntaxSpan> {
     spans
 }
 
-pub fn color_for_token(kind: SyntaxTokenKind) -> Color32 {
+pub fn color_for_token_in_theme(kind: SyntaxTokenKind, p: &StudioPalette) -> Color32 {
     match kind {
-        SyntaxTokenKind::Keyword => SYNTAX_KEYWORD,
-        SyntaxTokenKind::ThreeOrTsl => ICE,
-        SyntaxTokenKind::StringLit => SYNTAX_STRING,
-        SyntaxTokenKind::NumberLit => SYNTAX_NUMBER,
-        SyntaxTokenKind::Comment => SYNTAX_COMMENT,
-        SyntaxTokenKind::Punctuation => SYNTAX_PUNCTUATION,
-        SyntaxTokenKind::Identifier | SyntaxTokenKind::Whitespace => TEXT_PRIMARY,
+        SyntaxTokenKind::Keyword => p.syntax_keyword,
+        SyntaxTokenKind::ThreeOrTsl => p.syntax_three_tsl,
+        SyntaxTokenKind::StringLit => p.syntax_string,
+        SyntaxTokenKind::NumberLit => p.syntax_number,
+        SyntaxTokenKind::Comment => p.syntax_comment,
+        SyntaxTokenKind::Punctuation => p.syntax_punctuation,
+        SyntaxTokenKind::Identifier | SyntaxTokenKind::Whitespace => p.syntax_identifier,
     }
+}
+
+pub fn color_for_token(kind: SyntaxTokenKind) -> Color32 {
+    color_for_token_in_theme(kind, &PALETTE_LIGHT)
 }
 
 fn append_no_ligature(job: &mut LayoutJob, text: &str, fmt: TextFormat) {
@@ -297,13 +295,18 @@ pub fn mono_no_ligature_layout_job(text: &str, font_size: f32, color: Color32, w
     job
 }
 
-pub fn highlight_code_layout_job(code: &str, font_size: f32, wrap_width: f32) -> LayoutJob {
+pub fn highlight_code_layout_job_with_palette(
+    code: &str,
+    font_size: f32,
+    wrap_width: f32,
+    p: &StudioPalette,
+) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = wrap_width;
     let font_id = FontId::monospace(font_size);
 
     for span in tokenize_code_spans(code) {
-        let color = color_for_token(span.kind);
+        let color = color_for_token_in_theme(span.kind, p);
         let italics = span.kind == SyntaxTokenKind::Comment;
         let fmt = TextFormat {
             font_id: font_id.clone(),
@@ -319,4 +322,8 @@ pub fn highlight_code_layout_job(code: &str, font_size: f32, wrap_width: f32) ->
         }
     }
     job
+}
+
+pub fn highlight_code_layout_job(code: &str, font_size: f32, wrap_width: f32) -> LayoutJob {
+    highlight_code_layout_job_with_palette(code, font_size, wrap_width, &PALETTE_LIGHT)
 }

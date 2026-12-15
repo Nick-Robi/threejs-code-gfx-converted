@@ -2,52 +2,62 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use egui::{CentralPanel, Color32, CornerRadius, Frame, Margin, Panel, Stroke, Ui};
+use egui::{CentralPanel, Color32, CornerRadius, Frame, Margin, Panel, Pos2, Rect, Stroke, Ui};
 
+use crate::activity_bar::{show_activity_bar, show_fixtures_browser, show_history_browser};
 use crate::backend::StudioBackend;
 use crate::code_pane::show_code_pane;
+use crate::command_palette::show_command_palette;
+use crate::console_drawer::{show_console_drawer, show_status_bar};
+use crate::dialogs::{
+    show_about_modal, show_confirm_prompt, show_new_script_modal, show_shortcuts_modal,
+};
 use crate::diff_pane::show_diff_pane;
 use crate::fonts::{text_body, text_medium};
+use crate::menu_bar::{handle_global_shortcuts, show_menu_bar};
 use crate::modals::show_colab_modal;
 use crate::outputs_pane::show_outputs_pane;
 use crate::pipeline_rail::show_pipeline_rail_and_tabs;
 use crate::right_pane::show_right_pane;
-use crate::state::{StudioState, WorkbenchTab};
+use crate::scene_tree_pane::show_scene_tree_pane;
+use crate::settings_modal::show_settings_modal;
+use crate::state::{LeftActivityTab, StudioState, WorkbenchTab};
 use crate::theme::{
-    apply_dcc_theme, canvas_frame, header_frame, panel_frame, AMBER_WARN, AMBER_WARN_BG,
-    BG_ELEVATED, BORDER, CRIMSON, CRIMSON_BG, ICE, TEXT_MUTED,
+    activity_bar_frame, apply_studio_theme, canvas_frame, menu_bar_frame, palette_for,
+    side_panel_frame, status_bar_frame, toolbar_frame, StudioPalette, ThemeGrade,
 };
 use crate::top_bar::{show_hardware_popover, show_top_bar};
 use crate::uv_pane::show_uv_pane;
 use crate::viewport_pane::show_3d_viewport_pane;
 use crate::wgpu_callback::ViewportGpuResources;
 
-fn render_status_banner(ui: &mut Ui, state: &mut StudioState) {
+fn render_status_banner(ui: &mut Ui, state: &mut StudioState, p: &StudioPalette) {
     let Some(msg) = state.status_banner.clone() else {
         return;
     };
     let lower = msg.to_ascii_lowercase();
-    let (bg, border, fg) = if lower.contains("fail") || lower.contains("error") {
-        (CRIMSON_BG, CRIMSON.linear_multiply(0.65), CRIMSON)
+    let (bg, border, rail, fg) = if lower.contains("fail") || lower.contains("error") {
+        (p.fail_bg, p.fail_border, p.fail, p.fail)
     } else if lower.contains("warn") || lower.contains("cancel") {
-        (AMBER_WARN_BG, AMBER_WARN.linear_multiply(0.65), AMBER_WARN)
+        (p.warn_bg, p.warn_border, p.warn, p.warn)
     } else {
-        (BG_ELEVATED, BORDER, ICE)
+        (p.accent_tint, p.border, p.accent, p.ink_primary)
     };
     let mut dismiss = false;
-    Frame::NONE
+    let resp = Frame::NONE
         .fill(bg)
         .stroke(Stroke::new(1.0, border))
-        .corner_radius(CornerRadius::same(5))
-        .inner_margin(Margin::symmetric(10, 4))
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(Margin::symmetric(12, 5))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
+                ui.add_space(4.0);
                 ui.label(text_body(&msg, 12.0, fg));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add(
-                            egui::Button::new(text_medium("Dismiss", 11.5, TEXT_MUTED))
+                            egui::Button::new(text_medium("Dismiss", 11.5, p.ink_muted))
                                 .fill(Color32::TRANSPARENT)
                                 .stroke(Stroke::NONE),
                         )
@@ -57,57 +67,101 @@ fn render_status_banner(ui: &mut Ui, state: &mut StudioState) {
                     }
                 });
             });
-        });
+        })
+        .response;
+    let r = resp.rect;
+    let rail_rect = Rect::from_min_max(
+        Pos2::new(r.left() + 1.0, r.top() + 2.0),
+        Pos2::new(r.left() + 3.5, r.bottom() - 2.0),
+    );
+    ui.painter().rect_filled(rail_rect, CornerRadius::same(1), rail);
     if dismiss {
         state.status_banner = None;
     }
 }
 
 pub fn render_workbench_ui(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
+    let want_dark = state.theme_grade == ThemeGrade::Dark;
+    if ui.style().visuals.dark_mode != want_dark {
+        apply_studio_theme(ui.ctx(), state.theme_grade);
+    }
+    handle_global_shortcuts(ui.ctx(), state, backend);
+    if state.show_history && (state.left_activity != LeftActivityTab::History || !state.show_left_panel) {
+        state.left_activity = LeftActivityTab::History;
+        state.show_left_panel = true;
+    }
+
+    let p = palette_for(state.theme_grade);
     let total_w = ui.available_width();
-    let left_default = if total_w < 1200.0 { 286.0 } else { 372.0 };
-    let right_default = if total_w < 1200.0 { 286.0 } else { 334.0 };
+    let left_default = if total_w < 1200.0 { 268.0 } else { 352.0 };
+    let right_default = if total_w < 1200.0 { 264.0 } else { 318.0 };
 
-    Panel::top("t2a_top_header")
+    Panel::top("t2a_menu_bar")
+        .exact_size(28.0)
+        .frame(menu_bar_frame(p))
+        .show(ui, |ui| show_menu_bar(ui, state, backend));
+
+    Panel::top("t2a_main_toolbar")
+        .exact_size(40.0)
+        .frame(toolbar_frame(p))
+        .show(ui, |ui| show_top_bar(ui, state, backend));
+
+    Panel::bottom("t2a_status_bar")
+        .exact_size(26.0)
+        .frame(status_bar_frame(p))
+        .show(ui, |ui| show_status_bar(ui, state));
+
+    Panel::left("t2a_activity_bar")
         .exact_size(44.0)
-        .frame(header_frame())
-        .show(ui, |ui| {
-            show_top_bar(ui, state, backend);
-        });
+        .frame(activity_bar_frame(p))
+        .show(ui, |ui| show_activity_bar(ui, state, backend));
 
-    Panel::left("t2a_left_code_pane")
-        .resizable(true)
-        .default_size(left_default)
-        .min_size(250.0)
-        .max_size(500.0)
-        .frame(panel_frame())
-        .show(ui, |ui| {
-            show_code_pane(ui, state);
-        });
+    if state.show_left_panel {
+        Panel::left("t2a_left_sidebar")
+            .resizable(true)
+            .default_size(left_default)
+            .min_size(236.0)
+            .max_size(490.0)
+            .frame(side_panel_frame(p))
+            .show(ui, |ui| match state.left_activity {
+                LeftActivityTab::Code => show_code_pane(ui, state),
+                LeftActivityTab::Fixtures => show_fixtures_browser(ui, state),
+                LeftActivityTab::Scene => show_scene_tree_pane(ui, state),
+                LeftActivityTab::History => show_history_browser(ui, state, backend),
+            });
+    }
 
-    Panel::right("t2a_right_controls_pane")
-        .resizable(true)
-        .default_size(right_default)
-        .min_size(268.0)
-        .max_size(440.0)
-        .frame(panel_frame())
-        .show(ui, |ui| {
-            show_right_pane(ui, state, backend);
-        });
+    if state.show_right_panel {
+        Panel::right("t2a_right_inspector")
+            .resizable(true)
+            .default_size(right_default)
+            .min_size(252.0)
+            .max_size(420.0)
+            .frame(side_panel_frame(p))
+            .show(ui, |ui| show_right_pane(ui, state, backend));
+    }
+
+    if state.show_console_drawer {
+        Panel::bottom("t2a_console_drawer")
+            .resizable(true)
+            .default_size(144.0)
+            .min_size(96.0)
+            .max_size(280.0)
+            .frame(side_panel_frame(p))
+            .show(ui, |ui| show_console_drawer(ui, state));
+    }
 
     CentralPanel::default()
-        .frame(canvas_frame())
+        .frame(canvas_frame(p))
         .show(ui, |ui| {
             show_pipeline_rail_and_tabs(ui, state);
             if state.status_banner.is_some() {
                 ui.add_space(6.0);
-                render_status_banner(ui, state);
+                render_status_banner(ui, state, p);
             }
             ui.add_space(8.0);
             match state.active_tab {
-                WorkbenchTab::Viewport3D | WorkbenchTab::SkeletonXRay => {
-                    show_3d_viewport_pane(ui, state);
-                }
+                WorkbenchTab::Viewport3D | WorkbenchTab::SkeletonXRay => show_3d_viewport_pane(ui, state),
                 WorkbenchTab::ParityDiff => show_diff_pane(ui, state),
                 WorkbenchTab::UvAtlasPbr => show_uv_pane(ui, state),
                 WorkbenchTab::OutputsRecipe => show_outputs_pane(ui, state),
@@ -116,6 +170,12 @@ pub fn render_workbench_ui(ui: &mut Ui, state: &mut StudioState, backend: &Studi
 
     show_hardware_popover(ui.ctx(), state, backend);
     show_colab_modal(ui.ctx(), state);
+    show_settings_modal(ui.ctx(), state);
+    show_new_script_modal(ui.ctx(), state);
+    show_shortcuts_modal(ui.ctx(), state);
+    show_about_modal(ui.ctx(), state);
+    show_command_palette(ui.ctx(), state, backend);
+    show_confirm_prompt(ui.ctx(), state);
 }
 
 pub struct StudioLaunchConfig {
@@ -131,8 +191,7 @@ pub struct StudioApp {
 
 impl StudioApp {
     pub fn new(cc: &eframe::CreationContext<'_>, cfg: StudioLaunchConfig) -> Self {
-        apply_dcc_theme(&cc.egui_ctx);
-
+        apply_studio_theme(&cc.egui_ctx, ThemeGrade::Light);
         if let Some(ref rs) = cc.wgpu_render_state {
             let gpu_res = ViewportGpuResources::new(
                 Arc::new(rs.device.clone()),
@@ -141,7 +200,6 @@ impl StudioApp {
             );
             rs.renderer.write().callback_resources.insert(gpu_res);
         }
-
         let backend = StudioBackend::new(cfg.data_dir);
         let mut state = StudioState::new(cfg.initial_fixture.as_deref());
         if let Some(ref dir) = cfg.initial_job_dir {
@@ -150,7 +208,6 @@ impl StudioApp {
         state.probe_in_flight = true;
         backend.spawn_probe();
         backend.spawn_refresh_history();
-
         Self { state, backend }
     }
 

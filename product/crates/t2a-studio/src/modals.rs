@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use egui::{
-    Align2, Area, Color32, ComboBox, CornerRadius, Frame, Id, Margin, Order, Pos2, ScrollArea,
-    Sense, Stroke, TextEdit, Vec2, Window,
+    Align2, Area, Color32, ComboBox, CornerRadius, Frame, Id, Margin, Order, Pos2, Rect,
+    ScrollArea, Sense, Stroke, TextEdit, Vec2, Window,
 };
 use t2a_ir::GoldFixtureDescriptor;
 use t2a_runtime::{ColabBatchScriptOutput, ColabBatchScriptRequest, ColabOffloadAdapter};
@@ -12,8 +12,7 @@ use crate::fonts::{text_body, text_medium, text_mono, text_mono_medium};
 use crate::state::StudioState;
 use crate::syntax::mono_no_ligature_layout_job;
 use crate::theme::{
-    bronze_cta_button, AMBER_WARN, BG_CODE, BG_ELEVATED, BORDER, BRONZE, BRONZE_TINT, CRIMSON,
-    EMERALD, ICE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    palette_for, primary_cta_button, segmented_button, segmented_track_frame,
 };
 
 #[derive(Debug, Clone)]
@@ -83,15 +82,21 @@ pub fn show_colab_modal(ctx: &egui::Context, state: &mut StudioState) {
         state.colab_modal.open = false;
         return;
     }
+    let p = palette_for(state.theme_grade);
 
     let screen = ctx.content_rect();
+    let scrim = if p.is_dark {
+        Color32::from_rgba_unmultiplied(6, 7, 9, 172)
+    } else {
+        Color32::from_rgba_unmultiplied(11, 12, 14, 108)
+    };
     Area::new(Id::NULL.with("t2a_colab_modal_backdrop"))
         .order(Order::Middle)
         .fade_in(false)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(rect, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(6, 7, 9, 168));
+            ui.painter().rect_filled(rect, CornerRadius::ZERO, scrim);
         });
 
     let mut open = state.colab_modal.open;
@@ -103,6 +108,7 @@ pub fn show_colab_modal(ctx: &egui::Context, state: &mut StudioState) {
     );
     Window::new("Colab Ephemeral G4 / L4 Batch Offload")
         .open(&mut open)
+        .collapsible(false)
         .order(Order::Foreground)
         .fade_in(false)
         .resizable(true)
@@ -110,22 +116,37 @@ pub fn show_colab_modal(ctx: &egui::Context, state: &mut StudioState) {
         .default_pos(centered_pos)
         .pivot(Align2::LEFT_TOP)
         .show(ctx, |ui| {
-            ui.label(text_body(
-                "Policy: Ephemeral colab-safe-run only (cpu | T4 | L4 | G4). A100/H100 blocked; --keep & tunnels forbidden.",
-                12.0,
-                AMBER_WARN,
-            ));
-            ui.add_space(8.0);
+            let banner_resp = Frame::NONE
+                .fill(p.warn_bg)
+                .stroke(Stroke::new(1.0, p.warn_border))
+                .corner_radius(CornerRadius::same(4))
+                .inner_margin(Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.label(text_body(
+                        "Policy: Ephemeral colab-safe-run only (cpu | T4 | L4 | G4). A100/H100 blocked; --keep & tunnels forbidden.",
+                        12.0,
+                        p.warn,
+                    ));
+                })
+                .response;
+            let br = banner_resp.rect;
+            ui.painter().rect_filled(
+                Rect::from_min_max(Pos2::new(br.left() + 1.0, br.top() + 2.0), Pos2::new(br.left() + 3.0, br.bottom() - 2.0)),
+                CornerRadius::same(1),
+                p.warn,
+            );
+            ui.add_space(10.0);
 
             let mut dirty = false;
             egui::Grid::new("colab_modal_grid")
                 .num_columns(2)
                 .spacing([12.0, 8.0])
                 .show(ui, |ui| {
-                    ui.label(text_body("Colab GPU Tier", 12.5, TEXT_MUTED));
+                    ui.label(text_body("Colab GPU Tier", 12.5, p.ink_muted));
                     ComboBox::from_id_salt("colab_gpu_tier")
                         .width(250.0)
-                        .selected_text(text_medium(&state.colab_modal.gpu_tier, 12.5, TEXT_PRIMARY))
+                        .selected_text(text_medium(&state.colab_modal.gpu_tier, 12.5, p.ink_primary))
                         .show_ui(ui, |ui| {
                             for (code, label) in [
                                 ("G4", "G4 Blackwell (96 GB · ~8.5 CU/hr)"),
@@ -134,7 +155,7 @@ pub fn show_colab_modal(ctx: &egui::Context, state: &mut StudioState) {
                                 ("cpu", "CPU Linux Smoke (~0.1 CU/hr)"),
                             ] {
                                 if ui
-                                    .selectable_label(state.colab_modal.gpu_tier == code, text_body(label, 12.0, TEXT_PRIMARY))
+                                    .selectable_label(state.colab_modal.gpu_tier == code, text_body(label, 12.0, p.ink_primary))
                                     .clicked()
                                 {
                                     state.colab_modal.gpu_tier = code.to_string();
@@ -144,63 +165,48 @@ pub fn show_colab_modal(ctx: &egui::Context, state: &mut StudioState) {
                         });
                     ui.end_row();
 
-                    ui.label(text_body("Bake Resolution", 12.5, TEXT_MUTED));
-                    ui.horizontal(|ui| {
-                        for res in [
-                            TextureResolution::Res1024,
-                            TextureResolution::Res2048,
-                            TextureResolution::Res4096,
-                            TextureResolution::Res8192,
-                        ] {
-                            let active = state.colab_modal.resolution == res;
-                            if ui
-                                .add(
-                                    egui::Button::new(text_mono_medium(
-                                        format!("{}px", res.pixels()),
-                                        12.0,
-                                        if active { BRONZE } else { TEXT_SECONDARY },
-                                    ))
-                                    .fill(if active { BRONZE_TINT } else { BG_ELEVATED })
-                                    .stroke(Stroke::new(1.0, if active { BRONZE } else { BORDER }))
-                                    .corner_radius(CornerRadius::same(4)),
-                                )
-                                .clicked()
-                            {
-                                state.colab_modal.resolution = res;
-                                dirty = true;
+                    ui.label(text_body("Bake Resolution", 12.5, p.ink_muted));
+                    segmented_track_frame(p).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            for res in [
+                                TextureResolution::Res1024,
+                                TextureResolution::Res2048,
+                                TextureResolution::Res4096,
+                                TextureResolution::Res8192,
+                            ] {
+                                let active = state.colab_modal.resolution == res;
+                                if segmented_button(ui, p, &format!("{}px", res.pixels()), active, 54.0).clicked() {
+                                    state.colab_modal.resolution = res;
+                                    dirty = true;
+                                }
                             }
-                        }
+                        });
                     });
                     ui.end_row();
 
-                    ui.label(text_body("SSAA & AO", 12.5, TEXT_MUTED));
+                    ui.label(text_body("SSAA & AO", 12.5, p.ink_muted));
                     ui.horizontal(|ui| {
-                        for s in [SsaaFactor::X1, SsaaFactor::X2, SsaaFactor::X4] {
-                            let active = state.colab_modal.ssaa == s;
-                            if ui
-                                .add(
-                                    egui::Button::new(text_mono_medium(
-                                        format!("{}x", s.multiplier()),
-                                        12.0,
-                                        if active { BRONZE } else { TEXT_SECONDARY },
-                                    ))
-                                    .fill(if active { BRONZE_TINT } else { BG_ELEVATED })
-                                    .stroke(Stroke::new(1.0, if active { BRONZE } else { BORDER }))
-                                    .corner_radius(CornerRadius::same(4)),
-                                )
-                                .clicked()
-                            {
-                                state.colab_modal.ssaa = s;
-                                dirty = true;
-                            }
-                        }
-                        if ui.checkbox(&mut state.colab_modal.bake_ao, text_body("GPU BVH AO", 12.0, TEXT_PRIMARY)).changed() {
+                        segmented_track_frame(p).show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                for s in [SsaaFactor::X1, SsaaFactor::X2, SsaaFactor::X4] {
+                                    let active = state.colab_modal.ssaa == s;
+                                    if segmented_button(ui, p, &format!("{}x", s.multiplier()), active, 36.0).clicked() {
+                                        state.colab_modal.ssaa = s;
+                                        dirty = true;
+                                    }
+                                }
+                            });
+                        });
+                        ui.add_space(6.0);
+                        if ui.checkbox(&mut state.colab_modal.bake_ao, text_body("GPU BVH AO", 12.0, p.ink_primary)).changed() {
                             dirty = true;
                         }
                     });
                     ui.end_row();
 
-                    ui.label(text_body("Timeout (sec)", 12.5, TEXT_MUTED));
+                    ui.label(text_body("Timeout (sec)", 12.5, p.ink_muted));
                     if ui
                         .add(egui::DragValue::new(&mut state.colab_modal.timeout_sec).range(60..=3600).speed(30))
                         .changed()
@@ -211,12 +217,12 @@ pub fn show_colab_modal(ctx: &egui::Context, state: &mut StudioState) {
                 });
 
             ui.add_space(8.0);
-            ui.label(text_medium("Fixtures in Batch", 12.5, TEXT_MUTED));
+            ui.label(text_medium("Fixtures in Batch", 12.5, p.ink_muted));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
                 for desc in &fixtures {
                     let mut checked = state.colab_modal.selected_fixtures.contains(&desc.id);
-                    if ui.checkbox(&mut checked, text_body(&desc.id, 12.0, TEXT_PRIMARY)).changed() {
+                    if ui.checkbox(&mut checked, text_body(&desc.id, 12.0, p.ink_primary)).changed() {
                         if checked {
                             state.colab_modal.selected_fixtures.insert(desc.id.clone());
                         } else {
@@ -233,13 +239,13 @@ pub fn show_colab_modal(ctx: &egui::Context, state: &mut StudioState) {
 
             ui.add_space(8.0);
             if let Some(ref err) = state.colab_modal.error {
-                ui.label(text_body(err, 12.0, CRIMSON));
+                ui.label(text_body(err, 12.0, p.fail));
             }
             if let Some(ref out) = state.colab_modal.preview {
                 ui.label(text_mono_medium(
                     format!("Est. {:.1} CU/hr  ·  Outbox: {}", out.estimated_cu_per_hour, out.outbox_path),
                     11.5,
-                    ICE,
+                    p.signal,
                 ));
                 ui.add_space(6.0);
                 let mut script_preview = format!(
@@ -247,15 +253,15 @@ pub fn show_colab_modal(ctx: &egui::Context, state: &mut StudioState) {
                     out.command, out.powershell_script
                 );
                 Frame::NONE
-                    .fill(BG_CODE)
-                    .stroke(Stroke::new(1.0, BORDER))
+                    .fill(p.bg_code)
+                    .stroke(Stroke::new(1.0, p.border))
                     .corner_radius(CornerRadius::same(6))
                     .inner_margin(Margin::same(8))
                     .show(ui, |ui| {
                         ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
                             let wrap_w = ui.available_width().max(240.0);
                             let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
-                                let job = mono_no_ligature_layout_job(text.as_str(), 12.0, TEXT_PRIMARY, wrap_w);
+                                let job = mono_no_ligature_layout_job(text.as_str(), 12.0, p.ink_primary, wrap_w);
                                 ui.fonts_mut(|f| f.layout_job(job))
                             };
                             ui.add(
@@ -272,7 +278,7 @@ pub fn show_colab_modal(ctx: &egui::Context, state: &mut StudioState) {
                 ui.add_space(10.0);
                 let cmd_clone = out.command.clone();
                 ui.horizontal(|ui| {
-                    if bronze_cta_button(ui, "Save Batch Bundle").clicked() {
+                    if primary_cta_button(ui, p, "Save Batch Bundle").clicked() {
                         if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                             let adapter = ColabOffloadAdapter::default();
                             match adapter.write_batch_bundle(&dir, &state.colab_modal.build_request()) {
@@ -293,11 +299,11 @@ pub fn show_colab_modal(ctx: &egui::Context, state: &mut StudioState) {
                     }
                     if ui
                         .add(
-                            egui::Button::new(text_medium("Copy colab-safe-run Command", 12.0, TEXT_PRIMARY))
-                                .fill(BG_ELEVATED)
-                                .stroke(Stroke::new(1.0, BORDER))
-                                .corner_radius(CornerRadius::same(5))
-                                .min_size(Vec2::new(0.0, 28.0)),
+                            egui::Button::new(text_medium("Copy colab-safe-run Command", 12.0, p.ink_primary))
+                                .fill(p.bg_card)
+                                .stroke(Stroke::new(1.0, p.border))
+                                .corner_radius(CornerRadius::same(4))
+                                .min_size(Vec2::new(0.0, 30.0)),
                         )
                         .clicked()
                     {
@@ -310,14 +316,14 @@ pub fn show_colab_modal(ctx: &egui::Context, state: &mut StudioState) {
 
             if let Some(ref msg) = state.colab_modal.status_msg {
                 ui.add_space(6.0);
-                let col = if state.colab_modal.status_is_error { CRIMSON } else { EMERALD };
+                let col = if state.colab_modal.status_is_error { p.fail } else { p.pass };
                 ui.label(text_body(msg, 12.0, col));
             }
             ui.add_space(4.0);
             ui.label(text_mono(
                 "Verify 0 active sessions via `colab-guard status` after batch completion.",
                 11.5,
-                TEXT_MUTED,
+                p.ink_muted,
             ));
         });
     state.colab_modal.open = open;

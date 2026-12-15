@@ -1,5 +1,5 @@
 use egui::{
-    Align2, Color32, ComboBox, CornerRadius, Frame, Margin, Pos2, Rect, Sense, Stroke, StrokeKind,
+    Align2, Color32, ComboBox, CornerRadius, Margin, Pos2, Rect, Sense, Stroke, StrokeKind,
     TextureOptions, Ui, Vec2,
 };
 use t2a_gpu::LoadedGlbScene;
@@ -8,8 +8,7 @@ use crate::channel_ops::{isolate_rgba_channel, truncate_chars, ChannelIsolation,
 use crate::fonts::{font_body, font_medium, text_body, text_medium, text_mono_medium};
 use crate::state::StudioState;
 use crate::theme::{
-    tab_button, BG_CANVAS, BG_ELEVATED, BG_HOVER, BG_PANEL, BG_SURFACE, BORDER, BORDER_STRONG,
-    BRONZE, BRONZE_TINT, EMERALD, ICE, IMAGE_OUTLINE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    card_frame, palette_for, segmented_button, segmented_track_frame, StudioPalette,
 };
 
 fn paint_uv_wireframe(
@@ -28,7 +27,7 @@ fn paint_uv_wireframe(
         return;
     }
     let stride = (tri_total / 4_500).max(1);
-    let wire_stroke = Stroke::new(0.85, Color32::from_rgba_unmultiplied(125, 180, 216, 175));
+    let wire_stroke = Stroke::new(0.85, Color32::from_rgba_unmultiplied(150, 210, 245, 190));
     let to_screen = |uv: [f32; 2]| -> Pos2 {
         Pos2::new(
             img_rect.left() + uv[0].clamp(0.0, 1.0) * img_rect.width(),
@@ -60,22 +59,42 @@ fn paint_uv_wireframe(
 
 fn material_swatch_chip(
     ui: &mut Ui,
+    p: &StudioPalette,
     swatch: [u8; 4],
     label: &str,
     selected: bool,
     tooltip: &str,
 ) -> egui::Response {
+    let fg = if selected { p.ink_fill_text } else if p.is_dark { p.ink_secondary } else { p.ink_primary };
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_string(), font_medium(12.0), TEXT_PRIMARY);
+        .layout_no_wrap(label.to_string(), font_medium(12.0), fg);
     let size = Vec2::new(9.0 + 9.0 + 6.0 + galley.rect.width() + 10.0, 26.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let fill = if selected { BRONZE_TINT } else if resp.hovered() { BG_HOVER } else { BG_ELEVATED };
-    let border = if selected { BRONZE } else if resp.hovered() { BORDER_STRONG } else { BORDER };
-    let fg = if selected { TEXT_PRIMARY } else { TEXT_SECONDARY };
+    let fill = if selected {
+        p.ink_fill
+    } else if resp.hovered() {
+        p.bg_hover
+    } else {
+        p.bg_card
+    };
+    let border = if selected {
+        p.ink_fill
+    } else if resp.hovered() {
+        p.border_strong
+    } else {
+        p.border
+    };
+    let text_col = if selected {
+        p.ink_fill_text
+    } else if resp.hovered() {
+        p.ink_primary
+    } else {
+        p.ink_secondary
+    };
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(5), fill);
-    painter.rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, border), StrokeKind::Inside);
+    painter.rect_filled(rect, CornerRadius::same(4), fill);
+    painter.rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, border), StrokeKind::Inside);
 
     let dot_center = Pos2::new(rect.left() + 13.0, rect.center().y);
     let swatch_col = Color32::from_rgba_unmultiplied(swatch[0], swatch[1], swatch[2], 255);
@@ -83,65 +102,60 @@ fn material_swatch_chip(
     painter.circle_stroke(
         dot_center,
         4.2,
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 68)),
+        Stroke::new(1.0, if selected && !p.is_dark { Color32::from_rgba_unmultiplied(255, 255, 255, 110) } else { p.border_strong }),
     );
     painter.galley(
         Pos2::new(rect.left() + 23.0, rect.center().y - galley.rect.height() * 0.5),
         galley,
-        fg,
+        text_col,
     );
     resp.on_hover_text(tooltip)
 }
 
-fn stat_pair(ui: &mut Ui, key: &str, val: &str, color: Color32) -> egui::Response {
+fn stat_pair(ui: &mut Ui, p: &StudioPalette, key: &str, val: &str, color: Color32) -> egui::Response {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        ui.label(text_body(key, 11.5, TEXT_MUTED));
+        ui.label(text_body(key, 11.5, p.ink_muted));
         ui.label(text_mono_medium(val, 12.0, color));
     })
     .response
 }
 
-fn render_atlas_stats_hud(ui: &mut Ui, state: &StudioState, mat_idx: usize) {
+fn render_atlas_stats_hud(ui: &mut Ui, state: &StudioState, mat_idx: usize, p: &StudioPalette) {
     let Some(ref job) = state.loaded_job else {
         return;
     };
     let dual_uv = job.asset_ir.as_ref().map(|ir| &ir.clay_mesh.dual_uv);
     let mat = job.materials.get(mat_idx);
 
-    Frame::NONE
-        .fill(BG_PANEL)
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(CornerRadius::same(5))
-        .inner_margin(Margin::symmetric(10, 6))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                if let Some(m) = mat {
-                    let per_mat = if m.chart_count > 0 { m.chart_count } else { dual_uv.map_or(0, |uv| uv.chart_count) };
-                    let tip = dual_uv
-                        .map(|uv| format!("{per_mat} UV charts in '{}' ({} total across {} materials)", m.display_name, uv.chart_count, job.materials.len()))
-                        .unwrap_or_else(|| format!("{per_mat} UV charts in '{}'", m.display_name));
-                    stat_pair(ui, "Charts", &format!("{per_mat}"), TEXT_PRIMARY).on_hover_text(tip);
-                    stat_pair(ui, "Tris", &format!("{}", m.triangle_count), TEXT_SECONDARY);
+    card_frame(p).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            if let Some(m) = mat {
+                let per_mat = if m.chart_count > 0 { m.chart_count } else { dual_uv.map_or(0, |uv| uv.chart_count) };
+                let tip = dual_uv
+                    .map(|uv| format!("{per_mat} UV charts in '{}' ({} total across {} materials)", m.display_name, uv.chart_count, job.materials.len()))
+                    .unwrap_or_else(|| format!("{per_mat} UV charts in '{}'", m.display_name));
+                stat_pair(ui, p, "Charts", &format!("{per_mat}"), p.ink_primary).on_hover_text(tip);
+                stat_pair(ui, p, "Tris", &format!("{}", m.triangle_count), p.ink_secondary);
+            }
+            if let Some(uv) = dual_uv {
+                stat_pair(ui, p, "Fill", &format!("{:.1}%", uv.fill_ratio * 100.0), p.pass);
+                stat_pair(ui, p, "Texels/m", &format!("{:.0}", uv.texels_per_unit), p.signal);
+                stat_pair(ui, p, "Pad", &format!("{} px", uv.padding_px), p.ink_primary);
+                let oob_col = if uv.out_of_bounds_uv_count == 0 { p.pass } else { p.warn };
+                stat_pair(ui, p, "OOB", &format!("{}", uv.out_of_bounds_uv_count), oob_col);
+            }
+            if let Some(m) = mat {
+                let (jfa_lbl, jfa_col) = if m.jfa_dilated { ("JFA Dilated", p.pass) } else { ("Native Map", p.ink_muted) };
+                ui.label(text_mono_medium(jfa_lbl, 11.5, jfa_col));
+                if let Some(tex) = m.channels.get(&state.selected_channel) {
+                    ui.label(text_mono_medium(format!("{}×{}", tex.width, tex.height), 11.5, p.ink_primary));
                 }
-                if let Some(uv) = dual_uv {
-                    stat_pair(ui, "Fill", &format!("{:.1}%", uv.fill_ratio * 100.0), EMERALD);
-                    stat_pair(ui, "Texels/m", &format!("{:.0}", uv.texels_per_unit), ICE);
-                    stat_pair(ui, "Pad", &format!("{} px", uv.padding_px), TEXT_PRIMARY);
-                    let oob_col = if uv.out_of_bounds_uv_count == 0 { EMERALD } else { BRONZE };
-                    stat_pair(ui, "OOB", &format!("{}", uv.out_of_bounds_uv_count), oob_col);
-                }
-                if let Some(m) = mat {
-                    let (jfa_lbl, jfa_col) = if m.jfa_dilated { ("JFA Dilated", EMERALD) } else { ("Native Map", TEXT_MUTED) };
-                    ui.label(text_mono_medium(jfa_lbl, 11.5, jfa_col));
-                    if let Some(tex) = m.channels.get(&state.selected_channel) {
-                        ui.label(text_mono_medium(format!("{}×{}", tex.width, tex.height), 11.5, BRONZE));
-                    }
-                }
-            });
+            }
         });
+    });
 }
 
 fn compact_label(text: &str, max_chars: usize) -> String {
@@ -163,6 +177,7 @@ struct MaterialSummary {
 }
 
 pub fn show_uv_pane(ui: &mut Ui, state: &mut StudioState) {
+    let p = palette_for(state.theme_grade);
     let summaries: Vec<MaterialSummary> = match state.loaded_job.as_ref() {
         Some(job) if !job.materials.is_empty() => job
             .materials
@@ -180,7 +195,7 @@ pub fn show_uv_pane(ui: &mut Ui, state: &mut StudioState) {
             .collect(),
         _ => {
             ui.centered_and_justified(|ui| {
-                ui.label(text_body("No baked PBR material maps loaded yet.", 13.0, TEXT_MUTED));
+                ui.label(text_body("No baked PBR material maps loaded yet.", 13.0, p.ink_muted));
             });
             return;
         }
@@ -206,7 +221,7 @@ pub fn show_uv_pane(ui: &mut Ui, state: &mut StudioState) {
     let mut visible_chips: Vec<(usize, String)> = Vec::new();
     for idx in quick_order {
         let short = compact_label(&summaries[idx].display_name, 15);
-        let text_w = ui.painter().layout_no_wrap(short.clone(), font_medium(12.0), TEXT_PRIMARY).rect.width();
+        let text_w = ui.painter().layout_no_wrap(short.clone(), font_medium(12.0), p.ink_primary).rect.width();
         let chip_w = 34.0 + text_w + 6.0;
         if chip_w <= budget {
             budget -= chip_w;
@@ -216,10 +231,10 @@ pub fn show_uv_pane(ui: &mut Ui, state: &mut StudioState) {
 
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
-        ui.label(text_medium("Material", 12.0, TEXT_MUTED));
+        ui.label(text_medium("Material", 12.0, p.ink_muted));
         ComboBox::from_id_salt("uv_mat_selector")
             .width(combo_w)
-            .selected_text(text_medium(current_label, 12.0, TEXT_PRIMARY))
+            .selected_text(text_medium(current_label, 12.0, p.ink_primary))
             .show_ui(ui, |ui| {
                 for m in &summaries {
                     let row = format!(
@@ -227,7 +242,7 @@ pub fn show_uv_pane(ui: &mut Ui, state: &mut StudioState) {
                         m.display_name, m.maps, m.charts, m.tris
                     );
                     if ui
-                        .selectable_label(state.selected_material_idx == m.idx, text_body(row, 12.0, TEXT_PRIMARY))
+                        .selectable_label(state.selected_material_idx == m.idx, text_body(row, 12.0, p.ink_primary))
                         .clicked()
                     {
                         state.selected_material_idx = m.idx;
@@ -238,7 +253,7 @@ pub fn show_uv_pane(ui: &mut Ui, state: &mut StudioState) {
         for (idx, short) in &visible_chips {
             let m = &summaries[*idx];
             let tip = format!("{} ({}) · {} maps · {} charts · {} tris", m.display_name, m.raw_type, m.maps, m.charts, m.tris);
-            if material_swatch_chip(ui, m.swatch, short, state.selected_material_idx == m.idx, &tip).clicked() {
+            if material_swatch_chip(ui, p, m.swatch, short, state.selected_material_idx == m.idx, &tip).clicked() {
                 state.selected_material_idx = m.idx;
             }
         }
@@ -254,39 +269,36 @@ pub fn show_uv_pane(ui: &mut Ui, state: &mut StudioState) {
         .unwrap_or_default();
 
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
-        for ch in ChannelKindTab::ALL {
-            let exists = avail_channels.contains(&ch);
-            let selected = state.selected_channel == ch;
-            let lbl = if exists { ch.label().to_string() } else { format!("{} —", ch.label()) };
-            if tab_button(ui, &lbl, selected).clicked() {
-                state.selected_channel = ch;
-            }
-        }
-        ui.add_space(4.0);
-        for iso in ChannelIsolation::ALL {
-            let sel = state.channel_isolation == iso;
-            let fill = if sel { BG_HOVER } else { BG_SURFACE };
-            let stroke = Stroke::new(1.0, if sel { ICE } else { BORDER });
-            if ui
-                .add(
-                    egui::Button::new(text_mono_medium(iso.label(), 11.5, if sel { ICE } else { TEXT_MUTED }))
-                        .fill(fill)
-                        .stroke(stroke)
-                        .corner_radius(CornerRadius::same(4))
-                        .min_size(Vec2::new(26.0, 26.0)),
-                )
-                .clicked()
-            {
-                state.channel_isolation = iso;
-            }
-        }
-        ui.add_space(4.0);
-        ui.checkbox(&mut state.show_uv_wireframe, text_medium("aBakeUv Wire", 12.0, ICE));
+        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+        segmented_track_frame(p).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for ch in ChannelKindTab::ALL {
+                    let exists = avail_channels.contains(&ch);
+                    let selected = state.selected_channel == ch;
+                    let lbl = if exists { ch.label().to_string() } else { format!("{} —", ch.label()) };
+                    if segmented_button(ui, p, &lbl, selected, 0.0).clicked() {
+                        state.selected_channel = ch;
+                    }
+                }
+            });
+        });
+        segmented_track_frame(p).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for iso in ChannelIsolation::ALL {
+                    let sel = state.channel_isolation == iso;
+                    if segmented_button(ui, p, iso.label(), sel, 26.0).clicked() {
+                        state.channel_isolation = iso;
+                    }
+                }
+            });
+        });
+        ui.checkbox(&mut state.show_uv_wireframe, text_medium("aBakeUv Wire", 12.0, p.ink_primary));
     });
 
     ui.add_space(6.0);
-    render_atlas_stats_hud(ui, state, mat_idx);
+    render_atlas_stats_hud(ui, state, mat_idx, p);
     ui.add_space(6.0);
 
     let (job_id, glb_mat_idx, maybe_cpu_tex) = {
@@ -321,12 +333,11 @@ pub fn show_uv_pane(ui: &mut Ui, state: &mut StudioState) {
     };
 
     let avail = ui.available_size();
-    let side = (avail.x - 8.0).min(avail.y - 8.0).max(160.0);
+    let side = (avail.x - 10.0).min(avail.y - 10.0).max(160.0);
     let (outer_rect, _) = ui.allocate_exact_size(Vec2::new(avail.x.max(160.0), avail.y.max(160.0)), Sense::hover());
     let img_rect = Rect::from_center_size(outer_rect.center(), Vec2::splat(side));
     let painter = ui.painter_at(outer_rect);
-    painter.rect_filled(outer_rect, CornerRadius::same(6), BG_CANVAS);
-    painter.rect_filled(img_rect, CornerRadius::same(3), BG_PANEL);
+    painter.rect_filled(outer_rect, CornerRadius::same(6), p.bg_optical_bay);
 
     if let Some(ref tex) = tex_handle {
         painter.image(tex.id(), img_rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
@@ -336,7 +347,7 @@ pub fn show_uv_pane(ui: &mut Ui, state: &mut StudioState) {
             Align2::CENTER_CENTER,
             format!("Channel '{}' is not emitted for this material", state.selected_channel.label()),
             font_body(13.0),
-            TEXT_MUTED,
+            p.hud_ink_muted,
         );
     }
     if state.show_uv_wireframe {
@@ -344,5 +355,6 @@ pub fn show_uv_pane(ui: &mut Ui, state: &mut StudioState) {
             paint_uv_wireframe(&painter, img_rect, scene, glb_mat_idx);
         }
     }
-    painter.rect_stroke(img_rect, CornerRadius::same(3), Stroke::new(1.0, IMAGE_OUTLINE), StrokeKind::Outside);
+    painter.rect_stroke(img_rect, CornerRadius::same(3), Stroke::new(1.0, p.optical_outline), StrokeKind::Outside);
+    painter.rect_stroke(outer_rect, CornerRadius::same(6), Stroke::new(1.0, p.image_outline), StrokeKind::Inside);
 }

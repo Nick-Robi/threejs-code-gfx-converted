@@ -1,0 +1,215 @@
+use t2a_ir::{analyze_code_capabilities, load_gold_fixture_source};
+
+use crate::backend::StudioBackend;
+use crate::presets::{
+    apply_camera_preset, CameraPreset, ConfirmPromptState, ConsoleDrawerTab, LeftActivityTab,
+    PendingAction, ScriptTemplateKind,
+};
+use crate::state::StudioState;
+
+impl StudioState {
+    pub fn has_open_modal(&self) -> bool {
+        self.colab_modal.open
+            || self.command_palette_open
+            || self.new_script_modal.open
+            || self.show_settings_modal
+            || self.show_shortcuts_modal
+            || self.show_about_modal
+            || self.confirm_prompt.is_some()
+    }
+
+    pub fn effective_source_label(&self) -> String {
+        if let Some(ref tab_file) = self.active_file_tab {
+            tab_file.clone()
+        } else {
+            self.entry_file.clone()
+        }
+    }
+
+    pub fn load_fixture(&mut self, fixture_id: &str) {
+        self.selected_fixture_id = fixture_id.to_string();
+        self.source_file_path = None;
+        self.active_file_tab = None;
+        self.code_dirty = false;
+        match load_gold_fixture_source(fixture_id) {
+            Ok(loaded) => {
+                self.entry_file = if loaded.extra_files.is_empty() {
+                    loaded.descriptor.file_name
+                } else {
+                    loaded.entry_rel_path
+                };
+                self.source_code = loaded.source;
+                self.extra_files = loaded.extra_files;
+                self.active_code_line = 0;
+                self.reanalyze_code();
+            }
+            Err(err) => self.status_banner = Some(format!("Fixture load warning: {err}")),
+        }
+    }
+
+    pub fn request_load_fixture(&mut self, fixture_id: &str) {
+        if self.code_dirty {
+            self.confirm_prompt = Some(ConfirmPromptState {
+                title: "Discard Unsaved Script Changes?".to_string(),
+                body: format!(
+                    "You have unsaved edits in '{}'. Save before loading '{}'?",
+                    self.entry_file, fixture_id
+                ),
+                action: PendingAction::LoadFixture(fixture_id.to_string()),
+            });
+        } else {
+            self.load_fixture(fixture_id);
+        }
+    }
+
+    pub fn request_open_script(&mut self) {
+        if self.code_dirty {
+            self.confirm_prompt = Some(ConfirmPromptState {
+                title: "Discard Unsaved Script Changes?".to_string(),
+                body: format!("Save edits to '{}' before opening another script?", self.entry_file),
+                action: PendingAction::OpenScriptFile,
+            });
+        } else {
+            self.open_script_dialog();
+        }
+    }
+
+    pub fn request_new_script(&mut self) {
+        if self.code_dirty {
+            self.confirm_prompt = Some(ConfirmPromptState {
+                title: "Discard Unsaved Script Changes?".to_string(),
+                body: format!("Save edits to '{}' before creating a new script?", self.entry_file),
+                action: PendingAction::NewScript,
+            });
+        } else {
+            self.new_script_modal.open = true;
+            self.new_script_modal.error = None;
+        }
+    }
+
+    pub fn request_revert_fixture(&mut self) {
+        self.confirm_prompt = Some(ConfirmPromptState {
+            title: "Revert Script to Fixture Baseline?".to_string(),
+            body: format!(
+                "Reload '{}' from the bundled gold fixture and discard edits?",
+                self.selected_fixture_id
+            ),
+            action: PendingAction::RevertToFixture,
+        });
+    }
+
+    pub fn execute_pending_action(&mut self, action: PendingAction) {
+        match action {
+            PendingAction::LoadFixture(id) => self.load_fixture(&id),
+            PendingAction::OpenScriptFile => self.open_script_dialog(),
+            PendingAction::NewScript => {
+                self.new_script_modal.open = true;
+                self.new_script_modal.error = None;
+            }
+            PendingAction::RevertToFixture => {
+                let id = self.selected_fixture_id.clone();
+                self.load_fixture(&id);
+                self.status_banner = Some(format!("Reverted to fixture {id}"));
+            }
+        }
+    }
+
+    pub fn open_script_dialog(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Three.js / R3F / TSL", &["js", "mjs", "jsx", "ts", "tsx"])
+            .pick_file()
+        {
+            match std::fs::read_to_string(&path) {
+                Ok(src) => {
+                    let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or("scene.js");
+                    self.entry_file = fname.to_string();
+                    self.source_file_path = Some(path);
+                    self.source_code = src;
+                    self.extra_files.clear();
+                    self.active_file_tab = None;
+                    self.active_code_line = 0;
+                    self.code_dirty = false;
+                    self.left_activity = LeftActivityTab::Code;
+                    self.show_left_panel = true;
+                    self.reanalyze_code();
+                    self.status_banner = Some(format!("Opened {}", self.entry_file));
+                }
+                Err(err) => self.status_banner = Some(format!("Read error: {err}")),
+            }
+        }
+    }
+
+    pub fn save_active_script(&mut self, save_as: bool) -> bool {
+        let target = if !save_as { self.source_file_path.clone() } else { None }.or_else(|| {
+            rfd::FileDialog::new()
+                .add_filter("Three.js / R3F / TSL", &["js", "mjs", "jsx", "ts", "tsx"])
+                .set_file_name(&self.entry_file)
+                .save_file()
+        });
+        let Some(path) = target else { return false };
+        match std::fs::write(&path, &self.source_code) {
+            Ok(()) => {
+                if let Some(fname) = path.file_name().and_then(|s| s.to_str()) {
+                    self.entry_file = fname.to_string();
+                }
+                self.source_file_path = Some(path);
+                self.code_dirty = false;
+                self.status_banner = Some(format!("Saved {}", self.entry_file));
+                true
+            }
+            Err(err) => {
+                self.status_banner = Some(format!("Save error: {err}"));
+                false
+            }
+        }
+    }
+
+    pub fn open_job_folder_dialog(&mut self) {
+        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+            self.load_job_from_dir(&dir);
+        }
+    }
+
+    pub fn apply_new_script(&mut self, file_name: String, template: ScriptTemplateKind) {
+        self.entry_file = file_name;
+        self.source_file_path = None;
+        self.extra_files.clear();
+        self.active_file_tab = None;
+        self.source_code = template.starter_source().to_string();
+        self.active_code_line = 0;
+        self.code_dirty = false;
+        self.left_activity = LeftActivityTab::Code;
+        self.show_left_panel = true;
+        self.new_script_modal.open = false;
+        self.new_script_modal.error = None;
+        self.reanalyze_code();
+        self.status_banner = Some(format!("Created {} ({})", self.entry_file, template.badge()));
+    }
+
+    pub fn apply_camera_preset(&mut self, preset: CameraPreset) {
+        let bounds = self.shared_scene.as_ref().map(|s| &s.bounds);
+        apply_camera_preset(&mut self.camera, bounds, preset);
+    }
+
+    pub fn trigger_bake(&mut self, backend: &StudioBackend) {
+        let req = self.build_enqueue_request();
+        self.is_running_job = true;
+        self.job_progress_pct = 2.0;
+        self.show_console_drawer = true;
+        self.console_tab = ConsoleDrawerTab::Telemetry;
+        backend.spawn_enqueue(req);
+    }
+
+    pub fn reanalyze_code(&mut self) {
+        match analyze_code_capabilities(&self.source_code, &self.entry_file) {
+            Ok(res) => {
+                self.analysis = Some(res);
+                self.analysis_error = None;
+            }
+            Err(err) => {
+                self.analysis = None;
+                self.analysis_error = Some(err.to_string());
+            }
+        }
+    }
+}

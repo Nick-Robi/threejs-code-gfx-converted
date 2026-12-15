@@ -1,69 +1,71 @@
-use egui::{CornerRadius, Frame, Margin, Stroke, Ui};
+use egui::{CornerRadius, Frame, Margin, Pos2, Rect, Stroke, Ui};
 use t2a_types::ParityReport;
 
 use crate::channel_ops::evaluate_scorecard_gates;
 use crate::fonts::{text_body, text_medium, text_mono, text_mono_medium};
-use crate::theme::{
-    section_heading, BG_SURFACE, BORDER_SUBTLE, CRIMSON, CRIMSON_BG, EMERALD, EMERALD_BG,
-    TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
-};
+use crate::theme::{hairline_divider, section_heading, StudioPalette};
 
 fn render_metric_row(
     ui: &mut Ui,
+    p: &StudioPalette,
     label: &str,
     value: &str,
     threshold_line: &str,
     pass: bool,
 ) {
-    let (row_bg, row_border, badge_bg, badge_fg) = if pass {
-        (BG_SURFACE, BORDER_SUBTLE, EMERALD_BG, EMERALD)
-    } else {
-        (CRIMSON_BG, CRIMSON.linear_multiply(0.55), CRIMSON_BG, CRIMSON)
-    };
-    Frame::NONE
+    let row_bg = if pass { p.bg_card } else { p.fail_bg };
+    let status_col = if pass { p.pass } else { p.fail };
+    let resp = Frame::NONE
         .fill(row_bg)
-        .stroke(Stroke::new(1.0, row_border))
-        .corner_radius(CornerRadius::same(5))
-        .inner_margin(Margin::symmetric(9, 5))
+        .inner_margin(Margin::symmetric(10, 6))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(text_medium(label, 12.0, TEXT_SECONDARY));
+                ui.label(text_medium(label, 12.0, p.ink_primary));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    Frame::NONE
-                        .fill(badge_bg)
-                        .stroke(Stroke::new(1.0, badge_fg.linear_multiply(0.55)))
-                        .corner_radius(CornerRadius::same(4))
-                        .inner_margin(Margin::symmetric(5, 1))
-                        .show(ui, |ui| {
-                            ui.label(text_mono_medium(if pass { "PASS" } else { "FAIL" }, 11.5, badge_fg));
-                        });
-                    ui.label(text_mono_medium(value, 13.5, TEXT_PRIMARY));
+                    ui.label(text_mono_medium(
+                        if pass { "PASS" } else { "FAIL" },
+                        11.0,
+                        status_col,
+                    ));
+                    let (dot_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(6.0, 14.0), egui::Sense::hover());
+                    ui.painter().circle_filled(dot_rect.center(), 2.5, status_col);
+                    ui.label(text_mono_medium(value, 13.5, p.ink_primary));
                 });
             });
-            ui.add_space(2.0);
-            ui.label(text_mono(threshold_line, 11.5, TEXT_MUTED));
-        });
+            ui.add_space(1.0);
+            ui.label(text_mono(threshold_line, 11.0, p.ink_muted));
+        })
+        .response;
+    if !pass {
+        let r = resp.rect;
+        ui.painter().rect_filled(
+            Rect::from_min_max(Pos2::new(r.left(), r.top() + 2.0), Pos2::new(r.left() + 2.5, r.bottom() - 2.0)),
+            CornerRadius::ZERO,
+            p.fail,
+        );
+    }
 }
 
-pub fn render_parity_scorecard(ui: &mut Ui, report: Option<&ParityReport>) {
+pub fn render_parity_scorecard(ui: &mut Ui, p: &StudioPalette, report: Option<&ParityReport>) {
     ui.horizontal(|ui| {
-        section_heading(ui, "Parity QA Scorecard");
+        section_heading(ui, p, "Parity QA");
         if let Some(r) = report {
-            let (lbl, bg, col) = if r.passed {
-                ("14/14 PASS", EMERALD_BG, EMERALD)
+            let (lbl, bg, col, border) = if r.passed {
+                ("14/14 PASS", p.pass_bg, p.pass, p.pass_border)
             } else {
-                ("PARITY FAIL", CRIMSON_BG, CRIMSON)
+                ("PARITY FAIL", p.fail_bg, p.fail, p.fail_border)
             };
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 Frame::NONE
                     .fill(bg)
-                    .stroke(Stroke::new(1.0, col.linear_multiply(0.6)))
+                    .stroke(Stroke::new(1.0, border))
                     .corner_radius(CornerRadius::same(4))
                     .inner_margin(Margin::symmetric(7, 2))
                     .show(ui, |ui| {
-                        ui.label(text_mono_medium(lbl, 11.5, col));
+                        ui.label(text_mono_medium(lbl, 11.0, col));
                     });
             });
         }
@@ -74,7 +76,7 @@ pub fn render_parity_scorecard(ui: &mut Ui, report: Option<&ParityReport>) {
         ui.label(text_body(
             "Run Translate & Bake or load a job to inspect 14-view Khronos PBR Neutral metrics.",
             12.0,
-            TEXT_MUTED,
+            p.ink_muted,
         ));
         return;
     };
@@ -122,10 +124,18 @@ pub fn render_parity_scorecard(ui: &mut Ui, report: Option<&ParityReport>) {
         ),
     ];
 
-    for (idx, (label, val, line, pass)) in rows.iter().enumerate() {
-        if idx > 0 {
-            ui.add_space(3.0);
-        }
-        render_metric_row(ui, label, val, line, *pass);
-    }
+    Frame::NONE
+        .fill(p.bg_card)
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::same(1))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (idx, (label, val, line, pass)) in rows.iter().enumerate() {
+                if idx > 0 {
+                    hairline_divider(ui, p);
+                }
+                render_metric_row(ui, p, label, val, line, *pass);
+            }
+        });
 }

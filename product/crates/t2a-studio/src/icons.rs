@@ -1,7 +1,7 @@
 use egui::{Align2, Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
 use crate::fonts::font_mono_medium;
-use crate::theme::{BG_ELEVATED, BORDER_STRONG, IMAGE_OUTLINE, TEXT_MUTED, TEXT_PRIMARY};
+use crate::theme::StudioPalette;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconKind {
@@ -20,6 +20,30 @@ pub enum IconKind {
     HealthWarn,
     HealthError,
     HealthProbe,
+    ThemeLight,
+    ThemeDark,
+    FileNew,
+    Save,
+    FolderJob,
+    CodeFile,
+    Library,
+    SceneTree,
+    Settings,
+    Search,
+    Terminal,
+    PanelLeft,
+    PanelRight,
+    PanelBottom,
+    Grid,
+    Camera,
+    Check,
+    Copy,
+    Refresh,
+    ChevronLeft,
+    ChevronRight,
+    Help,
+    SparkPreset,
+    Close,
 }
 
 fn map_icon_pt(rect: Rect, x: f32, y: f32) -> Pos2 {
@@ -31,11 +55,11 @@ fn map_icon_pt(rect: Rect, x: f32, y: f32) -> Pos2 {
 
 pub fn draw_translation_prism(painter: &Painter, rect: Rect) {
     let radius = ((14.0 / 64.0) * rect.width()).round().clamp(3.0, 14.0) as u8;
-    painter.rect_filled(rect, CornerRadius::same(radius), Color32::from_rgb(17, 19, 24));
+    painter.rect_filled(rect, CornerRadius::same(radius), Color32::from_rgb(11, 12, 14));
     painter.rect_stroke(
         rect,
         CornerRadius::same(radius),
-        Stroke::new(1.0, Color32::from_rgb(56, 62, 74)),
+        Stroke::new(1.0, Color32::from_rgb(42, 46, 56)),
         StrokeKind::Inside,
     );
 
@@ -204,15 +228,63 @@ pub fn draw_icon(painter: &Painter, rect: Rect, kind: IconKind, color: Color32) 
         IconKind::HealthProbe => {
             painter.circle_stroke(rect.center(), rect.width() * 0.30, s);
         }
+        IconKind::ThemeLight => {
+            let c = rect.center();
+            let r = rect.width().min(rect.height());
+            painter.circle_stroke(c, r * 0.19, s);
+            for i in 0..8 {
+                let ang = (i as f32) * std::f32::consts::FRAC_PI_4;
+                let (dx, dy) = (ang.cos(), ang.sin());
+                painter.line_segment(
+                    [
+                        Pos2::new(c.x + dx * r * 0.30, c.y + dy * r * 0.30),
+                        Pos2::new(c.x + dx * r * 0.43, c.y + dy * r * 0.43),
+                    ],
+                    s,
+                );
+            }
+        }
+        IconKind::ThemeDark => {
+            let c = rect.center();
+            let r1 = rect.width().min(rect.height()) * 0.38;
+            let c2 = Pos2::new(c.x + r1 * 0.48, c.y - r1 * 0.36);
+            let r2 = r1 * 0.84;
+            let dx = c2.x - c.x;
+            let dy = c2.y - c.y;
+            let d = (dx * dx + dy * dy).sqrt();
+            let alpha = dy.atan2(dx);
+            let cos_t = ((r1 * r1 + d * d - r2 * r2) / (2.0 * r1 * d)).clamp(-1.0, 1.0);
+            let theta1 = cos_t.acos();
+            let a_start = alpha + theta1;
+            let a_end = alpha - theta1 + std::f32::consts::TAU;
+            let mut pts = Vec::with_capacity(32);
+            for i in 0..=18 {
+                let ang = a_start + (i as f32 / 18.0) * (a_end - a_start);
+                pts.push(Pos2::new(c.x + ang.cos() * r1, c.y + ang.sin() * r1));
+            }
+            let p_end = pts[pts.len() - 1];
+            let p_start = pts[0];
+            let b_start = (p_end.y - c2.y).atan2(p_end.x - c2.x);
+            let mut b_end = (p_start.y - c2.y).atan2(p_start.x - c2.x);
+            if b_end > b_start {
+                b_end -= std::f32::consts::TAU;
+            }
+            for i in 1..12 {
+                let ang = b_start + (i as f32 / 12.0) * (b_end - b_start);
+                pts.push(Pos2::new(c2.x + ang.cos() * r2, c2.y + ang.sin() * r2));
+            }
+            painter.add(Shape::closed_line(pts, s));
+        }
+        other => crate::icon_glyphs::draw_extended_icon(painter, rect, other, color),
     }
 }
 
-pub fn draw_wipe_handle(painter: &Painter, center: Pos2, accent: Color32) {
+pub fn draw_wipe_handle(painter: &Painter, center: Pos2, p: &StudioPalette) {
     let pill = Rect::from_center_size(center, egui::vec2(26.0, 26.0));
-    painter.rect_filled(pill, CornerRadius::same(13), BG_ELEVATED);
-    painter.rect_stroke(pill, CornerRadius::same(13), Stroke::new(1.5, accent), StrokeKind::Inside);
+    painter.rect_filled(pill, CornerRadius::same(13), p.bg_card);
+    painter.rect_stroke(pill, CornerRadius::same(13), Stroke::new(1.5, p.accent), StrokeKind::Inside);
 
-    let s = Stroke::new(1.5, TEXT_PRIMARY);
+    let s = Stroke::new(1.5, p.ink_primary);
     for seg in [
         [Pos2::new(center.x - 3.0, center.y - 4.0), Pos2::new(center.x - 7.0, center.y)],
         [Pos2::new(center.x - 7.0, center.y), Pos2::new(center.x - 3.0, center.y + 4.0)],
@@ -246,16 +318,11 @@ fn sample_magma_lut(t: f32) -> Color32 {
     Color32::from_rgb(252, 253, 191)
 }
 
-pub fn draw_magma_scale_bar(painter: &Painter, rect: Rect, overlay_pct: Option<u32>) {
-    painter.rect_filled(rect, CornerRadius::same(5), Color32::from_rgb(20, 21, 24));
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(5),
-        Stroke::new(1.0, Color32::from_rgb(32, 35, 41)),
-        StrokeKind::Inside,
-    );
+pub fn draw_magma_scale_bar(painter: &Painter, rect: Rect, overlay_pct: Option<u32>, p: &StudioPalette) {
+    painter.rect_filled(rect, CornerRadius::same(6), p.bg_card);
+    painter.rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0, p.border), StrokeKind::Inside);
 
-    let inner = rect.shrink2(egui::vec2(10.0, 4.0));
+    let inner = rect.shrink2(egui::vec2(12.0, 4.0));
     let label_font = font_mono_medium(11.5);
     let compact = inner.width() < 380.0;
     let prefix = match (overlay_pct, compact) {
@@ -264,39 +331,18 @@ pub fn draw_magma_scale_bar(painter: &Painter, rect: Rect, overlay_pct: Option<u
         (None, true) => "FLIP".to_string(),
         (None, false) => "FLIP Magma".to_string(),
     };
-    let prefix_w = painter.layout_no_wrap(prefix.clone(), label_font.clone(), TEXT_MUTED).rect.width();
-    let zero_w = painter.layout_no_wrap("0.0".to_string(), label_font.clone(), TEXT_PRIMARY).rect.width();
-    let one_w = painter.layout_no_wrap("1.0".to_string(), label_font.clone(), TEXT_PRIMARY).rect.width();
+    let prefix_w = painter.layout_no_wrap(prefix.clone(), label_font.clone(), p.ink_muted).rect.width();
+    let zero_w = painter.layout_no_wrap("0.0".to_string(), label_font.clone(), p.ink_primary).rect.width();
+    let one_w = painter.layout_no_wrap("1.0".to_string(), label_font.clone(), p.ink_primary).rect.width();
 
     let bar_left = inner.left() + prefix_w + 12.0 + zero_w + 8.0;
     let bar_right = (inner.right() - one_w - 6.0).max(bar_left + 24.0).min(inner.right());
-    let bar_rect = Rect::from_min_max(
-        Pos2::new(bar_left, inner.top() + 3.0),
-        Pos2::new(bar_right, inner.top() + 11.0),
-    );
+    let bar_rect = Rect::from_min_max(Pos2::new(bar_left, inner.top() + 3.0), Pos2::new(bar_right, inner.top() + 11.0));
 
-    painter.text(
-        Pos2::new(inner.left(), bar_rect.center().y),
-        Align2::LEFT_CENTER,
-        prefix,
-        label_font.clone(),
-        TEXT_MUTED,
-    );
-    painter.text(
-        Pos2::new(bar_rect.left() - 6.0, bar_rect.center().y),
-        Align2::RIGHT_CENTER,
-        "0.0",
-        label_font.clone(),
-        TEXT_PRIMARY,
-    );
+    painter.text(Pos2::new(inner.left(), bar_rect.center().y), Align2::LEFT_CENTER, prefix, label_font.clone(), p.ink_muted);
+    painter.text(Pos2::new(bar_rect.left() - 6.0, bar_rect.center().y), Align2::RIGHT_CENTER, "0.0", label_font.clone(), p.ink_primary);
     if bar_rect.right() + 6.0 + one_w <= rect.right() {
-        painter.text(
-            Pos2::new(bar_rect.right() + 6.0, bar_rect.center().y),
-            Align2::LEFT_CENTER,
-            "1.0",
-            label_font.clone(),
-            TEXT_PRIMARY,
-        );
+        painter.text(Pos2::new(bar_rect.right() + 6.0, bar_rect.center().y), Align2::LEFT_CENTER, "1.0", label_font.clone(), p.ink_primary);
     }
 
     let steps = 40usize;
@@ -309,7 +355,7 @@ pub fn draw_magma_scale_bar(painter: &Painter, rect: Rect, overlay_pct: Option<u
         );
         painter.rect_filled(seg, CornerRadius::ZERO, sample_magma_lut((t0 + t1) * 0.5));
     }
-    painter.rect_stroke(bar_rect, CornerRadius::same(2), Stroke::new(1.0, IMAGE_OUTLINE), StrokeKind::Inside);
+    painter.rect_stroke(bar_rect, CornerRadius::same(2), Stroke::new(1.0, p.image_outline), StrokeKind::Inside);
 
     let ticks: &[(f32, &str)] = if bar_rect.width() < 180.0 {
         &[(0.05, "0.05"), (0.50, "0.50")]
@@ -319,26 +365,9 @@ pub fn draw_magma_scale_bar(painter: &Painter, rect: Rect, overlay_pct: Option<u
     for &(t, tick_label) in ticks {
         let x = bar_rect.left() + bar_rect.width() * t;
         let is_gate = (t - 0.05_f32).abs() < 0.01;
-        let tick_col = if is_gate {
-            Color32::from_rgb(52, 199, 130)
-        } else {
-            BORDER_STRONG
-        };
-        painter.line_segment(
-            [Pos2::new(x, bar_rect.bottom()), Pos2::new(x, bar_rect.bottom() + 3.0)],
-            Stroke::new(1.2, tick_col),
-        );
-        let (label_x, align) = if is_gate {
-            (x.max(bar_rect.left() + 2.0), Align2::LEFT_TOP)
-        } else {
-            (x, Align2::CENTER_TOP)
-        };
-        painter.text(
-            Pos2::new(label_x, bar_rect.bottom() + 4.0),
-            align,
-            tick_label,
-            font_mono_medium(11.5),
-            if is_gate { tick_col } else { TEXT_MUTED },
-        );
+        let tick_col = if is_gate { p.pass } else { p.border_strong };
+        painter.line_segment([Pos2::new(x, bar_rect.bottom()), Pos2::new(x, bar_rect.bottom() + 3.0)], Stroke::new(1.2, tick_col));
+        let (label_x, align) = if is_gate { (x.max(bar_rect.left() + 2.0), Align2::LEFT_TOP) } else { (x, Align2::CENTER_TOP) };
+        painter.text(Pos2::new(label_x, bar_rect.bottom() + 4.0), align, tick_label, font_mono_medium(11.5), if is_gate { tick_col } else { p.ink_muted });
     }
 }

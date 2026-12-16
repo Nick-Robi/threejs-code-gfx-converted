@@ -3,7 +3,7 @@ use std::f32::consts::TAU;
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
-use t2a_types::SkeletonIr;
+use t2a_types::{CharacterPhysicsIr, ColliderShapeKind, SkeletonIr};
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -32,6 +32,9 @@ const CURVE_BONE_COLOR: [f32; 4] = [0.98, 0.72, 0.16, 0.98];
 const JOINT_DIAMOND_COLOR: [f32; 4] = [1.0, 0.88, 0.35, 1.0];
 const SPINE_AXIS_COLOR: [f32; 4] = [0.96, 0.45, 0.71, 0.95];
 const SPINE_RING_COLOR: [f32; 4] = [0.18, 0.88, 0.76, 0.85];
+const COLLIDER_EMERALD_COLOR: [f32; 4] = [0.16, 0.90, 0.56, 0.95];
+const SPRING_CYAN_COLOR: [f32; 4] = [0.12, 0.88, 0.98, 0.96];
+const JIGGLE_CORAL_COLOR: [f32; 4] = [1.0, 0.44, 0.38, 0.98];
 
 fn push_segment(out: &mut Vec<OverlayVertex>, a: Vec3, b: Vec3, color: [f32; 4]) {
     if !(a.is_finite() && b.is_finite()) {
@@ -197,6 +200,147 @@ pub fn build_skeleton_overlay_vertices(skeleton: &SkeletonIr) -> Vec<OverlayVert
                 );
             }
         }
+    }
+
+    verts
+}
+
+fn push_circle_ring(
+    out: &mut Vec<OverlayVertex>,
+    center: Vec3,
+    u: Vec3,
+    v: Vec3,
+    radius: f32,
+    segments: u32,
+    color: [f32; 4],
+) {
+    let r = radius.max(0.004);
+    let segs = segments.max(8);
+    let mut prev = center + u * r;
+    for i in 1..=segs {
+        let theta = (i as f32 / segs as f32) * TAU;
+        let curr = center + (u * theta.cos() + v * theta.sin()) * r;
+        push_segment(out, prev, curr, color);
+        prev = curr;
+    }
+}
+
+fn push_sphere_wireframe(out: &mut Vec<OverlayVertex>, center: Vec3, radius: f32, color: [f32; 4]) {
+    push_circle_ring(out, center, Vec3::X, Vec3::Y, radius, 18, color);
+    push_circle_ring(out, center, Vec3::Y, Vec3::Z, radius, 18, color);
+    push_circle_ring(out, center, Vec3::X, Vec3::Z, radius, 18, color);
+}
+
+fn push_capsule_wireframe(out: &mut Vec<OverlayVertex>, a: Vec3, b: Vec3, radius: f32, color: [f32; 4]) {
+    let axis = b - a;
+    if axis.length_squared() < 1e-6 {
+        push_sphere_wireframe(out, a, radius, color);
+        return;
+    }
+    let dir = axis.normalize();
+    let ref_ax = if dir.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+    let u = dir.cross(ref_ax).normalize();
+    let v = dir.cross(u).normalize();
+    let r = radius.max(0.004);
+    push_circle_ring(out, a, u, v, r, 16, color);
+    push_circle_ring(out, a, u, dir, r, 16, color);
+    push_circle_ring(out, a, v, dir, r, 16, color);
+    push_circle_ring(out, b, u, v, r, 16, color);
+    push_circle_ring(out, b, u, dir, r, 16, color);
+    push_circle_ring(out, b, v, dir, r, 16, color);
+    for side in [u, -u, v, -v] {
+        push_segment(out, a + side * r, b + side * r, color);
+    }
+}
+
+fn bone_anchor(name: &str) -> Vec3 {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("head") {
+        Vec3::new(0.0, 1.54, 0.0)
+    } else if lower.contains("neck") {
+        Vec3::new(0.0, 1.44, 0.0)
+    } else if lower.contains("chestjiggle_l") || (lower.contains("chest") && lower.contains("left")) {
+        Vec3::new(-0.085, 1.28, 0.11)
+    } else if lower.contains("chestjiggle_r") || (lower.contains("chest") && lower.contains("right")) {
+        Vec3::new(0.085, 1.28, 0.11)
+    } else if lower.contains("chest") || lower.contains("upperchest") {
+        Vec3::new(0.0, 1.22, 0.0)
+    } else if lower.contains("spine") {
+        Vec3::new(0.0, 1.06, 0.0)
+    } else if lower.contains("hips") || lower.contains("pelvis") {
+        Vec3::new(0.0, 0.92, 0.0)
+    } else if lower.contains("left") && (lower.contains("upperleg") || lower.contains("thigh")) {
+        Vec3::new(-0.10, 0.88, 0.0)
+    } else if lower.contains("right") && (lower.contains("upperleg") || lower.contains("thigh")) {
+        Vec3::new(0.10, 0.88, 0.0)
+    } else if lower.contains("hair") && lower.contains("left") {
+        Vec3::new(-0.11, 1.52, -0.02)
+    } else if lower.contains("hair") && lower.contains("right") {
+        Vec3::new(0.11, 1.52, -0.02)
+    } else if lower.contains("hair") {
+        Vec3::new(0.0, 1.52, -0.11)
+    } else if lower.contains("skirt") {
+        Vec3::new(0.0, 0.86, -0.11)
+    } else if lower.contains("left") {
+        Vec3::new(-0.14, 1.15, 0.0)
+    } else if lower.contains("right") {
+        Vec3::new(0.14, 1.15, 0.0)
+    } else {
+        Vec3::new(0.0, 1.0, 0.0)
+    }
+}
+
+pub fn build_physics_overlay_vertices(physics: &CharacterPhysicsIr) -> Vec<OverlayVertex> {
+    let mut verts = Vec::new();
+
+    for col in &physics.colliders {
+        let base = bone_anchor(&col.bone_name);
+        let p0 = base + Vec3::from(col.offset);
+        let p1 = base + Vec3::from(col.tail);
+        let r = if col.radius.is_finite() { col.radius.max(0.008) } else { 0.05 };
+        match col.shape {
+            ColliderShapeKind::Sphere => push_sphere_wireframe(&mut verts, p0, r, COLLIDER_EMERALD_COLOR),
+            ColliderShapeKind::Capsule => push_capsule_wireframe(&mut verts, p0, p1, r, COLLIDER_EMERALD_COLOR),
+        }
+    }
+
+    for (chain_idx, chain) in physics.springs.iter().enumerate() {
+        let mut prev_pos: Option<Vec3> = None;
+        let lateral = ((chain_idx as f32) - (physics.springs.len().saturating_sub(1) as f32) * 0.5) * 0.025;
+        for (j_idx, joint) in chain.joints.iter().enumerate() {
+            let gdir = Vec3::from(joint.gravity_dir).normalize_or_zero();
+            let step_dir = if gdir.length_squared() > 0.25 { gdir } else { Vec3::NEG_Y };
+            let pos = if j_idx == 0 {
+                bone_anchor(&joint.bone_name) + Vec3::new(lateral, 0.0, 0.0)
+            } else {
+                prev_pos.unwrap_or_else(|| bone_anchor(&joint.bone_name)) + step_dir * 0.14
+            };
+            if let Some(prev) = prev_pos {
+                push_segment(&mut verts, prev, pos, SPRING_CYAN_COLOR);
+            }
+            let hr = if joint.hit_radius.is_finite() { joint.hit_radius.clamp(0.012, 0.08) } else { 0.024 };
+            push_octahedron(&mut verts, pos, hr, SPRING_CYAN_COLOR);
+            prev_pos = Some(pos);
+        }
+    }
+
+    for zone in &physics.jiggle_zones {
+        let mut pos = bone_anchor(&zone.bone_name);
+        let lower_name = zone.name.to_ascii_lowercase();
+        if pos.x.abs() < 1e-4 {
+            if lower_name.contains("left") {
+                pos.x = -0.085;
+            } else if lower_name.contains("right") {
+                pos.x = 0.085;
+            }
+        }
+        let r = if zone.squash_limit.is_finite() {
+            (zone.squash_limit * 0.32).clamp(0.024, 0.085)
+        } else {
+            0.04
+        };
+        push_octahedron(&mut verts, pos, r, JIGGLE_CORAL_COLOR);
+        push_circle_ring(&mut verts, pos, Vec3::X, Vec3::Z, r * 1.15, 14, JIGGLE_CORAL_COLOR);
     }
 
     verts

@@ -15,6 +15,7 @@ pub struct SceneUniform {
     pub camera_pos: [f32; 4],
     pub flags: [u32; 4],
     pub overlay_params: [f32; 4],
+    pub shading_params: [f32; 4],
 }
 
 #[repr(C)]

@@ -1,0 +1,21 @@
+{
+  "root_cause": "A pass did not require a valid comparison for each camera. Empty masks scored perfect IoU and zero color and normal error. Aggregate thresholds could hide one bad view, and unordered floating-point comparisons could miss invalid values. Parallel input errors only identified one damaged file.",
+  "prevention": "Require shared foreground samples and exactly one comparison for each of the 14 camera IDs. Reject invalid settings, metrics and aggregates before writing output. Apply the same per-view checks to the report and the contact sheet, retain the aggregate gates, and identify failures by capture number and camera name. Native PNG tests exercise both comparison modes through the directory evaluator.",
+  "scope": "Searched repository sources, tests, capture helpers and templates for silhouette, albedo and normal calculations, percentile fallback, threshold checks and parity report callers. Counted eight affected functions in the single native QA implementation: percentile_f64, compute_silhouette_iou_masks, compute_albedo_delta_e00_with_samples, compute_world_normal_error_with_samples, view_passes_thresholds, aggregate_metrics, evaluate_gates and evaluate_parity_directories_with_options. Conversion and GLB verification share that implementation. Studio and CLI read its verdict.",
+  "found": 8,
+  "fixed": 8,
+  "paths": [
+    "product/crates/t2a-qa/src/runner.rs",
+    "product/crates/t2a-qa/src/gates.rs",
+    "product/crates/t2a-qa/src/metrics.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-qa/tests/view_integrity.rs",
+    "command": "cargo test --locked --offline -p t2a-qa --test view_integrity",
+    "failure": "Before repair the two negative tests failed and the matching control passed (exit 101). Blanking both view_05 alpha passes gave passed=true with IoU 1. Removing one of 64 candidate foreground pixels on view_11 gave IoU 0.984375, below 0.99, yet the mean 0.9988839285714286 passed. A NaN threshold was also accepted.",
+    "success": "Nine tests passed (exit 0). Blank ortho-bottom now errors with view_05 and foreground details. The same-renderer report names view_11, persp-225 and silhouette IoU. The identical one-pixel change passes the cross-engine 0.97 limit. The unchanged control retains all 14 camera IDs.",
+    "mutation": "Compiled each fault independently from in-memory Rust sources. Treating blank masks as full coverage restored the false IoU 1 and failed the blank-pair test (101). Removing per-view gates let view_11 pass on its mean and failed the corruption test (101). Replacing camera 13 with camera 0 and injecting NaN into camera 3 FLIP p95 each failed the valid control with its camera ID (101 each). The original control passed (0).",
+    "sha256": "c9434eb36f7c94335e3c50ccb3aca1092a55ed19a8a5d28324231b793915ec69"
+  }
+}

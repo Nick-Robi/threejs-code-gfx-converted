@@ -3,11 +3,31 @@ pub mod decode;
 pub mod laplacian;
 mod laplacian_solver;
 mod laplacian_tree;
-pub mod manifold;
+#[path = "manifold.rs"]
+mod voxel;
+pub mod manifold {
+    use crate::ConditionedPart;
+    pub use crate::voxel::{is_watertight_manifold, ManifoldOptions};
+    use t2a_types::{T2aError, T2aResult};
+
+    pub fn build_manifold_watertight_parts(
+        parts: &[ConditionedPart],
+        opts: &ManifoldOptions,
+    ) -> T2aResult<Vec<ConditionedPart>> {
+        if parts.iter().any(|part| {
+            part.skin_joints.is_some() || part.skin_weights.is_some()
+                || !part.skin_bone_node_ids.is_empty() || part.skin_inverse_bind_matrices.is_some()
+        }) {
+            return Err(T2aError::Geometry("voxel remesh would discard skin weights".into()));
+        }
+        crate::voxel::build_manifold_watertight_parts(parts, opts)
+    }
+}
 mod marching_tets;
 pub mod mesh_math;
 mod shell_winding;
 pub mod skeleton;
+mod skin_binding;
 pub mod tangents;
 mod uv_area_weights;
 pub mod uv_atlas;
@@ -82,6 +102,7 @@ pub fn condition_raw_scene_with_material_resolutions(
     opts: &ConversionOptions,
     per_material_resolutions: &BTreeMap<String, u32>,
 ) -> T2aResult<ConditionedGeometryOutput> {
+    skin_binding::check_rig(raw, opts.clay_mode)?;
     let cond_opts = ConditionOptions {
         crease_angle_deg: opts.crease_angle_deg,
         force_recompute_normals: false,

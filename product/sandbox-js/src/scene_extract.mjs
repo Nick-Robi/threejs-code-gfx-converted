@@ -7,6 +7,7 @@ import {
   buildLineRibbonGeometry,
   buildPointsMarkerGeometry,
   convertUnlitProxyMaterial,
+  validateSceneSkins,
 } from "./scene_primitives.mjs";
 
 function bakeVertexColorMultiply(geo, color, hadVertexColors) {
@@ -179,8 +180,8 @@ function normalizeWebGpuNarrowIntAttributes(parts) {
 }
 
 export function extractRawPartsFromScene(scene, opts = {}, uuidToNodeId = null) {
+  validateSceneSkins(scene);
   sanitizeSceneGeometries(scene);
-  scene.updateMatrixWorld(true);
   const parts = [], reasons = new Set();
   const vcClones = new Map();
   let instancedMeshCount = 0, batchedMeshCount = 0, expandedInstanceCount = 0, preservedInstancingCount = 0;
@@ -264,7 +265,12 @@ export function extractRawPartsFromScene(scene, opts = {}, uuidToNodeId = null) 
       bakeMorphTargetsInPlace(obj, cloned);
       const skinInfo = bakeSkinnedPoseAndExtractSkin(obj, cloned, uuidToNodeId);
       for (const sp of splitMultiMaterialGeometry(cloned, obj.material)) {
-        parts.push({ name: `${obj.name || `mesh_${parts.length}`}${sp.suffix}`, sourceNodeId: obj.uuid, geometry: sp.geometry, material: sp.material, worldMatrix: obj.matrixWorld.clone(), bakedInstanceColor: false, sourceMesh: obj, skinBoneNodeIds: skinInfo ? skinInfo.boneNodeIds : [] });
+        parts.push({
+          name: `${obj.name || `mesh_${parts.length}`}${sp.suffix}`, sourceNodeId: obj.uuid,
+          geometry: sp.geometry, material: sp.material, worldMatrix: obj.matrixWorld.clone(),
+          bakedInstanceColor: false, sourceMesh: obj, skinBoneNodeIds: skinInfo?.boneNodeIds ?? [],
+          skinInverseBindMatrices: skinInfo?.inverseBindMatrices,
+        });
       }
       return;
     }

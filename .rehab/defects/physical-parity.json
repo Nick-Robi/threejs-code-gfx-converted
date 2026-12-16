@@ -1,0 +1,23 @@
+{
+  "root_cause": "WebGPU baked and replayed film strength through Three.js r187 materialIridescence, which omits the red texture channel. Separately, quantizing specular RGB to sRGB and intensity to linear alpha could move dielectric F0 across the film IOR and reverse the phase of reflected light.",
+  "prevention": "Share the explicit red-channel sampler between WebGPU baking and lit capture, preserving authored nodes and green thickness. Bound the sRGB byte by the phase boundary for the encoded alpha. Test both rounding directions, the embedded GLB textures and all fourteen camera gates.",
+  "scope": "Searched sandbox and Rust sources for materialIridescence, iridescenceMap, specularColor, specularIntensity and output encoding. Counted two WebGPU strength consumers and one specular bake path including streamed and JFA readback. WebGL uses its own material sampling. Generated runtime is counted with its sources.",
+  "found": 3,
+  "fixed": 3,
+  "paths": [
+    "product/sandbox-js/src/material_meta.mjs",
+    "product/sandbox-js/src/bake_webgpu.mjs",
+    "product/sandbox-js/src/capture_helpers.mjs",
+    "product/sandbox-js/src/capture.mjs",
+    "product/assets/sandbox/runtime.min.js"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-runtime/tests/physical_parity.rs",
+    "command": "cargo test --locked --offline -p t2a-runtime --test physical_parity",
+    "failure": "With the strength sampler alone the protected WebGPU all-extension test failed (101). FLIP was 0.0562824 on view_07 and 0.0605398 on view_09. The green specular byte 188 at alpha 217 raised F0 above the film boundary despite the authored value being below it.",
+    "success": "Exit 0. Embedded film RG was 48 and 128, specular RGBA was 255,187,231,217. All fourteen protected views passed with maximum FLIP 0.027128. The mapped and explicit-node Node tests passed.",
+    "mutation": "In a separately built sandbox runtime, returning before specular phase preservation failed the native KHR_materials_specular PNG assertion (101). Sampling green instead of red in a separate source copy failed both Node material variants (1), reporting y instead of x.",
+    "sha256": "0be16895fd7217fa5f1b24ae64135958df304b08c09c901e6500476786862f69"
+  }
+}

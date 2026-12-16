@@ -20,13 +20,16 @@ use t2a_types::{
 
 use crate::glb_accessors::{
     claim_unique_node_name, compute_position_bounds, push_f32_accessor, push_index_accessor,
-    push_mat4_accessor, push_u16_vec4_accessor, transform_rigid_normals, transform_rigid_positions,
+    push_u16_vec4_accessor, transform_rigid_normals, transform_rigid_positions,
     transform_rigid_tangents,
 };
 use crate::glb_instancing::SharedMeshPlanner;
 use crate::glb_materials::append_materials;
+use crate::glb_merge_ops::AuthoredSubtrees;
 pub use crate::glb_validate::validate_canonical_glb;
 use crate::skeleton_nodes::{append_skeleton_nodes_detailed, SkeletonBuildOutput};
+use crate::skin_binding::build_skins;
+use crate::skeleton_math::trs_to_mat4;
 
 pub struct CanonicalGlbInput<'a> {
     pub asset_name: &'a str,
@@ -70,44 +73,6 @@ fn push_node_child(
     }
 }
 
-fn build_submesh_skin(
-    root: &mut json::Root,
-    bin: &mut Vec<u8>,
-    sub: &ConditionedSubmeshData,
-    skel: &SkeletonBuildOutput,
-) -> T2aResult<Option<json::Index<json::Skin>>> {
-    if sub.skin_bone_node_ids.is_empty()
-        || sub.skin_joints.is_none()
-        || sub.skin_weights.is_none()
-    {
-        return Ok(None);
-    }
-    let mut joints = Vec::with_capacity(sub.skin_bone_node_ids.len());
-    let mut ibms = Vec::with_capacity(sub.skin_bone_node_ids.len());
-    for bone_id in &sub.skin_bone_node_ids {
-        let Some(&node_idx) = skel.node_indices.get(bone_id) else {
-            return Ok(None);
-        };
-        let world_m = skel
-            .node_world_matrices
-            .get(bone_id)
-            .copied()
-            .unwrap_or(Mat4::IDENTITY);
-        joints.push(node_idx);
-        ibms.push(world_m.inverse().to_cols_array());
-    }
-    let ibm_acc = push_mat4_accessor(root, bin, &format!("{}_IBM", sub.id), &ibms)?;
-    let skin_idx = root.push(json::Skin {
-        extensions: None,
-        extras: None,
-        inverse_bind_matrices: Some(ibm_acc),
-        joints,
-        name: Some(format!("Skin_{}", sub.id)),
-        skeleton: Some(skel.skeleton_root),
-    });
-    Ok(Some(skin_idx))
-}
-
 pub fn write_canonical_glb(input: &CanonicalGlbInput<'_>) -> T2aResult<CanonicalGlbOutput> {
     if input.submeshes.is_empty() {
         return Err(T2aError::Export(
@@ -142,24 +107,28 @@ pub fn write_canonical_glb(input: &CanonicalGlbInput<'_>) -> T2aResult<Canonical
         }),
         ..Default::default()
     });
-    let skel_out = append_skeleton_nodes_detailed(&mut root, input.skeleton, asset_root_idx)?;
+    let mut skel_out = append_skeleton_nodes_detailed(&mut root, input.skeleton, asset_root_idx)?;
+    let skins = build_skins(&mut root, &mut bin, input, &mut skel_out)?;
     let mut used_node_names: BTreeSet<String> = root.nodes.iter().filter_map(|n| n.name.clone()).collect();
+    let authored = AuthoredSubtrees::collect(input.skeleton);
     let rigid_parents: Vec<Option<(json::Index<json::Node>, Mat4)>> = input
         .submeshes
         .iter()
-        .map(|sub| {
-            let has_skin = !sub.skin_bone_node_ids.is_empty() && sub.skin_joints.is_some() && sub.skin_weights.is_some();
-            if has_skin {
+        .zip(&skins)
+        .map(|(sub, skin)| {
+            if skin.is_some() {
                 return None;
             }
             let nid = resolve_target_skeleton_node(sub, &skel_out)?;
-            if skel_out.node_rigid_unit.get(nid).copied().unwrap_or(false) {
-                let node_idx = *skel_out.node_indices.get(nid)?;
-                let world_m = *skel_out.node_world_matrices.get(nid)?;
-                Some((node_idx, world_m.inverse()))
-            } else {
-                None
+            let world = *skel_out.node_world_matrices.get(nid)?;
+            if !skel_out.node_rigid_unit.get(nid).copied().unwrap_or(false) {
+                let det = world.determinant();
+                if authored.owner(sub) != Some(nid) || !world.is_finite() || !det.is_finite() || det <= 0. {
+                    return None;
+                }
             }
+            let inverse = world.inverse();
+            inverse.is_finite().then_some((*skel_out.node_indices.get(nid)?, inverse))
         })
         .collect();
     let parent_invs: Vec<Option<Mat4>> = rigid_parents.iter().map(|rp| rp.map(|(_, inv)| inv)).collect();
@@ -187,11 +156,14 @@ pub fn write_canonical_glb(input: &CanonicalGlbInput<'_>) -> T2aResult<Canonical
             )));
         }
 
-        let skin_idx = build_submesh_skin(&mut root, &mut bin, sub, &skel_out)?;
+        let skin = skins[sub_i].as_ref();
+        let skin_idx = skin.map(|s| s.index);
         let bound_node_id = resolve_target_skeleton_node(sub, &skel_out).map(str::to_string);
         let rigid_parent = if skin_idx.is_none() { rigid_parents[sub_i] } else { None };
 
-        let inst = if skin_idx.is_none() {
+        let frame = skin.and_then(|s| s.frame);
+        let to_local = frame.map(|t| trs_to_mat4(&t).inverse()).or_else(|| rigid_parent.map(|(_, inv)| inv));
+        let inst = if skin_idx.is_none() && authored.owner(sub).is_none() {
             shared_planner.get(sub_i)
         } else {
             None
@@ -199,14 +171,14 @@ pub fn write_canonical_glb(input: &CanonicalGlbInput<'_>) -> T2aResult<Canonical
         let mesh_idx = if let Some(cached) = inst.and_then(|p| shared_meshes.get(&p.group_id).copied()) {
             cached
         } else {
-            let pos_cow: Cow<'_, [f32]> = match (inst, rigid_parent) {
+            let pos_cow: Cow<'_, [f32]> = match (inst, to_local) {
                 (Some(p), _) => Cow::Borrowed(&p.positions),
-                (None, Some((_, inv_m))) => Cow::Owned(transform_rigid_positions(&sub.positions, inv_m)),
+                (None, Some(inv_m)) => Cow::Owned(transform_rigid_positions(&sub.positions, inv_m)),
                 (None, None) => Cow::Borrowed(&sub.positions),
             };
-            let norm_cow: Cow<'_, [f32]> = match (inst, rigid_parent) {
+            let norm_cow: Cow<'_, [f32]> = match (inst, to_local) {
                 (Some(p), _) => Cow::Borrowed(&p.normals),
-                (None, Some((_, inv_m))) => Cow::Owned(transform_rigid_normals(&sub.normals, inv_m)),
+                (None, Some(inv_m)) => Cow::Owned(transform_rigid_normals(&sub.normals, inv_m)),
                 (None, None) => Cow::Borrowed(&sub.normals),
             };
             let bounds = compute_position_bounds(&pos_cow)?;
@@ -226,9 +198,9 @@ pub fn write_canonical_glb(input: &CanonicalGlbInput<'_>) -> T2aResult<Canonical
                         "submesh '{}' tangents len {} != {}", sub.id, tangents.len(), vcount * 4
                     )));
                 }
-                let tan_cow: Cow<'_, [f32]> = match (inst, rigid_parent) {
+                let tan_cow: Cow<'_, [f32]> = match (inst, to_local) {
                     (Some(_), _) | (None, None) => Cow::Borrowed(tangents),
-                    (None, Some((_, inv_m))) => Cow::Owned(transform_rigid_tangents(tangents, inv_m)),
+                    (None, Some(inv_m)) => Cow::Owned(transform_rigid_tangents(tangents, inv_m)),
                 };
                 attrs.insert(
                     Checked::Valid(Semantic::Tangents),
@@ -247,17 +219,15 @@ pub fn write_canonical_glb(input: &CanonicalGlbInput<'_>) -> T2aResult<Canonical
                     );
                 }
             }
-            if skin_idx.is_some() {
-                if let (Some(joints), Some(weights)) = (&sub.skin_joints, &sub.skin_weights) {
-                    attrs.insert(
-                        Checked::Valid(Semantic::Joints(0)),
-                        push_u16_vec4_accessor(&mut root, &mut bin, &format!("{}_JNT0", sub.id), joints, vcount)?,
-                    );
-                    attrs.insert(
-                        Checked::Valid(Semantic::Weights(0)),
-                        push_f32_accessor(&mut root, &mut bin, &format!("{}_WGT0", sub.id), weights, AccessorType::Vec4, vcount, None)?,
-                    );
-                }
+            if let Some(skin) = skin {
+                attrs.insert(
+                    Checked::Valid(Semantic::Joints(0)),
+                    push_u16_vec4_accessor(&mut root, &mut bin, &format!("{}_JNT0", sub.id), skin.joints, vcount)?,
+                );
+                attrs.insert(
+                    Checked::Valid(Semantic::Weights(0)),
+                    push_f32_accessor(&mut root, &mut bin, &format!("{}_WGT0", sub.id), skin.weights, AccessorType::Vec4, vcount, None)?,
+                );
             }
             // WHY(spec): glTF 2.0 multiplies COLOR_0 by baseColorTexture; omitting COLOR_0 when baked prevents double-multiply.
             let has_baked_color = mat_res.baked_color_flags.get(&sub.material_id).copied().unwrap_or(false);
@@ -319,9 +289,9 @@ pub fn write_canonical_glb(input: &CanonicalGlbInput<'_>) -> T2aResult<Canonical
             mesh: Some(mesh_idx),
             skin: skin_idx,
             name: Some(unique_node_name),
-            translation: inst.map(|p| p.translation),
-            rotation: inst.map(|p| UnitQuaternion(p.rotation)),
-            scale: inst.map(|p| p.scale),
+            translation: frame.map(|t| t.position).or_else(|| inst.map(|p| p.translation)),
+            rotation: frame.map(|t| UnitQuaternion(t.rotation)).or_else(|| inst.map(|p| UnitQuaternion(p.rotation))),
+            scale: frame.map(|t| t.scale).or_else(|| inst.map(|p| p.scale)),
             extras,
             ..Default::default()
         });

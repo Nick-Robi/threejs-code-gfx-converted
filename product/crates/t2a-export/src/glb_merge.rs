@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
-use t2a_types::ConditionedSubmeshData;
+use t2a_types::{ConditionedSubmeshData, SkeletonIr};
 
 pub use crate::glb_merge_ops::prune_consolidated_skeleton;
 use crate::glb_merge_ops::{
-    is_skinned, sanitize_gl_name, split_submesh_into_chunks, submesh_attr_sig, AttrSig,
+    has_skin_data, prune_scene, sanitize_gl_name, split_submesh_into_chunks, submesh_attr_sig,
+    AttrSig, AuthoredSubtrees,
 };
 
 fn concat_chunk_batch(
@@ -23,9 +24,11 @@ fn concat_chunk_batch(
     let mut source_uvs = sig
         .has_source_uvs
         .then(|| Vec::with_capacity(total_vcount * 2));
-    let mut tangents = sig.has_tangents.then(|| Vec::with_capacity(total_vcount * 4));
-    let mut colors = (sig.color_stride > 0)
-        .then(|| Vec::with_capacity(total_vcount * sig.color_stride));
+    let mut tangents = sig
+        .has_tangents
+        .then(|| Vec::with_capacity(total_vcount * 4));
+    let mut colors =
+        (sig.color_stride > 0).then(|| Vec::with_capacity(total_vcount * sig.color_stride));
     let mut bake_local_positions = sig
         .has_local_pos
         .then(|| Vec::with_capacity(total_vcount * 3));
@@ -95,6 +98,25 @@ pub fn consolidate_static_submeshes_by_material(
     submeshes: &[ConditionedSubmeshData],
     max_tris_per_part: u32,
 ) -> Vec<ConditionedSubmeshData> {
+    consolidate(submeshes, max_tris_per_part, &AuthoredSubtrees::default())
+}
+
+pub fn consolidate_scene(
+    skeleton: &SkeletonIr,
+    submeshes: &[ConditionedSubmeshData],
+    max_tris_per_part: u32,
+) -> (Vec<ConditionedSubmeshData>, SkeletonIr) {
+    let authored = AuthoredSubtrees::collect(skeleton);
+    let parts = consolidate(submeshes, max_tris_per_part, &authored);
+    let pruned = prune_scene(skeleton, &parts, authored);
+    (parts, pruned)
+}
+
+fn consolidate(
+    submeshes: &[ConditionedSubmeshData],
+    max_tris_per_part: u32,
+    authored: &AuthoredSubtrees<'_>,
+) -> Vec<ConditionedSubmeshData> {
     if submeshes.is_empty() {
         return Vec::new();
     }
@@ -106,8 +128,9 @@ pub fn consolidate_static_submeshes_by_material(
         sig: AttrSig,
     }
 
-    enum EmitSlot {
+    enum EmitSlot<'a> {
         Skinned(usize),
+        Authored(usize, &'a str),
         StaticGroup(usize),
     }
 
@@ -116,8 +139,12 @@ pub fn consolidate_static_submeshes_by_material(
     let mut emit_order: Vec<EmitSlot> = Vec::with_capacity(submeshes.len());
 
     for (idx, sub) in submeshes.iter().enumerate() {
-        if is_skinned(sub) {
+        if has_skin_data(sub) {
             emit_order.push(EmitSlot::Skinned(idx));
+            continue;
+        }
+        if let Some(owner) = authored.owner(sub) {
+            emit_order.push(EmitSlot::Authored(idx, owner));
             continue;
         }
         let key = GroupKey {
@@ -134,12 +161,26 @@ pub fn consolidate_static_submeshes_by_material(
         }
     }
 
-    let mut out: Vec<ConditionedSubmeshData> = Vec::with_capacity(group_order.len());
+    let mut out = Vec::with_capacity(emit_order.len());
     let mut material_chunk_counts: HashMap<String, usize> = HashMap::new();
 
     for slot in emit_order {
         match slot {
             EmitSlot::Skinned(idx) => out.push(submeshes[idx].clone()),
+            EmitSlot::Authored(idx, owner) => {
+                let sub = &submeshes[idx];
+                if sub.indices.len() / 3 <= tri_cap {
+                    out.push(sub.clone());
+                    continue;
+                }
+                let chunks = split_submesh_into_chunks(sub, submesh_attr_sig(sub), tri_cap);
+                for (i, (mut chunk, _)) in chunks.into_iter().enumerate() {
+                    chunk.source_node_id = owner.to_owned();
+                    chunk.id = format!("{}_{i:02}", sub.id);
+                    chunk.name = format!("{}_{i:02}", sub.name);
+                    out.push(chunk);
+                }
+            }
             EmitSlot::StaticGroup(g_idx) => {
                 let (ref key, ref member_indices) = group_order[g_idx];
                 if member_indices.len() == 1 {
@@ -165,9 +206,8 @@ pub fn consolidate_static_submeshes_by_material(
                 let mut bins: Vec<(usize, Vec<usize>)> = Vec::new();
                 for ci in order {
                     let tris = chunks[ci].0.indices.len() / 3;
-                    if let Some((used, bin_list)) = bins
-                        .iter_mut()
-                        .find(|(used, _)| *used + tris <= tri_cap)
+                    if let Some((used, bin_list)) =
+                        bins.iter_mut().find(|(used, _)| *used + tris <= tri_cap)
                     {
                         *used += tris;
                         bin_list.push(ci);
@@ -183,7 +223,9 @@ pub fn consolidate_static_submeshes_by_material(
                         out.push(chunks[bin_list[0]].0.clone());
                         continue;
                     }
-                    let mat_seq = material_chunk_counts.entry(key.material_id.clone()).or_insert(0);
+                    let mat_seq = material_chunk_counts
+                        .entry(key.material_id.clone())
+                        .or_insert(0);
                     let seq_idx = *mat_seq;
                     *mat_seq += 1;
 
@@ -195,7 +237,12 @@ pub fn consolidate_static_submeshes_by_material(
                     let source_node_id = format!("merged_static_{mat_slug}_{seq_idx:02}");
                     let refs: Vec<&ConditionedSubmeshData> =
                         bin_list.iter().map(|&ci| &chunks[ci].0).collect();
-                    out.push(concat_chunk_batch(&refs, key.sig, chunk_name, source_node_id));
+                    out.push(concat_chunk_batch(
+                        &refs,
+                        key.sig,
+                        chunk_name,
+                        source_node_id,
+                    ));
                 }
             }
         }

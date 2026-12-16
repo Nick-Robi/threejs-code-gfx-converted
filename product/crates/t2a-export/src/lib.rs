@@ -21,6 +21,7 @@ pub mod r3f_component;
 pub mod recipe;
 pub mod skeleton_math;
 pub mod skeleton_nodes;
+mod skin_binding;
 
 pub const CRATE_NAME: &str = "t2a-export";
 

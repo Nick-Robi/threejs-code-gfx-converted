@@ -33,7 +33,7 @@ function blendBands(value, bands) {
     const [high, next] = bands[i], [low, prev] = bands[i - 1];
     if (value <= high) {
       const t = ease((value - low) / (high - low));
-      return [[prev, 1 - t], [next, t]];
+      return prev === next ? [[prev, 1]] : [[prev, 1 - t], [next, t]];
     }
   }
   return [[bands[bands.length - 1][1], 1]];

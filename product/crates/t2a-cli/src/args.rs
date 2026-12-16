@@ -19,6 +19,12 @@ pub struct Cli {
 pub enum Commands {
     #[command(about = "Draft or revise an editable Three.js concept and detailed model")]
     Design(crate::design::DesignArgs),
+    #[command(about = "Run the zero-Blender Flagship v3 code-to-asset pipeline (GLB/VRM/NeDO/Turnaround)")]
+    Flagship(Box<crate::flagship_cmd::FlagshipArgs>),
+    #[command(about = "Launch the native Rust MCP JSON-RPC stdio server")]
+    Mcp(crate::flagship_cmd::McpArgs),
+    #[command(about = "Compose a calibrated 8-view turnaround PNG from rendered views")]
+    Turnaround(crate::flagship_cmd::TurnaroundArgs),
     Convert(ConvertArgs),
     Probe(ProbeArgs),
     GoldSuite(GoldSuiteArgs),
@@ -260,82 +266,33 @@ mod tests {
         };
         assert!(resolve_convert_bake_ao(&a));
 
-        let with_rays = Cli::try_parse_from([
-            "three2asset",
-            "convert",
-            "a.js",
-            "--out-dir",
-            "out",
-            "--ao-rays",
-            "64",
-        ])
-        .expect("recipe ao-rays args");
-        let Commands::Convert(a) = with_rays.command else {
-            panic!("expected convert")
-        };
+        let with_rays = Cli::try_parse_from(["three2asset", "convert", "a.js", "--out-dir", "out", "--ao-rays", "64"])
+            .expect("recipe ao-rays args");
+        let Commands::Convert(a) = with_rays.command else { panic!("expected convert") };
         assert!(resolve_convert_bake_ao(&a));
         assert_eq!(a.ao_rays, 64);
 
-        let no_ao =
-            Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out", "--no-ao"])
-                .expect("no-ao args");
-        let Commands::Convert(a) = no_ao.command else {
-            panic!("expected convert")
-        };
+        let no_ao = Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out", "--no-ao"])
+            .expect("no-ao args");
+        let Commands::Convert(a) = no_ao.command else { panic!("expected convert") };
         assert!(!resolve_convert_bake_ao(&a));
 
-        let explicit = Cli::try_parse_from([
-            "three2asset",
-            "convert",
-            "a.js",
-            "--out",
-            "out",
-            "--bake-ao",
-        ])
-        .expect("explicit bake-ao args");
-        let Commands::Convert(a) = explicit.command else {
-            panic!("expected convert")
-        };
+        let explicit = Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out", "--bake-ao"])
+            .expect("explicit bake-ao args");
+        let Commands::Convert(a) = explicit.command else { panic!("expected convert") };
         assert!(resolve_convert_bake_ao(&a));
 
-        assert!(Cli::try_parse_from([
-            "three2asset",
-            "convert",
-            "a.js",
-            "--out",
-            "out",
-            "--bake-ao",
-            "--no-ao"
-        ])
-        .is_err());
+        assert!(Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out", "--bake-ao", "--no-ao"]).is_err());
     }
 
     #[test]
     fn corpus_suite_cli_parses_all_flags() {
         let parsed = Cli::try_parse_from([
-            "three2asset",
-            "corpus-suite",
-            "--out-dir",
-            "out/corpus-suite",
-            "--resolution",
-            "1024",
-            "--ssaa",
-            "2",
-            "--targets",
-            "canonical-glb,web,unity,godot,ue5,roblox",
-            "--category",
-            "humanoids",
-            "--archetypes-only",
-            "--cases",
-            "c1,c2",
-            "--no-ao",
-            "--no-blender",
-            "--strict",
-        ])
-        .expect("parse corpus-suite args");
-        let Commands::CorpusSuite(c) = parsed.command else {
-            panic!("expected corpus-suite");
-        };
+            "three2asset", "corpus-suite", "--out-dir", "out/corpus-suite", "--resolution", "1024",
+            "--ssaa", "2", "--targets", "canonical-glb,web,unity,godot,ue5,roblox", "--category", "humanoids",
+            "--archetypes-only", "--cases", "c1,c2", "--no-ao", "--no-blender", "--strict",
+        ]).expect("parse corpus-suite args");
+        let Commands::CorpusSuite(c) = parsed.command else { panic!("expected corpus-suite") };
         assert_eq!(c.res, 1024);
         assert_eq!(c.ssaa, 2);
         assert!(c.archetypes_only);
@@ -349,25 +306,10 @@ mod tests {
     #[test]
     fn verify_glb_cli_parses_all_flags() {
         let parsed = Cli::try_parse_from([
-            "three2asset",
-            "verify-glb",
-            "preset.glb",
-            "--ref-dir",
-            "qa-work/reference",
-            "--out",
-            "qa-verify/web",
-            "--target",
-            "roblox",
-            "--framing-json",
-            "qa-work/qa-framing.json",
-            "--capture-res",
-            "512",
-            "--strict",
-        ])
-        .expect("parse verify-glb args");
-        let Commands::VerifyGlb(v) = parsed.command else {
-            panic!("expected verify-glb");
-        };
+            "three2asset", "verify-glb", "preset.glb", "--ref-dir", "qa-work/reference", "--out", "qa-verify/web",
+            "--target", "roblox", "--framing-json", "qa-work/qa-framing.json", "--capture-res", "512", "--strict",
+        ]).expect("parse verify-glb args");
+        let Commands::VerifyGlb(v) = parsed.command else { panic!("expected verify-glb") };
         assert_eq!(v.input, PathBuf::from("preset.glb"));
         assert_eq!(v.ref_dir, PathBuf::from("qa-work/reference"));
         assert_eq!(v.out, PathBuf::from("qa-verify/web"));

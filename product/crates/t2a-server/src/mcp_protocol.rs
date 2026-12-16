@@ -43,25 +43,11 @@ pub struct JsonRpcResponse {
 
 impl JsonRpcResponse {
     pub fn ok(id: Value, result: Value) -> Self {
-        Self {
-            jsonrpc: JSONRPC_VERSION.to_string(),
-            id,
-            result: Some(result),
-            error: None,
-        }
+        Self { jsonrpc: JSONRPC_VERSION.into(), id, result: Some(result), error: None }
     }
 
     pub fn err(id: Value, code: i64, message: impl Into<String>, data: Option<Value>) -> Self {
-        Self {
-            jsonrpc: JSONRPC_VERSION.to_string(),
-            id,
-            result: None,
-            error: Some(JsonRpcError {
-                code,
-                message: message.into(),
-                data,
-            }),
-        }
+        Self { jsonrpc: JSONRPC_VERSION.into(), id, result: None, error: Some(JsonRpcError { code, message: message.into(), data }) }
     }
 }
 
@@ -92,27 +78,13 @@ pub struct McpToolCallResult {
 
 impl McpToolCallResult {
     pub fn ok_json(payload: Value) -> Self {
-        let text = serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string());
-        Self {
-            content: vec![McpContentBlock {
-                kind: "text".to_string(),
-                text,
-            }],
-            is_error: false,
-            structured_content: Some(payload),
-        }
+        let text = serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".into());
+        Self { content: vec![McpContentBlock { kind: "text".into(), text }], is_error: false, structured_content: Some(payload) }
     }
 
     pub fn error(message: impl Into<String>) -> Self {
         let msg = message.into();
-        Self {
-            content: vec![McpContentBlock {
-                kind: "text".to_string(),
-                text: msg.clone(),
-            }],
-            is_error: true,
-            structured_content: Some(json!({ "error": msg })),
-        }
+        Self { content: vec![McpContentBlock { kind: "text".into(), text: msg.clone() }], is_error: true, structured_content: Some(json!({ "error": msg })) }
     }
 }
 
@@ -141,59 +113,82 @@ pub struct McpPromptDefinition {
     pub arguments: Vec<McpPromptArgument>,
 }
 
+fn tool_def(name: &str, description: &str, input_schema: Value) -> McpToolDefinition {
+    McpToolDefinition { name: name.into(), description: description.into(), input_schema }
+}
+
 pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
     vec![
-        McpToolDefinition {
-            name: "t2a_design_from_prompt".to_string(),
-            description: "Draft a deterministic editable Three.js concept + detailed model pair from a text prompt.".to_string(),
-            input_schema: json!({
+        tool_def(
+            "t2a_design_from_prompt",
+            "Draft a deterministic Flagship v3 (or legacy) editable Three.js concept + detailed model pair from a text prompt.",
+            json!({
                 "type": "object",
                 "properties": {
                     "prompt": { "type": "string", "minLength": 1, "maxLength": 2048 },
+                    "engine": { "type": "string", "enum": ["flagship", "legacy"], "default": "flagship" },
                     "useCodex": { "type": "boolean", "default": false },
                     "detailed": { "type": "boolean", "default": true }
                 },
                 "required": ["prompt"]
             }),
-        },
-        McpToolDefinition {
-            name: "t2a_customize_character".to_string(),
-            description: "Customize a Three2Asset character SPEC (height, build, palette, style, accessory, seed) and regenerate concept + model.".to_string(),
-            input_schema: json!({
+        ),
+        tool_def(
+            "t2a_customize_character",
+            "Customize a FlagshipSpec (wardrobe, palette, proportions, shading, cloth preset, lighting, or full spec patch) and regenerate concept + model.",
+            json!({
                 "type": "object",
                 "properties": {
                     "sourceCode": { "type": "string" },
                     "prompt": { "type": "string" },
+                    "engine": { "type": "string", "enum": ["flagship", "legacy"] },
+                    "spec": { "type": "object" },
+                    "preset": { "type": "string" },
+                    "artStyle": { "type": "string", "enum": ["anime", "realistic", "stylized"] },
                     "heightM": { "type": "number", "minimum": 1.3, "maximum": 2.3 },
-                    "build": { "type": "string", "enum": ["regular", "slim", "broad"] },
+                    "headRatio": { "type": "number", "minimum": 5.5, "maximum": 8.0 },
+                    "build": { "type": "string", "enum": ["slim", "athletic", "regular", "broad"] },
+                    "hairStyle": { "type": "string" },
+                    "headwear": { "type": "string" },
+                    "top": { "type": "string" },
+                    "outerwear": { "type": "string" },
+                    "bottom": { "type": "string" },
+                    "footwear": { "type": "string" },
+                    "accessory": { "type": "string" },
+                    "lightingMood": { "type": "string", "enum": ["studio", "daylight", "sunset", "night", "neon_rim"] },
+                    "clothPreset": { "type": "string", "enum": ["pleated", "silk", "cotton", "denim", "leather"] },
                     "primaryColor": { "type": "string" },
+                    "secondaryColor": { "type": "string" },
                     "accentColor": { "type": "string" },
-                    "style": { "type": "string", "enum": ["explorer", "pilot", "character"] },
-                    "accessory": { "type": "string", "enum": ["none", "backpack", "hat"] },
+                    "hairColor": { "type": "string" },
+                    "eyeColor": { "type": "string" },
+                    "skinColor": { "type": "string" },
+                    "outlineWidth": { "type": "number", "minimum": 0.0, "maximum": 0.008 },
+                    "animeFaceNormals": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                    "style": { "type": "string" },
                     "seed": { "type": "integer", "minimum": 0 }
                 }
             }),
-        },
-        McpToolDefinition {
-            name: "t2a_generate_material_3d".to_string(),
-            description: "Generate a deterministic 3D-layered procedural Three.js material surface module with orientation, POM depth, and hex-tiling controls.".to_string(),
-            input_schema: json!({
+        ),
+        tool_def(
+            "t2a_generate_material_3d",
+            "Generate a deterministic Flagship 3D-layered procedural Three.js material module (mossy_cobblestone, forest_floor, cutaway_brick, scifi_hull, anime_plaid).",
+            json!({
                 "type": "object",
                 "properties": {
-                    "preset": { "type": "string", "enum": ["mossy_stone", "cutaway_brick", "brushed_plates", "forest_floor"], "default": "mossy_stone" },
+                    "preset": { "type": "string", "enum": ["mossy_cobblestone", "forest_floor", "cutaway_brick", "scifi_hull", "anime_plaid", "mossy_stone", "brushed_plates"], "default": "mossy_cobblestone" },
                     "orientation": { "type": "string", "enum": ["wall", "floor", "ceiling"], "default": "floor" },
-                    "tileSizeM": { "type": "number", "minimum": 0.25, "maximum": 8.0, "default": 1.0 },
-                    "roughnessContrast": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.65 },
-                    "pomDepth": { "type": "number", "minimum": 0.0, "maximum": 0.25, "default": 0.04 },
-                    "hexTiling": { "type": "boolean", "default": true },
+                    "primaryColor": { "type": "string" },
+                    "secondaryColor": { "type": "string" },
+                    "accentColor": { "type": "string" },
                     "seed": { "type": "integer", "minimum": 0, "default": 42 }
                 }
             }),
-        },
-        McpToolDefinition {
-            name: "t2a_render_turnaround".to_string(),
-            description: "Compute an 8-view orthographic calibration turnaround specification (head mm ticks, anatomical cm landmarks) and optionally capture live lit views.".to_string(),
-            input_schema: json!({
+        ),
+        tool_def(
+            "t2a_render_turnaround",
+            "Compute an 8-view orthographic calibration turnaround specification and optionally composite a calibrated turnaround PNG from rendered views.",
+            json!({
                 "type": "object",
                 "properties": {
                     "sourceCode": { "type": "string" },
@@ -201,15 +196,19 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
                     "title": { "type": "string" },
                     "heightCm": { "type": "number", "default": 168.0 },
                     "headRatio": { "type": "number", "default": 6.55 },
+                    "viewsDir": { "type": "string" },
+                    "outputPng": { "type": "string" },
+                    "triangleCount": { "type": "integer", "minimum": 0 },
+                    "boneCount": { "type": "integer", "minimum": 0 },
                     "renderLive": { "type": "boolean", "default": false },
                     "outputDir": { "type": "string" }
                 }
             }),
-        },
-        McpToolDefinition {
-            name: "t2a_translate_export".to_string(),
-            description: "Validate and enqueue a Three.js/R3F/TSL source module for multi-engine 1:1 asset translation and export.".to_string(),
-            input_schema: json!({
+        ),
+        tool_def(
+            "t2a_translate_export",
+            "Validate and enqueue a Three.js/R3F/TSL source module for multi-engine 1:1 asset translation and export.",
+            json!({
                 "type": "object",
                 "properties": {
                     "sourceCode": { "type": "string", "minLength": 1 },
@@ -222,11 +221,11 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
                 },
                 "required": ["sourceCode"]
             }),
-        },
-        McpToolDefinition {
-            name: "t2a_inspect_asset".to_string(),
-            description: "Analyze Three.js/R3F/TSL source code capabilities or inspect an existing conversion job record and artifacts.".to_string(),
-            input_schema: json!({
+        ),
+        tool_def(
+            "t2a_inspect_asset",
+            "Analyze Three.js/R3F/TSL source code capabilities or inspect an existing conversion job record and artifacts.",
+            json!({
                 "type": "object",
                 "properties": {
                     "sourceCode": { "type": "string" },
@@ -234,11 +233,11 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
                     "jobId": { "type": "string" }
                 }
             }),
-        },
-        McpToolDefinition {
-            name: "t2a_verify_quality".to_string(),
-            description: "Inspect stored parity QA metrics for a job or run 14-view FLIP/IoU/DeltaE00/Normal verification on an exported GLB.".to_string(),
-            input_schema: json!({
+        ),
+        tool_def(
+            "t2a_verify_quality",
+            "Inspect stored parity QA metrics for a job or run 14-view FLIP/IoU/DeltaE00/Normal verification on an exported GLB.",
+            json!({
                 "type": "object",
                 "properties": {
                     "jobId": { "type": "string" },
@@ -249,15 +248,16 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
                     "captureRes": { "type": "integer", "minimum": 256, "maximum": 2048 }
                 }
             }),
-        },
-        McpToolDefinition {
-            name: "t2a_studio_pair".to_string(),
-            description: "Manage one-time UUIDv4 HMAC-SHA256 pairing, Inspect/Control permissions, and busy state for the local Studio bridge.".to_string(),
-            input_schema: json!({
+        ),
+        tool_def(
+            "t2a_studio_pair",
+            "Manage one-time UUIDv4 HMAC-SHA256 pairing, Inspect/Control permissions, and busy state for the local Studio bridge.",
+            json!({
                 "type": "object",
                 "properties": {
                     "action": { "type": "string", "enum": ["start", "pair", "status", "set_permission", "set_busy", "disconnect"] },
                     "role": { "type": "string", "enum": ["bridge", "studio"], "default": "bridge" },
+                    "code": { "type": "string" },
                     "nonce": { "type": "string" },
                     "proofHex": { "type": "string" },
                     "permission": { "type": "string", "enum": ["inspect", "control"] },
@@ -265,11 +265,11 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
                 },
                 "required": ["action"]
             }),
-        },
-        McpToolDefinition {
-            name: "t2a_studio_control".to_string(),
-            description: "Execute a serialized, permission-checked, undoable Studio bridge command (inspect, edit state, journal, or undo).".to_string(),
-            input_schema: json!({
+        ),
+        tool_def(
+            "t2a_studio_control",
+            "Execute a serialized, permission-checked, undoable Studio bridge command (inspect, edit state, journal, or undo).",
+            json!({
                 "type": "object",
                 "properties": {
                     "sessionId": { "type": "string" },
@@ -279,95 +279,76 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
                 },
                 "required": ["action"]
             }),
-        },
+        ),
+        tool_def(
+            "t2a_run_nedo_cloth",
+            "Run the pure-Rust NeDO XPBD cloth drape solver for a character spec or fabric preset, returning penetration count, timing, and TinyNeDO WebGPU payload.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "prompt": { "type": "string" },
+                    "spec": { "type": "object" },
+                    "clothPreset": { "type": "string", "enum": ["pleated", "silk", "cotton", "denim", "leather"] },
+                    "steps": { "type": "integer", "minimum": 1, "maximum": 240, "default": 28 },
+                    "wind": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                    "outDir": { "type": "string" }
+                }
+            }),
+        ),
     ]
 }
 
 pub fn mcp_resource_definitions() -> Vec<McpResourceDefinition> {
     vec![McpResourceDefinition {
-        uri: GUIDE_RESOURCE_URI.to_string(),
-        name: "Three2Asset Authoring & MCP Guide".to_string(),
-        description: "Canonical module contract, anatomical turnaround metrics, engine export gates, and HMAC pairing protocol.".to_string(),
-        mime_type: "text/markdown".to_string(),
+        uri: GUIDE_RESOURCE_URI.into(),
+        name: "Three2Asset Authoring & MCP Guide".into(),
+        description: "Canonical module contract, anatomical turnaround metrics, engine export gates, and HMAC pairing protocol.".into(),
+        mime_type: "text/markdown".into(),
     }]
 }
 
 pub fn read_mcp_resource(uri: &str) -> Option<Value> {
-    if uri != GUIDE_RESOURCE_URI {
-        return None;
-    }
+    if uri != GUIDE_RESOURCE_URI { return None; }
     let guide = [
-        "# Three2Asset Authoring & Local MCP Guide",
-        "",
+        "# Three2Asset Authoring & Local MCP Guide", "",
         "## Module Contract",
         "- Import only `three` (`import * as THREE from \"three\";`) and export `createScene()` returning a `THREE.Scene`.",
         "- Keep editable parameters on one line `const SPEC = {...};` and switch fidelity via `const DETAILED = false|true;`.",
-        "- Place geometry inside `T2A_Assembly`, name swappable/moving groups `T2A_Part_*` with origins on pivots, metres, Y-up.",
-        "",
+        "- Place geometry inside `T2A_Assembly`, name swappable/moving groups `T2A_Part_*` with origins on pivots, metres, Y-up.", "",
         "## Engine Hard Gates",
         "- Never run `gltfpack` on `.vrm` files.",
         "- Unity `glTFast 6.2`: forbid `-cz`, `-ce khr`, `-tw`.",
         "- Godot 4 and Unreal 5 Interchange: pass `-noq`.",
-        "- Roblox: `<= 20,000` triangles per MeshPart with unpacked `SurfaceAppearance` maps.",
-        "",
+        "- Roblox: `<= 20,000` triangles per MeshPart with unpacked `SurfaceAppearance` maps.", "",
         "## Local Studio Pairing Protocol",
         "- Start a 5-minute one-time UUIDv4 pairing challenge (`t2a_studio_pair` action `start`).",
         "- Compute role-bound `HMAC-SHA256(code, \"three2asset/mcp/v1/\" + role + \"/\" + nonce)`.",
         "- Complete pairing via `pair`; the code is discarded immediately after pairing.",
         "- `inspect` permits read-only queries; `control` permits serialized, undoable edits when Studio is not busy.",
-    ]
-    .join("\n");
-    Some(json!({
-        "contents": [{
-            "uri": GUIDE_RESOURCE_URI,
-            "mimeType": "text/markdown",
-            "text": guide
-        }]
-    }))
+    ].join("\n");
+    Some(json!({ "contents": [{ "uri": GUIDE_RESOURCE_URI, "mimeType": "text/markdown", "text": guide }] }))
 }
 
 pub fn mcp_prompt_definitions() -> Vec<McpPromptDefinition> {
     vec![McpPromptDefinition {
-        name: AUTHORING_PROMPT_NAME.to_string(),
-        description: "Structured authoring prompt for generating a Three2Asset-compliant Three.js/TSL module.".to_string(),
+        name: AUTHORING_PROMPT_NAME.into(),
+        description: "Structured authoring prompt for generating a Three2Asset-compliant Three.js/TSL module.".into(),
         arguments: vec![
-            McpPromptArgument {
-                name: "subject".to_string(),
-                description: "Visual subject description (character, vehicle, prop, or 3D material).".to_string(),
-                required: true,
-            },
-            McpPromptArgument {
-                name: "targetEngine".to_string(),
-                description: "Optional engine target (unity, unreal, godot, roblox, canonical-glb).".to_string(),
-                required: false,
-            },
+            McpPromptArgument { name: "subject".into(), description: "Visual subject description (character, vehicle, prop, or 3D material).".into(), required: true },
+            McpPromptArgument { name: "targetEngine".into(), description: "Optional engine target (unity, unreal, godot, roblox, canonical-glb).".into(), required: false },
         ],
     }]
 }
 
 pub fn get_mcp_prompt(name: &str, args: Option<&Value>) -> Option<Value> {
-    if name != AUTHORING_PROMPT_NAME {
-        return None;
-    }
-    let subject = args
-        .and_then(|v| v.get("subject"))
-        .and_then(Value::as_str)
-        .unwrap_or("stylized explorer character");
-    let target = args
-        .and_then(|v| v.get("targetEngine"))
-        .and_then(Value::as_str)
-        .unwrap_or("canonical-glb");
+    if name != AUTHORING_PROMPT_NAME { return None; }
+    let subject = args.and_then(|v| v.get("subject")).and_then(Value::as_str).unwrap_or("stylized explorer character");
+    let target = args.and_then(|v| v.get("targetEngine")).and_then(Value::as_str).unwrap_or("canonical-glb");
     let text = format!(
         "Author a self-contained Three.js ES module for \"{subject}\" targeting {target}. \
          Use `import * as THREE from \"three\";`, a single-line `const SPEC = {{...}};`, `const DETAILED = true;`, \
          `export function createScene()`, root group `T2A_Assembly`, pivoted `T2A_Part_*` groups, metres, Y-up, \
          clean UVs, and deterministic procedural geometry with zero external network calls."
     );
-    Some(json!({
-        "description": "Three2Asset deterministic module authoring prompt",
-        "messages": [{
-            "role": "user",
-            "content": { "type": "text", "text": text }
-        }]
-    }))
+    Some(json!({ "description": "Three2Asset deterministic module authoring prompt", "messages": [{ "role": "user", "content": { "type": "text", "text": text } }] }))
 }

@@ -6,6 +6,7 @@ mod corpus_types;
 pub mod design;
 mod design_agent;
 mod export_staging;
+pub mod flagship_pipeline;
 pub mod gold_suite;
 pub mod material_budget;
 pub mod pipeline;
@@ -37,6 +38,11 @@ pub use colab::{
 pub use corpus_suite::{
     render_corpus_suite_summary, run_corpus_suite, select_corpus_cases, CorpusCaseResult,
     CorpusManifestCase, CorpusSuiteOptions, CorpusSuiteReport,
+};
+pub use flagship_pipeline::{
+    build_character_physics_for_spec, compose_turnaround_from_dir, parse_cloth_preset,
+    run_flagship_pipeline, run_nedo_drape_for_spec, simulate_nedo_cloth, FlagshipRunReport,
+    FlagshipRunRequest, NedoDrapeOutcome, TurnaroundComposeRequest, TurnaroundComposeResult,
 };
 pub use gold_suite::{
     render_gold_suite_markdown, run_gold_suite, GoldSuiteFixtureResult, GoldSuiteOptions,

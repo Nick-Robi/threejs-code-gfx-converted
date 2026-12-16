@@ -1,0 +1,377 @@
+use std::{collections::BTreeMap, fs, path::{Path, PathBuf}, time::Instant};
+use serde::{Deserialize, Serialize};
+use t2a_export::{discover_blender, physics_scripts::{render_physics_script_bundle, write_physics_script_bundle}, vrm_writer::{validate_vrm1_glb, write_vrm1_glb, VrmMetadata, VrmValidationReport}};
+use t2a_geom::nedo_solver::{BodyCollider, NedoClothSolver};
+use t2a_gpu::{load_glb_bytes, render_glb_offscreen_png, GpuContext, LightingPreset, OrbitCamera, ShadingMode, ViewportRenderParams};
+use t2a_ir::flagship::{build_from_spec, FlagshipSpec};
+use t2a_qa::{render_flip_magma, turnaround::{write_turnaround_sheet_png, PaletteSwatch, TurnaroundMetadata, TurnaroundSheetConfig, TurnaroundViews}};
+use t2a_sandbox::{capture_glb_views, CaptureViewsOptions};
+use t2a_types::{CapturePassKind, CharacterPhysicsIr, ColliderShapeKind, ConversionOptions, EngineTarget, JiggleZoneSpec, LightingMoodSpec, NedoClothSpec, NedoFabricPreset, ParityCameraViewKind, PhysicsCollider, SkeletonNodeKind, SpringBoneChain, SpringChainKind, SpringJointSpec, SsaaFactor, T2aError, T2aResult, TextureResolution, TinyNedoWebGpuPayload, TurnaroundSpec, VrmMtoonProfile, WardrobeSlotEntry, WardrobeZoneManifest, SCHEMA_VERSION};
+use crate::pipeline::{run_conversion_pipeline, PipelineRunRequest};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlagshipRunRequest {
+    pub spec: FlagshipSpec, pub detailed: bool, pub out_dir: PathBuf,
+    pub resolution: TextureResolution, pub ssaa: SsaaFactor, pub targets: Vec<EngineTarget>,
+    pub export_vrm: bool, pub export_physics_packs: bool, pub export_rigged_glb: bool,
+    pub run_nedo_drape: bool, pub render_turnaround: bool, pub enable_blender: bool,
+    pub run_parity_qa: bool, pub bake_ao: bool, pub capture_res: u32,
+}
+
+impl Default for FlagshipRunRequest {
+    fn default() -> Self {
+        Self {
+            spec: FlagshipSpec::default(), detailed: true, out_dir: PathBuf::from("out/flagship"),
+            resolution: TextureResolution::Res1024, ssaa: SsaaFactor::X1,
+            targets: vec![EngineTarget::CanonicalGlb, EngineTarget::Web, EngineTarget::Unity, EngineTarget::Godot, EngineTarget::Ue5, EngineTarget::Roblox],
+            export_vrm: true, export_physics_packs: true, export_rigged_glb: true, run_nedo_drape: true,
+            render_turnaround: true, enable_blender: false, run_parity_qa: false, bake_ao: false, capture_res: 512,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NedoDrapeOutcome {
+    pub fabric: NedoFabricPreset, pub steps: u32, pub particle_count: u32, pub welded_seams: usize,
+    pub penetrations: usize, pub max_penetration_m: f32, pub mean_stretch_error: f32, pub max_velocity: f32,
+    pub all_finite: bool, pub duration_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub report_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub payload_path: Option<PathBuf>,
+    pub payload: TinyNedoWebGpuPayload,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnaroundComposeRequest {
+    pub views_dir: PathBuf, pub output_png: PathBuf, pub title: String, pub height_cm: f64, pub head_ratio: f64,
+    pub triangle_count: u32, pub bone_count: u32, #[serde(default)] pub palette: Vec<(String, String)>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnaroundComposeResult {
+    pub output_png: PathBuf, pub width: u32, pub height: u32, pub views_loaded: usize, pub height_cm: f64, pub head_ratio: f64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlagshipRunReport {
+    pub category: String, pub preset: String, pub art_style: String, pub detailed: bool, pub used_blender: bool,
+    pub out_dir: PathBuf, pub spec_path: PathBuf, pub concept_path: PathBuf, pub model_path: PathBuf, pub canonical_glb_path: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub rigged_glb_path: Option<PathBuf>,
+    pub engine_bundle_paths: BTreeMap<EngineTarget, PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub vrm_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub vrm_valid: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub vrm_report: Option<VrmValidationReport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub nedo_penetrations: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub nedo_payload_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub nedo_report_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub physics_pack_files: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub turnaround_sheet_path: Option<PathBuf>,
+    pub triangle_count: u32, pub material_count: usize, pub bone_count: usize, pub summary: String, pub duration_ms: f64,
+}
+
+pub fn parse_cloth_preset(raw: &str) -> NedoFabricPreset {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "silk" => NedoFabricPreset::Silk, "cotton" => NedoFabricPreset::Cotton,
+        "denim" => NedoFabricPreset::Denim, "leather" => NedoFabricPreset::Leather, _ => NedoFabricPreset::Pleated,
+    }
+}
+fn hex_to_rgb_u8(hex: &str) -> [u8; 3] {
+    let s = hex.trim().trim_start_matches('#');
+    if s.len() != 6 { return [128, 128, 128]; }
+    [0, 2, 4].map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap_or(128))
+}
+fn hex_to_linear_f32(hex: &str, scale: f32) -> [f32; 3] { hex_to_rgb_u8(hex).map(|c| (c as f32 / 255.0) * scale) }
+
+fn build_chain(prefix: &str, n: usize, kind: SpringChainKind, grp: &str, p: [f32; 5]) -> SpringBoneChain {
+    let [st, dr, gr, r, w] = p;
+    let joints = (0..n).map(|i| SpringJointSpec {
+        bone_name: format!("{prefix}_{i}"), stiffness: (st * (1.0 - (i as f32) * 0.08)).max(0.1),
+        drag: (dr + (i as f32) * 0.02).clamp(0.05, 0.95), gravity_power: gr + (i as f32) * 0.04,
+        gravity_dir: [0.0, -1.0, 0.0], hit_radius: r,
+    }).collect();
+    SpringBoneChain { name: prefix.into(), kind, joints, collider_groups: vec![grp.into()], wind_scale: w }
+}
+
+fn lighting_mood_from_name(name: &str) -> LightingMoodSpec {
+    match name {
+        "sunset" => LightingMoodSpec::sunset(),
+        "neon_rim" => LightingMoodSpec::neon_rim(),
+        "daylight" => LightingMoodSpec { name: "daylight".into(), key_dir: [0.42, 0.85, 0.31], key_color: [1.0, 0.99, 0.92], key_intensity: 2.9, fill_color: [0.64, 0.83, 1.0], fill_intensity: 1.05, rim_color: [0.95, 0.98, 1.0], rim_intensity: 1.2, ambient_color: [0.38, 0.44, 0.54], exposure: 1.05 },
+        "night" => LightingMoodSpec { name: "night".into(), key_dir: [-0.35, 0.72, 0.60], key_color: [0.55, 0.72, 1.0], key_intensity: 1.35, fill_color: [0.24, 0.32, 0.56], fill_intensity: 0.65, rim_color: [0.60, 0.78, 1.0], rim_intensity: 1.7, ambient_color: [0.10, 0.14, 0.24], exposure: 0.95 },
+        _ => LightingMoodSpec::studio(),
+    }
+}
+
+pub fn build_character_physics_for_spec(spec: &FlagshipSpec) -> CharacterPhysicsIr {
+    let (s, hip, hs, hd) = ((spec.height / 1.68).clamp(0.8, 1.35), spec.proportions.hip, spec.physics.hair_stiffness, spec.physics.hair_drag);
+    let mut springs = vec![
+        build_chain("Hair_Bangs", 3, SpringChainKind::Hair, "head", [hs, hd, 0.22, 0.016 * s, 0.85]),
+        build_chain("Hair_Back", 4, SpringChainKind::Hair, "head", [hs * 0.92, hd, 0.28, 0.022 * s, 1.0]),
+        build_chain("Hair_Side_L", 3, SpringChainKind::Hair, "head", [hs * 0.96, hd, 0.24, 0.018 * s, 0.9]),
+        build_chain("Hair_Side_R", 3, SpringChainKind::Hair, "head", [hs * 0.96, hd, 0.24, 0.018 * s, 0.9]),
+    ];
+    if matches!(spec.wardrobe.hair_style.as_str(), "twin_tails" | "high_ponytail") {
+        for t in ["L", "R"] { springs.push(build_chain(&format!("Hair_Tail_{t}"), 5, SpringChainKind::Hair, "head", [hs * 0.85, hd, 0.34, 0.024 * s, 1.15])); }
+    }
+    for t in ["F", "B", "L", "R"] { springs.push(build_chain(&format!("Skirt_{t}"), 3, SpringChainKind::Cloth, "lower_body", [0.58, 0.32, 0.42, 0.028 * s, 1.1])); }
+    if spec.wardrobe.outerwear != "none" {
+        for t in ["L", "R"] { springs.push(build_chain(&format!("CoatTail_{t}"), 4, SpringChainKind::Cloth, "torso", [0.54, 0.30, 0.38, 0.028 * s, 1.05])); }
+    }
+    let colliders: Vec<PhysicsCollider> = [
+        ("Col_Head", "Head", ColliderShapeKind::Sphere, [0.0, 0.09 * s, 0.0], [0.0; 3], 0.10 * s),
+        ("Col_Chest", "Chest", ColliderShapeKind::Capsule, [0.0; 3], [0.0, 0.18 * s, 0.0], 0.11 * s * spec.proportions.chest),
+        ("Col_Hips", "Hips", ColliderShapeKind::Capsule, [0.0, -0.02 * s, 0.0], [0.0, 0.11 * s, 0.0], 0.12 * s * hip),
+        ("Col_LeftThigh", "LeftUpperLeg", ColliderShapeKind::Capsule, [0.0; 3], [0.0, -0.35 * s, 0.0], 0.072 * s * hip),
+        ("Col_RightThigh", "RightUpperLeg", ColliderShapeKind::Capsule, [0.0; 3], [0.0, -0.35 * s, 0.0], 0.072 * s * hip),
+        ("Col_LeftArm", "LeftUpperArm", ColliderShapeKind::Capsule, [0.0; 3], [0.25 * s, 0.0, 0.0], 0.044 * s),
+        ("Col_RightArm", "RightUpperArm", ColliderShapeKind::Capsule, [0.0; 3], [-0.25 * s, 0.0, 0.0], 0.044 * s),
+    ].into_iter().map(|(n, b, sh, o, t, r)| PhysicsCollider { name: n.into(), bone_name: b.into(), shape: sh, offset: o, tail: t, radius: r }).collect();
+    let collider_groups = BTreeMap::from([
+        ("head".into(), vec!["Col_Head".into(), "Col_Chest".into()]),
+        ("lower_body".into(), vec!["Col_Hips".into(), "Col_LeftThigh".into(), "Col_RightThigh".into()]),
+        ("torso".into(), vec!["Col_Chest".into(), "Col_Hips".into(), "Col_LeftArm".into(), "Col_RightArm".into()]),
+    ]);
+    let jstiff = 1.1 + (1.0 - spec.physics.jiggle_elasticity.clamp(0.01, 1.0)) * 0.8;
+    let jiggle_zones = [
+        ("bust_left", "Bust_L", 0.012), ("bust_right", "Bust_R", 0.012), ("glute_left", "Glute_L", 0.010),
+        ("glute_right", "Glute_R", 0.010), ("thigh_left", "ThighSoft_L", 0.009), ("thigh_right", "ThighSoft_R", 0.009),
+    ].into_iter().map(|(n, b, l)| JiggleZoneSpec { name: n.into(), bone_name: b.into(), stiffness: jstiff, damping: 0.48, squash_limit: l * s, gravity_scale: 0.14 }).collect();
+    let anime = spec.art_style == "anime";
+    let toony = if anime { 0.90 } else if spec.art_style == "stylized" { 0.65 } else { 0.25 };
+    let (outline_rgb, ow) = (hex_to_linear_f32(&spec.palette.outline, 1.0), if anime { spec.shading.outline_width } else { 0.0 });
+    let mtoon = |mat: &str, hex: &str, rim_hex: &str, shift: f32| VrmMtoonProfile {
+        material_name: mat.into(), shade_color: hex_to_linear_f32(hex, 0.68), shading_toony: toony, shading_shift: shift,
+        outline_width: ow, outline_color: outline_rgb, rim_color: hex_to_linear_f32(rim_hex, 0.9), rim_power: if anime { 4.2 } else { 6.0 },
+    };
+    let mtoon_profiles = vec![
+        mtoon(&format!("skin{}", spec.palette.skin), &spec.palette.skin, "#fff2eb", -0.05),
+        mtoon("hair#ffffff", &spec.palette.hair, &spec.palette.hair, -0.08),
+        mtoon(&format!("fabric{}", spec.palette.primary), &spec.palette.primary, &spec.palette.secondary, -0.10),
+        mtoon("*", &spec.palette.primary, &spec.palette.secondary, -0.08),
+    ];
+    let slot = |s: &str, m: &str, mat: &str, l: u8, r: bool, b: &str, h: &[&str]| WardrobeSlotEntry {
+        slot: s.into(), mesh_name: m.into(), material_name: mat.into(), layer_order: l,
+        removable: r, attached_bone: b.into(), hide_body_regions: h.iter().map(|x| (*x).into()).collect(),
+    };
+    let mut zones = vec![
+        slot("body", "T2A_Part_Body", &format!("skin{}", spec.palette.skin), 0, false, "Hips", &[]),
+        slot("hair_style", "T2A_Part_Hair", "hair#ffffff", 1, true, "Head", &[]),
+        slot("top", "T2A_Part_Top", &spec.wardrobe.top, 1, true, "UpperChest", &["torso_upper"]),
+        slot("bottom", "T2A_Part_Bottom", &spec.wardrobe.bottom, 2, true, "Hips", &["pelvis"]),
+        slot("footwear", "T2A_Part_Footwear", &spec.wardrobe.footwear, 1, true, "LeftFoot", &["feet"]),
+    ];
+    if spec.wardrobe.headwear != "none" { zones.push(slot("headwear", "T2A_Part_Headwear", &spec.wardrobe.headwear, 2, true, "Head", &[])); }
+    if spec.wardrobe.outerwear != "none" { zones.push(slot("outerwear", "T2A_Part_Outerwear", &spec.wardrobe.outerwear, 3, true, "UpperChest", &["upper_arms"])); }
+    if spec.wardrobe.accessory != "none" {
+        let bone = match spec.wardrobe.accessory.as_str() { "thigh_pouch" => "LeftUpperLeg", "choker_belt" => "Neck", _ => "Chest" };
+        zones.push(slot("accessory", "T2A_Part_Accessory", &spec.wardrobe.accessory, 3, true, bone, &[]));
+    }
+    CharacterPhysicsIr {
+        schema_version: SCHEMA_VERSION.into(), wind: spec.physics.wind, springs, colliders, collider_groups,
+        cloth_specs: vec![NedoClothSpec { mesh_name: spec.wardrobe.bottom.clone(), fabric: parse_cloth_preset(&spec.physics.cloth_preset), pins: Vec::new(), seams: Vec::new(), pleat_edges: Vec::new(), layer_order: 2, clearance_m: 0.004, iterations: 8 }],
+        jiggle_zones, mtoon_profiles, wardrobe: WardrobeZoneManifest { zones },
+        lighting_mood: lighting_mood_from_name(&spec.shading.lighting_mood), turnaround: TurnaroundSpec::default(),
+    }
+}
+
+pub fn simulate_nedo_cloth(spec: &FlagshipSpec, steps: u32, wind_override: Option<[f32; 3]>) -> T2aResult<NedoDrapeOutcome> {
+    let started = Instant::now();
+    let (fabric, s, rings, segs) = (parse_cloth_preset(&spec.physics.cloth_preset), (spec.height / 1.68).clamp(0.8, 1.35), 7usize, 16usize);
+    let stride = segs + 1;
+    let (mut pos, mut pins, mut seams, mut pleats) = (Vec::with_capacity(rings * stride), Vec::with_capacity(stride), Vec::with_capacity(rings), Vec::new());
+    for r in 0..rings {
+        let t = r as f32 / (rings - 1) as f32;
+        let (y, rx, rz) = ((1.04 - t * 0.26) * s, (0.155 * spec.proportions.waist + t * 0.068 * spec.proportions.hip) * s, (0.125 * spec.proportions.waist + t * 0.055 * spec.proportions.hip) * s);
+        for j in 0..=segs {
+            let a = std::f32::consts::TAU * (j % segs) as f32 / segs as f32;
+            let p = if fabric == NedoFabricPreset::Pleated { 0.007 * s * t * (8.0 * a).sin() } else { 0.0 };
+            pos.push([(rx + p) * a.sin(), y, (rz + p) * a.cos()]);
+            if r == 0 { pins.push((r * stride + j) as u32); }
+        }
+        seams.push([(r * stride) as u32, (r * stride + segs) as u32]);
+    }
+    let mut indices = Vec::with_capacity((rings - 1) * segs * 6);
+    for r in 0..(rings - 1) {
+        for j in 0..segs {
+            let a = (r * stride + j) as u32;
+            indices.extend_from_slice(&[a, a + stride as u32, a + 1, a + 1, a + stride as u32, a + stride as u32 + 1]);
+            if fabric == NedoFabricPreset::Pleated && j % 2 == 0 { pleats.push([a, a + stride as u32]); }
+        }
+    }
+    let hip = spec.proportions.hip;
+    let colliders = vec![
+        BodyCollider::capsule("Col_Hips", [0.0, 0.90 * s, 0.0], [0.0, 1.00 * s, 0.0], 0.118 * s * hip),
+        BodyCollider::capsule("Col_LeftThigh", [0.088 * s * hip, 0.91 * s, 0.0], [0.082 * s * hip, 0.56 * s, 0.0], 0.070 * s * hip),
+        BodyCollider::capsule("Col_RightThigh", [-0.088 * s * hip, 0.91 * s, 0.0], [-0.082 * s * hip, 0.56 * s, 0.0], 0.070 * s * hip),
+    ];
+    let cloth = NedoClothSpec { mesh_name: spec.wardrobe.bottom.clone(), fabric, pins, seams, pleat_edges: pleats, layer_order: 2, clearance_m: 0.004, iterations: 8 };
+    let (sim_steps, wind) = (steps.clamp(1, 240), wind_override.unwrap_or(spec.physics.wind));
+    let mut solver = NedoClothSolver::new(&pos, &indices, &cloth, 1e-4);
+    let m = solver.settle_drape(sim_steps, 1.0 / 60.0, [0.0, -9.81, 0.0], wind, &colliders);
+    if !m.all_finite || m.penetrating_vertices > 0 {
+        return Err(T2aError::Geometry(format!("NeDO drape failed: finite={} penetrations={}", m.all_finite, m.penetrating_vertices)));
+    }
+    let payload = solver.to_webgpu_payload(&colliders);
+    Ok(NedoDrapeOutcome {
+        fabric, steps: sim_steps, particle_count: payload.particle_count, welded_seams: payload.welded_seams.len(),
+        penetrations: m.penetrating_vertices, max_penetration_m: m.max_penetration_m, mean_stretch_error: m.mean_stretch_error,
+        max_velocity: m.max_velocity, all_finite: m.all_finite, duration_ms: started.elapsed().as_secs_f64() * 1000.0,
+        report_path: None, payload_path: None, payload,
+    })
+}
+
+pub fn run_nedo_drape_for_spec(spec: &FlagshipSpec, out_dir: &Path) -> T2aResult<NedoDrapeOutcome> {
+    let mut outcome = simulate_nedo_cloth(spec, 28, None)?;
+    let phys_dir = out_dir.join("physics");
+    fs::create_dir_all(&phys_dir)?;
+    let (payload_path, report_path) = (phys_dir.join("tiny_nedo_webgpu.json"), phys_dir.join("nedo_report.json"));
+    fs::write(&payload_path, outcome.payload.to_json_pretty()?)?;
+    (outcome.payload_path, outcome.report_path) = (Some(payload_path), Some(report_path.clone()));
+    fs::write(&report_path, serde_json::to_string_pretty(&outcome)?)?;
+    Ok(outcome)
+}
+
+fn decode_png_to_rgb_buffer(png: &[u8]) -> T2aResult<(u32, u32, Vec<u8>)> {
+    // WHY(compat): Decode PNG bytes via `load_glb_bytes` to avoid adding an image crate dependency.
+    let json = format!(r#"{{"asset":{{"version":"2.0"}},"buffers":[{{"byteLength":{l}}}],"bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":{l}}}],"images":[{{"bufferView":0,"mimeType":"image/png"}}],"textures":[{{"source":0}}],"materials":[{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}}}}]}}"#, l = png.len());
+    let (jb, jpad, bpad) = (json.as_bytes(), (4 - (json.len() % 4)) % 4, (4 - (png.len() % 4)) % 4);
+    let total = 28 + jb.len() + jpad + png.len() + bpad;
+    let mut glb = Vec::with_capacity(total);
+    for s in [b"glTF".as_slice(), &2u32.to_le_bytes(), &(total as u32).to_le_bytes(), &((jb.len() + jpad) as u32).to_le_bytes(), b"JSON", jb] { glb.extend_from_slice(s); }
+    glb.resize(glb.len() + jpad, 0x20);
+    for s in [&((png.len() + bpad) as u32).to_le_bytes()[..], b"BIN\0", png] { glb.extend_from_slice(s); }
+    glb.resize(glb.len() + bpad, 0x00);
+    let tex = load_glb_bytes(&glb)?.materials.into_iter().nth(1).and_then(|m| m.base_color_tex).ok_or_else(|| T2aError::Qa("PNG decode returned no image".into()))?;
+    Ok((tex.width, tex.height, tex.rgba8.as_chunks::<4>().0.iter().flat_map(|px| [px[0], px[1], px[2]]).collect()))
+}
+
+pub fn compose_turnaround_from_dir(req: &TurnaroundComposeRequest) -> T2aResult<TurnaroundComposeResult> {
+    let mut map = BTreeMap::new();
+    let roots = [req.views_dir.join("lit"), req.views_dir.clone()];
+    for (kind, names) in [
+        (ParityCameraViewKind::OrthoFront, ["view_00.png", "front.png", "ortho_front.png"]),
+        (ParityCameraViewKind::OrthoBack, ["view_01.png", "back.png", "ortho_back.png"]),
+        (ParityCameraViewKind::OrthoLeft, ["view_02.png", "left.png", "ortho_left.png"]),
+        (ParityCameraViewKind::OrthoRight, ["view_03.png", "right.png", "ortho_right.png"]),
+    ] {
+        if let Some(path) = roots.iter().flat_map(|r| names.iter().map(move |n| r.join(n))).find(|p| p.is_file()) {
+            let (w, h, rgb) = decode_png_to_rgb_buffer(&fs::read(&path)?)?;
+            let mut img = render_flip_magma(&vec![0.0f32; (w as usize) * (h as usize)], w, h);
+            img.copy_from_slice(&rgb);
+            map.insert(kind, img);
+        }
+    }
+    let views_loaded = map.len();
+    let cfg = TurnaroundSheetConfig {
+        metadata: TurnaroundMetadata { title: req.title.clone(), height_cm: req.height_cm, head_ratio: req.head_ratio, triangle_count: req.triangle_count, bone_count: req.bone_count, degenerate_faces: 0, non_manifold_edges: 0 },
+        palette: req.palette.iter().map(|(n, hex)| PaletteSwatch { name: n.clone(), rgb: hex_to_rgb_u8(hex) }).collect(),
+        ..TurnaroundSheetConfig::default()
+    };
+    if let Some(parent) = req.output_png.parent() { fs::create_dir_all(parent)?; }
+    let (width, height) = write_turnaround_sheet_png(&req.output_png, &TurnaroundViews::from_parity_views(&map), &cfg)?.dimensions();
+    Ok(TurnaroundComposeResult { output_png: req.output_png.clone(), width, height, views_loaded, height_cm: req.height_cm, head_ratio: req.head_ratio })
+}
+
+fn render_cardinal_views_wgpu(glb_bytes: &[u8], out_dir: &Path, dim: u32, spec: &FlagshipSpec) -> T2aResult<()> {
+    let ctx = GpuContext::new_headless()?;
+    let bounds = load_glb_bytes(glb_bytes)?.bounds;
+    let mut cam = OrbitCamera { fov_y_rad: 18.0_f32.to_radians(), pitch: 0.0, ..OrbitCamera::fit_bounds(&bounds) };
+    cam.fit_to_bounds(&bounds);
+    let preset = match spec.shading.lighting_mood.as_str() {
+        "daylight" => LightingPreset::Daylight, "sunset" => LightingPreset::Sunset,
+        "night" => LightingPreset::Night, "neon_rim" => LightingPreset::Neon, _ => LightingPreset::Studio,
+    };
+    let params = ViewportRenderParams {
+        shading_mode: if spec.art_style == "anime" { ShadingMode::MToonCel } else { ShadingMode::PbrNeutral },
+        lighting_preset: preset, show_grid: false, clear_color: preset.clear_color(), ..ViewportRenderParams::default()
+    };
+    fs::create_dir_all(out_dir)?;
+    for (idx, yaw) in [(0, 0.0_f32), (1, std::f32::consts::PI), (2, -std::f32::consts::FRAC_PI_2), (3, std::f32::consts::FRAC_PI_2)] {
+        cam.yaw = yaw;
+        fs::write(out_dir.join(format!("view_{idx:02}.png")), render_glb_offscreen_png(&ctx, glb_bytes, None, dim, dim, Some(&cam), &params)?)?;
+    }
+    Ok(())
+}
+
+fn normalize_flagship_skin_bands(src: String) -> String {
+    src.replace("return [[prev, 1 - t], [next, t]];", "return prev === next ? [[prev, 1]] : [[prev, 1 - t], [next, t]];")
+}
+
+pub async fn run_flagship_pipeline(req: FlagshipRunRequest) -> T2aResult<FlagshipRunReport> {
+    let started = Instant::now();
+    let design = build_from_spec(&req.spec).map_err(T2aError::Validation)?;
+    let (concept_js, model_js) = (normalize_flagship_skin_bands(design.concept), normalize_flagship_skin_bands(design.model));
+    fs::create_dir_all(&req.out_dir)?;
+    let (spec_path, concept_path, model_path) = (req.out_dir.join("spec.json"), req.out_dir.join("concept.js"), req.out_dir.join("model.js"));
+    fs::write(&spec_path, serde_json::to_string_pretty(&req.spec)?)?;
+    fs::write(&concept_path, &concept_js)?;
+    fs::write(&model_path, &model_js)?;
+    let (src, entry) = if req.detailed { (model_js, "model.js") } else { (concept_js, "concept.js") };
+    let options = ConversionOptions {
+        targets: if req.targets.is_empty() { vec![EngineTarget::CanonicalGlb] } else { req.targets.clone() },
+        resolution: req.resolution, ssaa_factor: req.ssaa, bake_ao: req.bake_ao, run_parity_qa: req.run_parity_qa,
+        seed: i64::from(req.spec.seed), ..ConversionOptions::default()
+    };
+    let mut pipe_req = PipelineRunRequest::new("flagship-run", src, entry, options, &req.out_dir);
+    let dim = req.capture_res.clamp(256, 2048);
+    (pipe_req.asset_name, pipe_req.enable_blender, pipe_req.capture_width, pipe_req.capture_height) = (Some(req.spec.preset.clone()), req.enable_blender, dim, dim);
+    let pipe_res = run_conversion_pipeline(pipe_req, None).await?;
+    let (used_blender, glb_bytes) = (req.enable_blender && discover_blender(None).is_some(), fs::read(&pipe_res.canonical_glb_path)?);
+    let bone_count = pipe_res.asset_ir.skeleton.nodes.iter().filter(|n| n.node_kind == SkeletonNodeKind::BoneHint).count();
+    let (mut vrm_path, mut vrm_valid, mut vrm_report) = (None, None, None);
+    let (mut nedo_penetrations, mut nedo_payload_path, mut nedo_report_path, mut physics_pack_files) = (None, None, None, Vec::new());
+    if req.spec.category == "character" {
+        let physics = build_character_physics_for_spec(&req.spec);
+        let nedo_out = if req.run_nedo_drape {
+            let out = run_nedo_drape_for_spec(&req.spec, &req.out_dir)?;
+            (nedo_penetrations, nedo_payload_path, nedo_report_path) = (Some(out.penetrations), out.payload_path.clone(), out.report_path.clone());
+            Some(out)
+        } else { None };
+        if req.export_vrm {
+            let vrm_out = write_vrm1_glb(&glb_bytes, &physics, &physics.mtoon_profiles, &VrmMetadata { title: req.spec.preset.clone(), ..VrmMetadata::default() })?;
+            let validated = validate_vrm1_glb(&vrm_out.bytes).map_err(T2aError::Validation)?;
+            let out_vrm = req.out_dir.join("vrm").join("character.vrm");
+            fs::create_dir_all(out_vrm.parent().unwrap())?;
+            fs::write(&out_vrm, &vrm_out.bytes)?;
+            (vrm_path, vrm_valid, vrm_report) = (Some(out_vrm), Some(validated.valid), Some(validated));
+        }
+        if req.export_physics_packs {
+            let bundle = render_physics_script_bundle(&req.spec.preset, &physics, &physics.wardrobe, nedo_out.as_ref().map(|o| &o.payload))?;
+            physics_pack_files = write_physics_script_bundle(&req.out_dir.join("physics-packs"), &bundle)?;
+        }
+    }
+    let turnaround_sheet_path = if req.render_turnaround {
+        let views_dir = match [req.out_dir.join("qa-work").join("ref"), req.out_dir.join("qa-work").join("reference"), req.out_dir.join("preview")]
+            .into_iter().find(|d| d.join("lit").join("view_00.png").is_file() || d.join("view_00.png").is_file())
+        {
+            Some(d) => d,
+            None => {
+                let fb = req.out_dir.join("turnaround").join("views");
+                let (sc, dc, gc) = (req.spec.clone(), fb.clone(), glb_bytes.clone());
+                let wgpu_res = tokio::task::spawn_blocking(move || render_cardinal_views_wgpu(&gc, &dc, dim, &sc)).await.map_err(|e| T2aError::Gpu(format!("turnaround render panicked: {e}")))?;
+                if wgpu_res.is_err() { capture_glb_views(&pipe_res.canonical_glb_path, &fb, &CaptureViewsOptions { width: dim, height: dim, passes: Some(vec![CapturePassKind::Lit]), ..CaptureViewsOptions::default() }).await?; }
+                fb
+            }
+        };
+        let sheet_out = req.out_dir.join("turnaround").join("turnaround_sheet.png");
+        let palette = vec![("Primary".into(), req.spec.palette.primary.clone()), ("Secondary".into(), req.spec.palette.secondary.clone()), ("Accent".into(), req.spec.palette.accent.clone()), ("Hair".into(), req.spec.palette.hair.clone()), ("Skin".into(), req.spec.palette.skin.clone())];
+        compose_turnaround_from_dir(&TurnaroundComposeRequest {
+            views_dir, output_png: sheet_out.clone(), title: format!("{} ({})", req.spec.preset.replace('_', " "), req.spec.art_style),
+            height_cm: f64::from(req.spec.height) * 100.0, head_ratio: f64::from(req.spec.head_ratio),
+            triangle_count: pipe_res.asset_ir.clay_mesh.total_triangles, bone_count: bone_count as u32, palette,
+        })?;
+        Some(sheet_out)
+    } else { None };
+    let report = FlagshipRunReport {
+        category: req.spec.category, preset: req.spec.preset, art_style: req.spec.art_style, detailed: req.detailed, used_blender,
+        out_dir: req.out_dir.clone(), spec_path, concept_path, model_path, rigged_glb_path: req.export_rigged_glb.then(|| pipe_res.canonical_glb_path.clone()),
+        canonical_glb_path: pipe_res.canonical_glb_path, engine_bundle_paths: pipe_res.engine_bundle_paths,
+        vrm_path, vrm_valid, vrm_report, nedo_penetrations, nedo_payload_path, nedo_report_path, physics_pack_files, turnaround_sheet_path,
+        triangle_count: pipe_res.asset_ir.clay_mesh.total_triangles, material_count: pipe_res.asset_ir.material_bake.materials.len(),
+        bone_count, summary: design.summary, duration_ms: started.elapsed().as_secs_f64() * 1000.0,
+    };
+    fs::write(req.out_dir.join("flagship_report.json"), serde_json::to_string_pretty(&report)?)?;
+    Ok(report)
+}

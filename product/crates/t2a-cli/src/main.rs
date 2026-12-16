@@ -1,6 +1,7 @@
 mod args;
 mod commands;
 mod design;
+mod flagship_cmd;
 
 use anyhow::Result;
 use clap::Parser;
@@ -23,6 +24,9 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Commands::Design(args) => design::run_design(args).await,
+        Commands::Flagship(args) => flagship_cmd::run_flagship(*args).await,
+        Commands::Mcp(args) => flagship_cmd::run_mcp(args).await,
+        Commands::Turnaround(args) => flagship_cmd::run_turnaround(args),
         Commands::Convert(args) => run_convert(args).await,
         Commands::Probe(args) => run_probe(args).await,
         Commands::GoldSuite(args) => run_gold_suite_cmd(args).await,

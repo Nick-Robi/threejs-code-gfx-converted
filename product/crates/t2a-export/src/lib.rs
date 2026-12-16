@@ -16,11 +16,13 @@ pub mod glb_writer;
 pub mod gltfpack;
 mod gltfpack_exec;
 pub mod packager;
+pub mod physics_scripts;
 pub mod pixel_ops;
 pub mod r3f_component;
 pub mod recipe;
 pub mod skeleton_math;
 pub mod skeleton_nodes;
+pub mod vrm_writer;
 
 pub const CRATE_NAME: &str = "t2a-export";
 

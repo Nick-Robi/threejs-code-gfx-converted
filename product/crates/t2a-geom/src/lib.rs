@@ -6,6 +6,7 @@ mod laplacian_tree;
 pub mod manifold;
 mod marching_tets;
 pub mod mesh_math;
+pub mod nedo_solver;
 mod shell_winding;
 pub mod skeleton;
 pub mod tangents;

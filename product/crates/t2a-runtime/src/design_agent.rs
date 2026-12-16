@@ -18,11 +18,10 @@ const SCRATCH_ERROR: &str = "Could not prepare the temporary Codex directory.";
 const IO_ERROR: &str = "Could not communicate with Codex.";
 const SCHEMA: &str = r#"{
     "type": "object", "additionalProperties": false,
-    "required": ["concept", "model", "summary"],
+    "required": ["summary", "source"],
     "properties": {
-        "concept": {"type": "string"},
-        "model": {"type": "string"},
-        "summary": {"type": "string"}
+        "summary": {"type": "string"},
+        "source": {"type": "string"}
     }
 }"#;
 
@@ -109,6 +108,7 @@ fn command(binary: &Path, dir: &Path) -> Command {
         }
     }
     cmd.args(["--no-daemon", "--ask-for-approval", "never", "exec"])
+        .args(["-m", "gpt-6.3-astra"])
         .args(["--sandbox", "read-only", "--skip-git-repo-check"])
         .args(["--ephemeral", "--ignore-user-config", "--ignore-rules"])
         .args(["-c", "project_doc_max_bytes=0", "-c", "mcp_servers={}"])
@@ -164,7 +164,7 @@ async fn exchange(child: &mut Child, brief: &str) -> Result<String, &'static str
     let (_, response) = tokio::try_join!(send, receive)?;
     if !child.wait().await.map_err(|_| IO_ERROR)?.success() {
         return Err(
-            "Codex failed. Check the CLI version and sign-in, or import a design manually.",
+            "Codex failed. Check your sign-in, CLI version and access to gpt-6.3-astra, or import a design manually.",
         );
     }
     Ok(response)
@@ -207,7 +207,10 @@ fn main() {
     fs::write(test_dir.join("workdir"), cwd.to_str().unwrap()).unwrap();
     assert_ne!(cwd, test_dir);
     assert_eq!(fs::read_dir(&cwd).unwrap().count(), 1);
-    assert!(fs::read_to_string("response.json").unwrap().contains("additionalProperties"));
+    let schema = fs::read_to_string("response.json").unwrap();
+    assert!(schema.contains("additionalProperties"));
+    assert!(schema.contains("\"source\"") && schema.contains("\"summary\""));
+    assert!(!schema.contains("\"concept\"") && !schema.contains("\"model\""));
     for key in ["PATH", "CARGO_MANIFEST_DIR", "OPENAI_API_KEY", "GEMINI_API_KEY", "T2A_CODEX_PATH"] {
         assert!(env::var_os(key).is_none());
     }
@@ -215,7 +218,7 @@ fn main() {
     for required in ["--ask-for-approval never exec", "--sandbox read-only", "--ephemeral",
         "--skip-git-repo-check", "--ignore-user-config", "project_doc_max_bytes=0",
         "--disable shell_tool", "--disable unified_exec", "--disable plugins", "--disable hooks",
-        "--disable apps", "--output-schema response.json -"] {
+        "--disable apps", "exec -m gpt-6.3-astra ", "--output-schema response.json -"] {
         assert!(args.contains(required));
     }
     assert!(!args.contains("opal"));
@@ -281,7 +284,8 @@ fn main() {
         let brief = author_brief("opal lantern & \"filigree\"").unwrap();
         let design = t2a_ir::design::draft("Orange backpack").unwrap();
         fs::write(dir.join("brief"), &brief).unwrap();
-        fs::write(dir.join("answer"), serde_json::to_vec(&design).unwrap()).unwrap();
+        let answer = serde_json::json!({"summary": design.summary, "source": design.concept});
+        fs::write(dir.join("answer"), answer.to_string()).unwrap();
         let cleaned = || {
             let cwd = fs::read_to_string(dir.join("workdir")).unwrap();
             assert!(!Path::new(&cwd).exists());

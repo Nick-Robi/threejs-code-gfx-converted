@@ -192,7 +192,7 @@ impl DesignDialog {
                 }
             }
             Method::Codex => {
-                ui.label("Send the prompt and authoring instructions to the Codex CLI using your account. Your project files stay local.");
+                ui.label("Send the prompt and authoring instructions to gpt-6.3-astra through the Codex CLI using your account. Your project files stay local.");
                 ui.label("Network access and usage charges may apply. Cancelling cannot recall a sent request.");
                 if ui
                     .add_enabled(!self.prompt.trim().is_empty(), Button::new("Send to Codex"))
@@ -202,7 +202,7 @@ impl DesignDialog {
                 }
             }
             Method::Manual => {
-                ui.label("Copy the brief into your authoring tool, then paste its complete design JSON below.");
+                ui.label("Copy the brief into your authoring tool. Paste its JSON with summary and source below, or paste a saved design.json with both modules.");
                 if ui.button("Copy author brief").clicked() {
                     match author_brief(&self.prompt) {
                         Ok(brief) => {

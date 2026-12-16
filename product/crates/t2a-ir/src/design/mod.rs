@@ -21,7 +21,7 @@ const MODEL: &str = "const DETAILED = true;";
 const FACTORY: &str =
     "\n\nexport function createScene() {\n  return buildAsset(THREE, SPEC, DETAILED);\n}\n";
 const REVISION: &str =
-    "Only edit the SPEC JSON in a local concept. For custom code, import the complete design pair.";
+    "Only edit the SPEC JSON in a local concept. For custom code, import design JSON with summary and source.";
 const MAX_SOURCE: usize = 128 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,14 +65,8 @@ fn generate(spec: Spec) -> Result<Design, String> {
     let json = serde_json::to_string(&spec).map_err(|_| "Could not encode the design SPEC.")?;
     let code = builder(spec.kind);
     let body = code.trim_end();
-    let module = |level| format!("{HEAD}{json};\n{level}\n\n{body}{FACTORY}");
-    let design = Design {
-        concept: module(CONCEPT),
-        model: module(MODEL),
-        summary: spec.summary(),
-    };
-    validate(&design)?;
-    Ok(design)
+    let concept = format!("{HEAD}{json};\n{CONCEPT}\n\n{body}{FACTORY}");
+    from_source(concept, spec.summary())
 }
 
 fn local_spec(source: &str) -> Result<Option<Spec>, String> {
@@ -100,24 +94,34 @@ fn local_spec(source: &str) -> Result<Option<Spec>, String> {
     Ok(Some(spec))
 }
 
-pub fn validate(design: &Design) -> Result<(), String> {
-    check_size(&design.concept)?;
-    check_size(&design.model)?;
-    if design.summary.len() > 1024
-        || design.summary.trim().is_empty()
-        || invalid_text(&design.summary)
-    {
+fn derive_model(concept: &str, summary: &str) -> Result<String, String> {
+    check_size(concept)?;
+    if summary.len() > 1024 || summary.trim().is_empty() || invalid_text(summary) {
         return Err("Provide a nonempty text summary of at most 1024 bytes.".into());
     }
-    let switch = check_module(&design.concept)?;
-    let mut expected = design.concept.clone();
-    expected.replace_range(switch.start as usize..switch.end as usize, MODEL);
-    if design.model != expected {
+    let switch = check_module(concept)?;
+    local_spec(&crate::normalize_source_newlines(concept))?;
+    let mut model = concept.to_owned();
+    model.replace_range(switch.start as usize..switch.end as usize, MODEL);
+    Ok(model)
+}
+
+pub fn from_source(concept: String, summary: String) -> Result<Design, String> {
+    let model = derive_model(&concept, &summary)?;
+    Ok(Design {
+        concept,
+        model,
+        summary,
+    })
+}
+
+pub fn validate(design: &Design) -> Result<(), String> {
+    check_size(&design.model)?;
+    if design.model != derive_model(&design.concept, &design.summary)? {
         return Err(
             "The model must match the concept exactly except for const DETAILED = true;".into(),
         );
     }
-    local_spec(&crate::normalize_source_newlines(&design.concept))?;
     Ok(())
 }
 

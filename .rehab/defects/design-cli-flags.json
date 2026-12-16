@@ -1,0 +1,19 @@
+{
+  "root_cause": "Clap treated --prompt as unavailable whenever a conflicting member of the source group was selected. A requires relationship on the authoring flags then let four invalid combinations reach file access.",
+  "prevention": "The authoring group explicitly conflicts with both file sources. Integration tests require argument errors before file access and exercise valid prompt, revision and import modes.",
+  "scope": "Searched Rust command definitions across the repository for ArgGroup, requires and source exclusions. The design command had two authoring flags and two file sources, producing four invalid pairs. No equivalent groups outside it were affected.",
+  "found": 4,
+  "fixed": 4,
+  "paths": [
+    "product/crates/t2a-cli/src/design.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-cli/tests/design.rs",
+    "command": "cargo test --locked --offline -p t2a-cli --test design",
+    "failure": "The first suite exited 101. All four combinations of --codex or --author-brief and --from-concept or --from-design opened the missing file and exited 1 instead of 2.",
+    "success": "With explicit conflicts all nine CLI tests passed, exit 0. Existing files stayed intact and invalid combinations created no output.",
+    "mutation": "Replaced the authoring group in an isolated rustc parser test with the former requires relationships. All four invalid pairs parsed successfully and the assertion failed with exit 101. The production parser rejected all four, accepted each valid neighbor and exited 0.",
+    "sha256": "9f6c961bf5180589e75b8ab28b819cccdf5a1fffd8a76c2d6667c2f12e7bba94"
+  }
+}

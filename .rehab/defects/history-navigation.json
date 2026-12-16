@@ -1,0 +1,21 @@
+{
+  "root_cause": "After handling shortcuts, render_workbench_ui reapplied a cached show_history flag set by the activity bar or Pipeline menu. That one override undid a newly hidden sidebar or a switch to Code.",
+  "prevention": "Only the selected tab and panel visibility drive navigation. The workbench derives the compatibility flag from those values after input. Offscreen regressions assert the resulting tab, panel and search state after the shortcut and a subsequent frame.",
+  "scope": "Searched the entire nonignored checkout including hidden files except Git metadata, build target, quarantined tools and minified bundles for show_history, show_left_panel, left_activity, LeftActivityTab, toggle_left and Key::B/F. Reviewed activity bar, toolbar, menus, shortcuts, command palette, script actions, code pane, tests and render loop. One read overrode all writers.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-studio/src/app.rs",
+    "product/crates/t2a-studio/src/activity_bar.rs",
+    "product/crates/t2a-studio/src/menu_bar.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/tests/history_navigation.rs",
+    "command": "cargo test --locked --offline -p t2a-studio --test history_navigation",
+    "failure": "On 310f5e6 exit 1. From visible History, Ctrl+B left show_left_panel true and Ctrl+F left History selected instead of Code. Both shortcuts from Code passed.",
+    "success": "After deriving show_history at the end of render, exit 0 with 3 passed. Ctrl+B hides History, Ctrl+F opens Code search, and both shortcuts from Code pass.",
+    "mutation": "Restored the old if state.show_history override after handle_global_shortcuts in an in-memory rustc --test build. Exit 101 with both History assertions failing again and Code passing. The working source was unchanged.",
+    "sha256": "50b9b26d4cb557a39cc32fc11a5dfedb5ae398dfc30eb0b6bec5cda00ceaa828"
+  }
+}

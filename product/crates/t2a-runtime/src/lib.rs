@@ -3,6 +3,8 @@ pub mod artifacts;
 pub mod colab;
 pub mod corpus_suite;
 mod corpus_types;
+pub mod design;
+mod design_agent;
 mod export_staging;
 pub mod gold_suite;
 pub mod material_budget;
@@ -41,13 +43,13 @@ pub use gold_suite::{
     GoldSuiteReport,
 };
 pub use material_budget::compute_per_material_resolutions;
-pub use pipeline::{
-    run_conversion_pipeline, CancelToken, PipelineRunRequest, PipelineRunResult,
-};
+pub use pipeline::{run_conversion_pipeline, CancelToken, PipelineRunRequest, PipelineRunResult};
 pub use probe::{probe_environment, EnvironmentProbeReport};
 pub use queue::{
     is_terminal_status, EnrichedJobRecord, JobEventSubscription, JobManager, JobManagerConfig,
 };
 pub use store::{JobOutputUpdate, SqliteJobStore, StoredJobRow};
 pub use t2a_sandbox::capture_glb_showcase_renders as render_glb_showcase;
-pub use verify_glb::{verify_glb_against_reference, QaFramingSpec, VerifyGlbRequest, VerifyGlbResult};
+pub use verify_glb::{
+    verify_glb_against_reference, QaFramingSpec, VerifyGlbRequest, VerifyGlbResult,
+};

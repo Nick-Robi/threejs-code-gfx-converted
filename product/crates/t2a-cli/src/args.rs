@@ -17,6 +17,8 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Commands {
+    #[command(about = "Draft or revise an editable Three.js concept and detailed model")]
+    Design(crate::design::DesignArgs),
     Convert(ConvertArgs),
     Probe(ProbeArgs),
     GoldSuite(GoldSuiteArgs),
@@ -253,30 +255,59 @@ mod tests {
     fn convert_ao_flag_matches_recipe_contract() {
         let def = Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out"])
             .expect("default convert args");
-        let Commands::Convert(a) = def.command else { panic!("expected convert") };
+        let Commands::Convert(a) = def.command else {
+            panic!("expected convert")
+        };
         assert!(resolve_convert_bake_ao(&a));
 
         let with_rays = Cli::try_parse_from([
-            "three2asset", "convert", "a.js", "--out-dir", "out", "--ao-rays", "64",
+            "three2asset",
+            "convert",
+            "a.js",
+            "--out-dir",
+            "out",
+            "--ao-rays",
+            "64",
         ])
         .expect("recipe ao-rays args");
-        let Commands::Convert(a) = with_rays.command else { panic!("expected convert") };
+        let Commands::Convert(a) = with_rays.command else {
+            panic!("expected convert")
+        };
         assert!(resolve_convert_bake_ao(&a));
         assert_eq!(a.ao_rays, 64);
 
-        let no_ao = Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out", "--no-ao"])
-            .expect("no-ao args");
-        let Commands::Convert(a) = no_ao.command else { panic!("expected convert") };
+        let no_ao =
+            Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out", "--no-ao"])
+                .expect("no-ao args");
+        let Commands::Convert(a) = no_ao.command else {
+            panic!("expected convert")
+        };
         assert!(!resolve_convert_bake_ao(&a));
 
-        let explicit = Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out", "--bake-ao"])
-            .expect("explicit bake-ao args");
-        let Commands::Convert(a) = explicit.command else { panic!("expected convert") };
+        let explicit = Cli::try_parse_from([
+            "three2asset",
+            "convert",
+            "a.js",
+            "--out",
+            "out",
+            "--bake-ao",
+        ])
+        .expect("explicit bake-ao args");
+        let Commands::Convert(a) = explicit.command else {
+            panic!("expected convert")
+        };
         assert!(resolve_convert_bake_ao(&a));
 
-        assert!(
-            Cli::try_parse_from(["three2asset", "convert", "a.js", "--out", "out", "--bake-ao", "--no-ao"]).is_err()
-        );
+        assert!(Cli::try_parse_from([
+            "three2asset",
+            "convert",
+            "a.js",
+            "--out",
+            "out",
+            "--bake-ao",
+            "--no-ao"
+        ])
+        .is_err());
     }
 
     #[test]

@@ -9,8 +9,8 @@ use t2a_ir::{
 };
 use t2a_runtime::EnvironmentProbeReport;
 use t2a_types::{
-    ConversionOptions, JobEnqueueRequest, JobEvent, JobStatus, JobSummary, RendererMode,
-    SkeletonIr, StudioFilterOverrides, StudioNodeClass,
+    ConversionOptions, JobEnqueueRequest, JobEvent, JobSummary, RendererMode, SkeletonIr,
+    StudioFilterOverrides, StudioNodeClass,
 };
 
 pub use crate::backend::{BgMessage, StudioBackend};
@@ -62,7 +62,12 @@ pub struct SkeletonOverlayOptions {
 
 impl Default for SkeletonOverlayOptions {
     fn default() -> Self {
-        Self { show_hierarchy: true, show_spines: true, show_curves: true, xray_opacity: 0.94 }
+        Self {
+            show_hierarchy: true,
+            show_spines: true,
+            show_curves: true,
+            xray_opacity: 0.94,
+        }
     }
 }
 
@@ -132,6 +137,7 @@ pub struct StudioState {
     pub command_palette_query: String,
     pub command_palette_idx: usize,
     pub new_script_modal: NewScriptModalState,
+    pub(crate) design: Option<crate::design::DesignDialog>,
     pub show_settings_modal: bool,
     pub settings_tab: SettingsModalTab,
     pub show_shortcuts_modal: bool,
@@ -176,7 +182,10 @@ impl StudioState {
             code_find_query: String::new(),
             code_find_match_idx: 0,
             camera: OrbitCamera::default(),
-            render_params: ViewportRenderParams { clear_color: OPTICAL_BAY_CLEAR_SRGB, ..ViewportRenderParams::default() },
+            render_params: ViewportRenderParams {
+                clear_color: OPTICAL_BAY_CLEAR_SRGB,
+                ..ViewportRenderParams::default()
+            },
             skeleton_opts: SkeletonOverlayOptions::default(),
             scene_revision: 0,
             skeleton_revision: 0,
@@ -211,6 +220,7 @@ impl StudioState {
             command_palette_query: String::new(),
             command_palette_idx: 0,
             new_script_modal: NewScriptModalState::default(),
+            design: None,
             show_settings_modal: false,
             settings_tab: SettingsModalTab::Baker,
             show_shortcuts_modal: false,
@@ -240,7 +250,11 @@ impl StudioState {
             }
         }
         if let Some(ref recipe) = loaded.recipe {
-            if !recipe.script_module_source.is_empty() && self.source_code.is_empty() {
+            if !recipe.script_module_source.is_empty()
+                && self.source_code.is_empty()
+                && !self.code_dirty
+                && self.design.is_none()
+            {
                 self.source_code = recipe.script_module_source.clone();
                 self.entry_file = recipe.entry_file.clone();
                 self.reanalyze_code();
@@ -291,15 +305,28 @@ impl StudioState {
         self.skeleton_revision = self.skeleton_revision.wrapping_add(1).max(1);
     }
 
-    pub fn set_node_override(&mut self, node_id: &str, default_class: StudioNodeClass, include: bool) {
-        self.filter_overrides.force_include_node_ids.retain(|id| id != node_id);
-        self.filter_overrides.force_exclude_node_ids.retain(|id| id != node_id);
+    pub fn set_node_override(
+        &mut self,
+        node_id: &str,
+        default_class: StudioNodeClass,
+        include: bool,
+    ) {
+        self.filter_overrides
+            .force_include_node_ids
+            .retain(|id| id != node_id);
+        self.filter_overrides
+            .force_exclude_node_ids
+            .retain(|id| id != node_id);
         match (default_class, include) {
             (StudioNodeClass::StudioExcluded, true) => {
-                self.filter_overrides.force_include_node_ids.push(node_id.to_string());
+                self.filter_overrides
+                    .force_include_node_ids
+                    .push(node_id.to_string());
             }
             (StudioNodeClass::Asset, false) => {
-                self.filter_overrides.force_exclude_node_ids.push(node_id.to_string());
+                self.filter_overrides
+                    .force_exclude_node_ids
+                    .push(node_id.to_string());
             }
             _ => {}
         }
@@ -307,10 +334,20 @@ impl StudioState {
     }
 
     pub fn effective_node_included(&self, node_id: &str, default_class: StudioNodeClass) -> bool {
-        if self.filter_overrides.force_include_node_ids.iter().any(|id| id == node_id) {
+        if self
+            .filter_overrides
+            .force_include_node_ids
+            .iter()
+            .any(|id| id == node_id)
+        {
             return true;
         }
-        if self.filter_overrides.force_exclude_node_ids.iter().any(|id| id == node_id) {
+        if self
+            .filter_overrides
+            .force_exclude_node_ids
+            .iter()
+            .any(|id| id == node_id)
+        {
             return false;
         }
         default_class == StudioNodeClass::Asset
@@ -342,48 +379,5 @@ impl StudioState {
             p.exposure = 0.72;
         }
         p
-    }
-
-    pub fn handle_bg_message(&mut self, msg: BgMessage) {
-        match msg {
-            BgMessage::ProbeCompleted(report) => {
-                self.env_probe = Some(*report);
-                self.probe_in_flight = false;
-            }
-            BgMessage::JobEnqueued { job_id } => {
-                self.active_job_id = Some(job_id);
-                self.is_running_job = true;
-                self.job_progress_pct = 1.0;
-                self.job_events.clear();
-            }
-            BgMessage::JobEnqueueFailed(err) => {
-                self.is_running_job = false;
-                self.status_banner = Some(format!("Job failed to start: {err}"));
-            }
-            BgMessage::JobEvent(ev) => {
-                self.job_progress_pct = ev.progress_pct;
-                if t2a_runtime::is_terminal_status(ev.status) {
-                    self.is_running_job = false;
-                    if ev.status == JobStatus::Failed {
-                        self.status_banner = Some(ev.message.clone());
-                    }
-                }
-                if !self.job_events.iter().any(|e| e.seq == ev.seq && e.job_id == ev.job_id) {
-                    self.job_events.push(ev);
-                }
-            }
-            BgMessage::JobCompletedDir { job_id, dir } => {
-                self.is_running_job = false;
-                if dir.join("canonical").join("asset.glb").is_file() {
-                    self.load_job_from_dir(&dir);
-                    self.status_banner = Some(format!("Completed & loaded {job_id}"));
-                }
-            }
-            BgMessage::HistoryLoaded(rows) => self.job_history = rows,
-            BgMessage::CancelResult(msg) => {
-                self.is_running_job = false;
-                self.status_banner = Some(msg);
-            }
-        }
     }
 }

@@ -1,6 +1,7 @@
 use t2a_ir::{analyze_code_capabilities, load_gold_fixture_source};
+use t2a_types::JobStatus;
 
-use crate::backend::StudioBackend;
+use crate::backend::{BgMessage, StudioBackend};
 use crate::presets::{
     apply_camera_preset, CameraPreset, ConfirmPromptState, ConsoleDrawerTab, LeftActivityTab,
     PendingAction, ScriptTemplateKind,
@@ -10,6 +11,7 @@ use crate::state::StudioState;
 impl StudioState {
     pub fn has_open_modal(&self) -> bool {
         self.colab_modal.open
+            || self.design.is_some()
             || self.command_palette_open
             || self.new_script_modal.open
             || self.show_settings_modal
@@ -66,7 +68,10 @@ impl StudioState {
         if self.code_dirty {
             self.confirm_prompt = Some(ConfirmPromptState {
                 title: "Discard Unsaved Script Changes?".to_string(),
-                body: format!("Save edits to '{}' before opening another script?", self.entry_file),
+                body: format!(
+                    "Save edits to '{}' before opening another script?",
+                    self.entry_file
+                ),
                 action: PendingAction::OpenScriptFile,
             });
         } else {
@@ -78,7 +83,10 @@ impl StudioState {
         if self.code_dirty {
             self.confirm_prompt = Some(ConfirmPromptState {
                 title: "Discard Unsaved Script Changes?".to_string(),
-                body: format!("Save edits to '{}' before creating a new script?", self.entry_file),
+                body: format!(
+                    "Save edits to '{}' before creating a new script?",
+                    self.entry_file
+                ),
                 action: PendingAction::NewScript,
             });
         } else {
@@ -88,6 +96,9 @@ impl StudioState {
     }
 
     pub fn request_revert_fixture(&mut self) {
+        if self.selected_fixture_id.is_empty() {
+            return;
+        }
         self.confirm_prompt = Some(ConfirmPromptState {
             title: "Revert Script to Fixture Baseline?".to_string(),
             body: format!(
@@ -121,7 +132,10 @@ impl StudioState {
         {
             match std::fs::read_to_string(&path) {
                 Ok(src) => {
-                    let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or("scene.js");
+                    let fname = path
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("scene.js");
                     self.entry_file = fname.to_string();
                     self.source_file_path = Some(path);
                     self.source_code = src;
@@ -140,7 +154,12 @@ impl StudioState {
     }
 
     pub fn save_active_script(&mut self, save_as: bool) -> bool {
-        let target = if !save_as { self.source_file_path.clone() } else { None }.or_else(|| {
+        let target = if !save_as {
+            self.source_file_path.clone()
+        } else {
+            None
+        }
+        .or_else(|| {
             rfd::FileDialog::new()
                 .add_filter("Three.js / R3F / TSL", &["js", "mjs", "jsx", "ts", "tsx"])
                 .set_file_name(&self.entry_file)
@@ -183,12 +202,49 @@ impl StudioState {
         self.new_script_modal.open = false;
         self.new_script_modal.error = None;
         self.reanalyze_code();
-        self.status_banner = Some(format!("Created {} ({})", self.entry_file, template.badge()));
+        self.status_banner = Some(format!(
+            "Created {} ({})",
+            self.entry_file,
+            template.badge()
+        ));
     }
 
     pub fn apply_camera_preset(&mut self, preset: CameraPreset) {
         let bounds = self.shared_scene.as_ref().map(|s| &s.bounds);
         apply_camera_preset(&mut self.camera, bounds, preset);
+    }
+
+    pub fn request_design(&mut self) {
+        if !self.has_open_modal() {
+            self.show_hw_popover = false;
+            self.design = Some(crate::design::DesignDialog::default());
+        }
+    }
+
+    pub(crate) fn install_design_source(&mut self, name: &str, source: String) {
+        self.selected_fixture_id.clear();
+        self.source_file_path = None;
+        self.extra_files.clear();
+        self.entry_file = name.to_owned();
+        self.source_code = source;
+        self.active_file_tab = None;
+        self.active_code_line = 0;
+        self.code_dirty = true;
+        self.code_find_open = false;
+        self.left_activity = LeftActivityTab::Code;
+        self.show_left_panel = true;
+        self.loaded_job = None;
+        self.shared_scene = None;
+        self.textures.clear();
+        self.active_job_id = None;
+        self.job_events.clear();
+        self.job_progress_pct = 0.0;
+        self.filter_overrides.force_include_node_ids.clear();
+        self.filter_overrides.force_exclude_node_ids.clear();
+        self.sync_filter_overrides_to_options();
+        self.rebuild_filtered_skeleton();
+        self.reanalyze_code();
+        self.status_banner = Some(format!("Opened {name} as an unsaved script"));
     }
 
     pub fn trigger_bake(&mut self, backend: &StudioBackend) {
@@ -209,6 +265,59 @@ impl StudioState {
             Err(err) => {
                 self.analysis = None;
                 self.analysis_error = Some(err.to_string());
+            }
+        }
+    }
+
+    pub fn handle_bg_message(&mut self, msg: BgMessage) {
+        match msg {
+            BgMessage::ProbeCompleted(report) => {
+                self.env_probe = Some(*report);
+                self.probe_in_flight = false;
+            }
+            BgMessage::JobEnqueued { job_id } => {
+                self.active_job_id = Some(job_id);
+                self.is_running_job = true;
+                self.job_progress_pct = 1.0;
+                self.job_events.clear();
+            }
+            BgMessage::JobEnqueueFailed(err) => {
+                self.is_running_job = false;
+                self.status_banner = Some(format!("Job failed to start: {err}"));
+            }
+            BgMessage::JobEvent(ev) => {
+                if self.active_job_id.as_deref() != Some(&ev.job_id) {
+                    return;
+                }
+                self.job_progress_pct = ev.progress_pct;
+                if t2a_runtime::is_terminal_status(ev.status) {
+                    self.is_running_job = false;
+                    if ev.status == JobStatus::Failed {
+                        self.status_banner = Some(ev.message.clone());
+                    }
+                }
+                if !self
+                    .job_events
+                    .iter()
+                    .any(|e| e.seq == ev.seq && e.job_id == ev.job_id)
+                {
+                    self.job_events.push(ev);
+                }
+            }
+            BgMessage::JobCompletedDir { job_id, dir } => {
+                if self.active_job_id.as_deref() != Some(&job_id) {
+                    return;
+                }
+                self.is_running_job = false;
+                if dir.join("canonical").join("asset.glb").is_file() {
+                    self.load_job_from_dir(&dir);
+                    self.status_banner = Some(format!("Completed & loaded {job_id}"));
+                }
+            }
+            BgMessage::HistoryLoaded(rows) => self.job_history = rows,
+            BgMessage::CancelResult(msg) => {
+                self.is_running_job = false;
+                self.status_banner = Some(msg);
             }
         }
     }

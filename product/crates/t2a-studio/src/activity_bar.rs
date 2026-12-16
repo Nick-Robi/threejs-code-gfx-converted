@@ -1,4 +1,6 @@
-use egui::{CornerRadius, Margin, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2};
+use egui::{
+    CornerRadius, Margin, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2,
+};
 use t2a_types::{JobStatus, RendererMode};
 
 use crate::channel_ops::truncate_chars;
@@ -7,8 +9,8 @@ use crate::hardware_health::{evaluate_hardware_health, HealthLevel};
 use crate::icons::{draw_icon, IconKind};
 use crate::state::{LeftActivityTab, StudioBackend, StudioState};
 use crate::theme::{
-    badge_chip, card_frame, compact_icon_button, hairline_divider, palette_for, section_heading,
-    secondary_icon_button, segmented_button, segmented_track_frame, StudioPalette,
+    badge_chip, card_frame, compact_icon_button, hairline_divider, palette_for,
+    secondary_icon_button, section_heading, segmented_button, segmented_track_frame, StudioPalette,
 };
 use crate::top_bar::fixture_badge;
 
@@ -38,7 +40,12 @@ fn activity_icon_button(
     } else {
         p.ink_muted
     };
-    draw_icon(painter, Rect::from_center_size(rect.center(), Vec2::splat(16.0)), icon, col);
+    draw_icon(
+        painter,
+        Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
+        icon,
+        col,
+    );
     resp.on_hover_text(tooltip)
 }
 
@@ -47,10 +54,26 @@ pub fn show_activity_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioB
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         let items = [
-            (LeftActivityTab::Code, IconKind::CodeFile, "Code Studio (AST & Shader Editor)"),
-            (LeftActivityTab::Fixtures, IconKind::Library, "Gold Fixtures Library (18 Curated Assets)"),
-            (LeftActivityTab::Scene, IconKind::SceneTree, "Scene Filter & Node Overrides"),
-            (LeftActivityTab::History, IconKind::History, "Baked Job History (SQLite)"),
+            (
+                LeftActivityTab::Code,
+                IconKind::CodeFile,
+                "Code Studio (AST & Shader Editor)",
+            ),
+            (
+                LeftActivityTab::Fixtures,
+                IconKind::Library,
+                "Gold Fixtures Library (18 Curated Assets)",
+            ),
+            (
+                LeftActivityTab::Scene,
+                IconKind::SceneTree,
+                "Scene Filter & Node Overrides",
+            ),
+            (
+                LeftActivityTab::History,
+                IconKind::History,
+                "Baked Job History (SQLite)",
+            ),
         ];
         for (tab, icon, tip) in items {
             let is_active = state.show_left_panel && state.left_activity == tab;
@@ -64,7 +87,6 @@ pub fn show_activity_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioB
                         backend.spawn_refresh_history();
                     }
                 }
-                state.show_history = state.show_left_panel && state.left_activity == LeftActivityTab::History;
             }
         }
 
@@ -81,9 +103,11 @@ pub fn show_activity_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioB
         };
         let (hw_rect, hw_resp) = ui.allocate_exact_size(Vec2::new(40.0, 34.0), Sense::click());
         if state.show_hw_popover {
-            ui.painter().rect_filled(hw_rect, CornerRadius::same(4), p.accent_tint);
+            ui.painter()
+                .rect_filled(hw_rect, CornerRadius::same(4), p.accent_tint);
         } else if hw_resp.hovered() {
-            ui.painter().rect_filled(hw_rect, CornerRadius::same(4), p.bg_hover);
+            ui.painter()
+                .rect_filled(hw_rect, CornerRadius::same(4), p.bg_hover);
         }
         draw_icon(
             ui.painter(),
@@ -93,7 +117,10 @@ pub fn show_activity_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioB
         );
         state.hw_trigger_rect = Some(hw_resp.rect);
         if hw_resp
-            .on_hover_text(format!("Hardware Health: {} ({})", health.badge_label, health.detail))
+            .on_hover_text(format!(
+                "Hardware Health: {} ({})",
+                health.badge_label, health.detail
+            ))
             .clicked()
         {
             state.show_hw_popover = !state.show_hw_popover;
@@ -130,7 +157,11 @@ pub fn show_fixtures_browser(ui: &mut Ui, state: &mut StudioState) {
     ui.horizontal(|ui| {
         section_heading(ui, p, "Gold Fixtures");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(text_mono_medium(format!("{} assets", state.fixtures.len()), 11.5, p.ink_muted));
+            ui.label(text_mono_medium(
+                format!("{} assets", state.fixtures.len()),
+                11.5,
+                p.ink_muted,
+            ));
         });
     });
     ui.add_space(6.0);
@@ -161,7 +192,9 @@ pub fn show_fixtures_browser(ui: &mut Ui, state: &mut StudioState) {
                 (Some(RendererMode::Webgl2), "GL2"),
             ];
             for (mode_opt, lbl) in modes {
-                if segmented_button(ui, p, lbl, state.fixture_filter_mode == mode_opt, 42.0).clicked() {
+                if segmented_button(ui, p, lbl, state.fixture_filter_mode == mode_opt, 42.0)
+                    .clicked()
+                {
                     state.fixture_filter_mode = mode_opt;
                 }
             }
@@ -195,7 +228,8 @@ pub fn show_fixtures_browser(ui: &mut Ui, state: &mut StudioState) {
                 return;
             }
             for desc in fixtures {
-                let is_sel = desc.id == state.selected_fixture_id && state.source_file_path.is_none();
+                let is_sel =
+                    desc.id == state.selected_fixture_id && state.source_file_path.is_none();
                 let resp = egui::Frame::NONE
                     .fill(if is_sel { p.accent_tint } else { p.bg_card })
                     .stroke(Stroke::new(1.0, if is_sel { p.accent } else { p.border }))
@@ -216,12 +250,23 @@ pub fn show_fixtures_browser(ui: &mut Ui, state: &mut StudioState) {
                                 if is_sel { p.accent } else { p.ink_primary },
                             ))
                             .on_hover_text(&desc.id);
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                badge_chip(ui, badge, p.bg_recessed, p.ink_secondary, p.border_subtle);
-                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    badge_chip(
+                                        ui,
+                                        badge,
+                                        p.bg_recessed,
+                                        p.ink_secondary,
+                                        p.border_subtle,
+                                    );
+                                },
+                            );
                         });
                         ui.add_space(2.0);
-                        ui.add(egui::Label::new(text_body(&desc.title, 11.5, p.ink_secondary)).wrap());
+                        ui.add(
+                            egui::Label::new(text_body(&desc.title, 11.5, p.ink_secondary)).wrap(),
+                        );
                     })
                     .response
                     .interact(Sense::click());
@@ -240,7 +285,8 @@ pub fn show_history_browser(ui: &mut Ui, state: &mut StudioState, backend: &Stud
     ui.horizontal(|ui| {
         section_heading(ui, p, "Job History");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if compact_icon_button(ui, p, IconKind::Refresh, "Refresh SQLite job history").clicked() {
+            if compact_icon_button(ui, p, IconKind::Refresh, "Refresh SQLite job history").clicked()
+            {
                 backend.spawn_refresh_history();
             }
             if secondary_icon_button(ui, p, IconKind::FolderJob, "Load Dir", false)
@@ -266,57 +312,68 @@ pub fn show_history_browser(ui: &mut Ui, state: &mut StudioState, backend: &Stud
     }
 
     let mut load_dir = None;
-    card_frame(p).inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| {
-        ScrollArea::vertical()
-            .id_salt("history_browser_scroll")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for (idx, row) in state.job_history.iter().enumerate() {
-                    if idx > 0 {
-                        ui.add_space(4.0);
-                        hairline_divider(ui, p);
-                        ui.add_space(4.0);
-                    }
-                    let badge_col = match row.parity_passed {
-                        Some(true) => p.pass,
-                        Some(false) => p.fail,
-                        None if row.status == JobStatus::Completed => p.signal,
-                        None => p.accent,
-                    };
-                    let flip_str = row
-                        .flip_mean
-                        .map(|f| format!("FLIP {f:.4}"))
-                        .unwrap_or_else(|| format!("{:?}", row.status));
-                    ui.horizontal(|ui| {
-                        let short_name = if row.asset_name.chars().count() <= 18 {
-                            row.asset_name.clone()
-                        } else {
-                            format!("{}…", truncate_chars(&row.asset_name, 17))
+    card_frame(p)
+        .inner_margin(Margin::symmetric(8, 6))
+        .show(ui, |ui| {
+            ScrollArea::vertical()
+                .id_salt("history_browser_scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for (idx, row) in state.job_history.iter().enumerate() {
+                        if idx > 0 {
+                            ui.add_space(4.0);
+                            hairline_divider(ui, p);
+                            ui.add_space(4.0);
+                        }
+                        let badge_col = match row.parity_passed {
+                            Some(true) => p.pass,
+                            Some(false) => p.fail,
+                            None if row.status == JobStatus::Completed => p.signal,
+                            None => p.accent,
                         };
-                        ui.label(text_medium(short_name, 12.0, p.ink_primary))
-                            .on_hover_text(&row.asset_name);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .add(
-                                    egui::Button::new(text_medium("Load", 11.5, p.ink_primary))
-                                        .fill(p.bg_recessed)
-                                        .stroke(Stroke::new(1.0, p.border))
-                                        .corner_radius(CornerRadius::same(4)),
-                                )
-                                .clicked()
-                            {
-                                if let Some(ref mgr) = backend.manager {
-                                    if let Ok(dir) = mgr.artifact_store().job_dir(&row.job_id) {
-                                        load_dir = Some(dir);
+                        let flip_str = row
+                            .flip_mean
+                            .map(|f| format!("FLIP {f:.4}"))
+                            .unwrap_or_else(|| format!("{:?}", row.status));
+                        ui.horizontal(|ui| {
+                            let short_name = if row.asset_name.chars().count() <= 18 {
+                                row.asset_name.clone()
+                            } else {
+                                format!("{}…", truncate_chars(&row.asset_name, 17))
+                            };
+                            ui.label(text_medium(short_name, 12.0, p.ink_primary))
+                                .on_hover_text(&row.asset_name);
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui
+                                        .add(
+                                            egui::Button::new(text_medium(
+                                                "Load",
+                                                11.5,
+                                                p.ink_primary,
+                                            ))
+                                            .fill(p.bg_recessed)
+                                            .stroke(Stroke::new(1.0, p.border))
+                                            .corner_radius(CornerRadius::same(4)),
+                                        )
+                                        .clicked()
+                                    {
+                                        if let Some(ref mgr) = backend.manager {
+                                            if let Ok(dir) =
+                                                mgr.artifact_store().job_dir(&row.job_id)
+                                            {
+                                                load_dir = Some(dir);
+                                            }
+                                        }
                                     }
-                                }
-                            }
-                            ui.label(text_mono_medium(flip_str, 11.5, badge_col));
+                                    ui.label(text_mono_medium(flip_str, 11.5, badge_col));
+                                },
+                            );
                         });
-                    });
-                }
-            });
-    });
+                    }
+                });
+        });
     let _ = StrokeKind::Inside;
     if let Some(dir) = load_dir {
         state.load_job_from_dir(&dir);

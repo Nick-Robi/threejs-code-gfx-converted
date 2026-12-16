@@ -1,5 +1,6 @@
 mod args;
 mod commands;
+mod design;
 
 use anyhow::Result;
 use clap::Parser;
@@ -21,6 +22,7 @@ async fn main() -> Result<()> {
 
     let cli = Cli::parse();
     match cli.command {
+        Commands::Design(args) => design::run_design(args).await,
         Commands::Convert(args) => run_convert(args).await,
         Commands::Probe(args) => run_probe(args).await,
         Commands::GoldSuite(args) => run_gold_suite_cmd(args).await,

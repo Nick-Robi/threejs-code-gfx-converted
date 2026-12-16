@@ -2,7 +2,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use egui::{CentralPanel, Color32, CornerRadius, Frame, Margin, Panel, Pos2, Rect, Stroke, Ui};
+use egui::{
+    CentralPanel, Color32, CornerRadius, Frame, Key, Margin, Panel, Pos2, Rect, Stroke, Ui,
+};
 
 use crate::activity_bar::{show_activity_bar, show_fixtures_browser, show_history_browser};
 use crate::backend::StudioBackend;
@@ -14,10 +16,11 @@ use crate::dialogs::{
 };
 use crate::diff_pane::show_diff_pane;
 use crate::fonts::{text_body, text_medium};
-use crate::menu_bar::{handle_global_shortcuts, show_menu_bar};
+use crate::menu_bar::show_menu_bar;
 use crate::modals::show_colab_modal;
 use crate::outputs_pane::show_outputs_pane;
 use crate::pipeline_rail::show_pipeline_rail_and_tabs;
+use crate::presets::CameraPreset;
 use crate::right_pane::show_right_pane;
 use crate::scene_tree_pane::show_scene_tree_pane;
 use crate::settings_modal::show_settings_modal;
@@ -74,9 +77,125 @@ fn render_status_banner(ui: &mut Ui, state: &mut StudioState, p: &StudioPalette)
         Pos2::new(r.left() + 1.0, r.top() + 2.0),
         Pos2::new(r.left() + 3.5, r.bottom() - 2.0),
     );
-    ui.painter().rect_filled(rail_rect, CornerRadius::same(1), rail);
+    ui.painter()
+        .rect_filled(rail_rect, CornerRadius::same(1), rail);
     if dismiss {
         state.status_banner = None;
+    }
+}
+
+fn trigger_tab_shortcut(state: &mut StudioState, tab: WorkbenchTab) {
+    state.active_tab = tab;
+}
+
+pub fn handle_global_shortcuts(
+    ctx: &egui::Context,
+    state: &mut StudioState,
+    backend: &StudioBackend,
+) {
+    let wants_kbd = ctx.egui_wants_keyboard_input();
+    let modal_open = state.has_open_modal();
+    if state.design.is_some() {
+        return;
+    }
+
+    let action = ctx.input(|i| {
+        for ev in &i.events {
+            let egui::Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } = ev
+            else {
+                continue;
+            };
+            let cmd = modifiers.command || modifiers.ctrl || i.modifiers.command;
+            let shift = modifiers.shift || i.modifiers.shift;
+            match key {
+                Key::K if cmd => return Some("palette"),
+                Key::N if cmd && shift => return Some("new_design"),
+                Key::N if cmd => return Some("new_script"),
+                Key::O if cmd && shift => return Some("open_job"),
+                Key::O if cmd => return Some("open_script"),
+                Key::S if cmd && shift => return Some("save_as"),
+                Key::S if cmd => return Some("save"),
+                Key::F if cmd => return Some("find"),
+                Key::B if cmd => return Some("toggle_left"),
+                Key::I if cmd => return Some("toggle_right"),
+                Key::J if cmd => return Some("toggle_console"),
+                Key::Comma if cmd => return Some("settings"),
+                Key::T if cmd && shift => return Some("toggle_theme"),
+                Key::Num1 if cmd => return Some("tab1"),
+                Key::Num2 if cmd => return Some("tab2"),
+                Key::Num3 if cmd => return Some("tab3"),
+                Key::Num4 if cmd => return Some("tab4"),
+                Key::Num5 if cmd => return Some("tab5"),
+                Key::F1 => return Some("shortcuts"),
+                Key::F5 => return Some("bake"),
+                Key::F6 => return Some("analyze"),
+                Key::F8 => return Some("hw"),
+                Key::Home if !cmd && !shift && !wants_kbd && !modal_open => return Some("cam_iso"),
+                Key::F if !cmd && !shift && !wants_kbd && !modal_open => return Some("cam_fit"),
+                _ => {}
+            }
+        }
+        None
+    });
+
+    match action {
+        Some("palette") => {
+            state.command_palette_open = !state.command_palette_open;
+            if state.command_palette_open {
+                state.command_palette_just_opened = true;
+                state.command_palette_idx = 0;
+            }
+        }
+        Some("new_design") => state.request_design(),
+        Some("new_script") => state.request_new_script(),
+        Some("open_script") => state.request_open_script(),
+        Some("open_job") => state.open_job_folder_dialog(),
+        Some("save") => {
+            state.save_active_script(false);
+        }
+        Some("save_as") => {
+            state.save_active_script(true);
+        }
+        Some("find") => {
+            state.show_left_panel = true;
+            state.left_activity = LeftActivityTab::Code;
+            state.code_find_open = true;
+        }
+        Some("toggle_left") => state.show_left_panel = !state.show_left_panel,
+        Some("toggle_right") => state.show_right_panel = !state.show_right_panel,
+        Some("toggle_console") => state.show_console_drawer = !state.show_console_drawer,
+        Some("settings") => state.show_settings_modal = !state.show_settings_modal,
+        Some("toggle_theme") => {
+            state.theme_grade = state.theme_grade.toggle();
+            apply_studio_theme(ctx, state.theme_grade);
+        }
+        Some("tab1") => trigger_tab_shortcut(state, WorkbenchTab::Viewport3D),
+        Some("tab2") => trigger_tab_shortcut(state, WorkbenchTab::SkeletonXRay),
+        Some("tab3") => trigger_tab_shortcut(state, WorkbenchTab::ParityDiff),
+        Some("tab4") => trigger_tab_shortcut(state, WorkbenchTab::UvAtlasPbr),
+        Some("tab5") => trigger_tab_shortcut(state, WorkbenchTab::OutputsRecipe),
+        Some("shortcuts") => state.show_shortcuts_modal = true,
+        Some("bake") => {
+            if !state.is_running_job {
+                state.trigger_bake(backend);
+            }
+        }
+        Some("analyze") => {
+            state.reanalyze_code();
+            state.status_banner = Some("AST capabilities re-analyzed".to_string());
+        }
+        Some("hw") => {
+            state.show_hw_popover = !state.show_hw_popover;
+        }
+        Some("cam_iso") => state.apply_camera_preset(CameraPreset::Iso),
+        Some("cam_fit") => state.apply_camera_preset(CameraPreset::Fit),
+        _ => {}
     }
 }
 
@@ -86,11 +205,18 @@ pub fn render_workbench_ui(ui: &mut Ui, state: &mut StudioState, backend: &Studi
         apply_studio_theme(ui.ctx(), state.theme_grade);
     }
     handle_global_shortcuts(ui.ctx(), state, backend);
-    if state.show_history && (state.left_activity != LeftActivityTab::History || !state.show_left_panel) {
-        state.left_activity = LeftActivityTab::History;
-        state.show_left_panel = true;
-    }
 
+    if let Some(mut dialog) = state.design.take() {
+        if dialog.show(ui.ctx(), state, backend) {
+            state.design = Some(dialog);
+        }
+    } else {
+        show_panels(ui, state, backend);
+    }
+    state.show_history = state.show_left_panel && state.left_activity == LeftActivityTab::History;
+}
+
+fn show_panels(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
     let p = palette_for(state.theme_grade);
     let total_w = ui.available_width();
     let left_default = if total_w < 1200.0 { 268.0 } else { 352.0 };
@@ -161,7 +287,9 @@ pub fn render_workbench_ui(ui: &mut Ui, state: &mut StudioState, backend: &Studi
             }
             ui.add_space(8.0);
             match state.active_tab {
-                WorkbenchTab::Viewport3D | WorkbenchTab::SkeletonXRay => show_3d_viewport_pane(ui, state),
+                WorkbenchTab::Viewport3D | WorkbenchTab::SkeletonXRay => {
+                    show_3d_viewport_pane(ui, state)
+                }
                 WorkbenchTab::ParityDiff => show_diff_pane(ui, state),
                 WorkbenchTab::UvAtlasPbr => show_uv_pane(ui, state),
                 WorkbenchTab::OutputsRecipe => show_outputs_pane(ui, state),

@@ -32,7 +32,10 @@ fn render_scrim(ctx: &egui::Context, id_salt: &str, p: &StudioPalette) {
 
 fn centered_modal_pos(ctx: &egui::Context, width: f32, half_h: f32) -> Pos2 {
     let screen = ctx.content_rect();
-    Pos2::new((screen.center().x - width * 0.5).max(16.0), (screen.center().y - half_h).max(48.0))
+    Pos2::new(
+        (screen.center().x - width * 0.5).max(16.0),
+        (screen.center().y - half_h).max(48.0),
+    )
 }
 
 fn plain_button(ui: &mut egui::Ui, p: &StudioPalette, label: &str) -> egui::Response {
@@ -95,10 +98,23 @@ pub fn show_new_script_modal(ctx: &egui::Context, state: &mut StudioState) {
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.horizontal(|ui| {
-                            ui.label(text_medium(tmpl.label(), 12.5, if sel { p.accent } else { p.ink_primary }));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                badge_chip(ui, tmpl.badge(), p.bg_recessed, p.ink_secondary, p.border_subtle);
-                            });
+                            ui.label(text_medium(
+                                tmpl.label(),
+                                12.5,
+                                if sel { p.accent } else { p.ink_primary },
+                            ));
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    badge_chip(
+                                        ui,
+                                        tmpl.badge(),
+                                        p.bg_recessed,
+                                        p.ink_secondary,
+                                        p.border_subtle,
+                                    );
+                                },
+                            );
                         });
                         ui.label(text_body(tmpl.description(), 11.5, p.ink_secondary));
                     })
@@ -126,10 +142,16 @@ pub fn show_new_script_modal(ctx: &egui::Context, state: &mut StudioState) {
                 .inner_margin(Margin::same(8))
                 .show(ui, |ui| {
                     ScrollArea::vertical().max_height(110.0).show(ui, |ui| {
-                        let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
-                            let job = highlight_code_layout_job_with_palette(text.as_str(), 11.5, f32::INFINITY, p);
-                            ui.fonts_mut(|f| f.layout_job(job))
-                        };
+                        let mut layouter =
+                            |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
+                                let job = highlight_code_layout_job_with_palette(
+                                    text.as_str(),
+                                    11.5,
+                                    f32::INFINITY,
+                                    p,
+                                );
+                                ui.fonts_mut(|f| f.layout_job(job))
+                            };
                         ui.add(
                             TextEdit::multiline(&mut preview_src)
                                 .code_editor()
@@ -154,7 +176,8 @@ pub fn show_new_script_modal(ctx: &egui::Context, state: &mut StudioState) {
                     if primary_cta_button(ui, p, "Create Script").clicked() {
                         let name = state.new_script_modal.file_name.trim().to_string();
                         if name.is_empty() {
-                            state.new_script_modal.error = Some("Enter a filename (for example custom-prop.tsx).".to_string());
+                            state.new_script_modal.error =
+                                Some("Enter a filename (for example custom-prop.tsx).".to_string());
                         } else {
                             let tmpl = state.new_script_modal.template;
                             state.apply_new_script(name, tmpl);
@@ -261,9 +284,13 @@ pub fn show_shortcuts_modal(ctx: &egui::Context, state: &mut StudioState) {
                 ("F5", "Translate & Bake Active Script"),
                 ("F6", "Re-Analyze AST Capabilities"),
                 ("Ctrl+N / Ctrl+O / Ctrl+S", "New / Open / Save Script"),
+                ("Ctrl+Shift+N", "New from Prompt"),
                 ("Ctrl+Shift+O / Ctrl+Shift+S", "Open Job Folder / Save As"),
                 ("Ctrl+F", "Find in Code Editor"),
-                ("Ctrl+B / Ctrl+I / Ctrl+J", "Toggle Left / Right / Console Panels"),
+                (
+                    "Ctrl+B / Ctrl+I / Ctrl+J",
+                    "Toggle Left / Right / Console Panels",
+                ),
                 ("Ctrl+,", "Open Bake & Export Settings"),
                 ("Ctrl+1 .. Ctrl+5", "Switch Center Inspection Tabs"),
                 ("Home / F", "Viewport Perspective Iso / Fit Bounds"),

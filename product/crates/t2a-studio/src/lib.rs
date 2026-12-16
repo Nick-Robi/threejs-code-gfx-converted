@@ -5,6 +5,8 @@ pub mod channel_ops;
 pub mod code_pane;
 pub mod command_palette;
 pub mod console_drawer;
+mod design;
+mod design_preview;
 pub mod dialogs;
 pub mod diff_pane;
 pub mod fonts;
@@ -39,11 +41,15 @@ pub use channel_ops::{
     view_passes_all_gates, ChannelIsolation, ChannelKindTab, MaterialTextureSet,
     ScorecardGateStatus,
 };
-pub use headless_capture::{capture_studio_proof_views, HeadlessCaptureConfig, HeadlessCaptureReport};
+pub use headless_capture::{
+    capture_studio_proof_views, HeadlessCaptureConfig, HeadlessCaptureReport,
+};
 pub use job_loader::{load_job_directory, LoadedJobArtifacts};
 pub use state::{
     ConsoleDrawerTab, LeftActivityTab, RightInspectorTab, SettingsModalTab, StudioState,
     WorkbenchTab,
 };
-pub use syntax::{color_for_token, highlight_code_layout_job, tokenize_code_spans, SyntaxTokenKind};
+pub use syntax::{
+    color_for_token, highlight_code_layout_job, tokenize_code_spans, SyntaxTokenKind,
+};
 pub use top_bar::{evaluate_hardware_health, HardwareHealthSummary, HealthLevel};

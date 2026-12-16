@@ -7,6 +7,7 @@ pub mod magma;
 pub mod metrics;
 pub mod runner;
 pub mod ssim;
+pub mod turnaround;
 
 pub const CRATE_NAME: &str = "t2a-qa";
 

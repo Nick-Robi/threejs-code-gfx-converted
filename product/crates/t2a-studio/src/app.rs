@@ -56,7 +56,7 @@ fn render_status_banner(ui: &mut Ui, state: &mut StudioState, p: &StudioPalette)
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.add_space(4.0);
-                ui.label(text_body(&msg, 12.0, fg));
+                ui.add(egui::Label::new(text_body(&msg, 12.0, fg)).truncate()).on_hover_text(&msg);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add(
@@ -95,7 +95,7 @@ pub fn handle_global_shortcuts(
 ) {
     let wants_kbd = ctx.egui_wants_keyboard_input();
     let modal_open = state.has_open_modal();
-    if state.design.is_some() {
+    if state.design.is_some() || state.creator.mcp_open {
         return;
     }
 
@@ -204,6 +204,8 @@ pub fn render_workbench_ui(ui: &mut Ui, state: &mut StudioState, backend: &Studi
     if ui.style().visuals.dark_mode != want_dark {
         apply_studio_theme(ui.ctx(), state.theme_grade);
     }
+    crate::creator_pane::poll(ui.ctx(), state, backend);
+    crate::turnaround_mcp_pane::poll_bridge(ui.ctx(), state, backend);
     handle_global_shortcuts(ui.ctx(), state, backend);
 
     if let Some(mut dialog) = state.design.take() {
@@ -242,14 +244,16 @@ fn show_panels(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
         .frame(activity_bar_frame(p))
         .show(ui, |ui| show_activity_bar(ui, state, backend));
 
+    let compact = total_w < 880.0;
     if state.show_left_panel {
         Panel::left("t2a_left_sidebar")
             .resizable(true)
             .default_size(left_default)
             .min_size(236.0)
-            .max_size(490.0)
+            .max_size((total_w * 0.35).clamp(236.0, 490.0))
             .frame(side_panel_frame(p))
             .show(ui, |ui| match state.left_activity {
+                LeftActivityTab::Create => crate::creator_pane::show(ui, state, backend),
                 LeftActivityTab::Code => show_code_pane(ui, state),
                 LeftActivityTab::Fixtures => show_fixtures_browser(ui, state),
                 LeftActivityTab::Scene => show_scene_tree_pane(ui, state),
@@ -257,12 +261,12 @@ fn show_panels(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
             });
     }
 
-    if state.show_right_panel {
+    if state.show_right_panel && (!compact || !state.show_left_panel) {
         Panel::right("t2a_right_inspector")
             .resizable(true)
             .default_size(right_default)
             .min_size(252.0)
-            .max_size(420.0)
+            .max_size((total_w * 0.30).clamp(252.0, 420.0))
             .frame(side_panel_frame(p))
             .show(ui, |ui| show_right_pane(ui, state, backend));
     }
@@ -290,12 +294,14 @@ fn show_panels(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
                 WorkbenchTab::Viewport3D | WorkbenchTab::SkeletonXRay => {
                     show_3d_viewport_pane(ui, state)
                 }
+                WorkbenchTab::Turnaround => crate::turnaround_mcp_pane::show_turnaround(ui, state, backend),
                 WorkbenchTab::ParityDiff => show_diff_pane(ui, state),
                 WorkbenchTab::UvAtlasPbr => show_uv_pane(ui, state),
                 WorkbenchTab::OutputsRecipe => show_outputs_pane(ui, state),
             }
         });
 
+    crate::turnaround_mcp_pane::show_bridge(ui.ctx(), state, backend);
     show_hardware_popover(ui.ctx(), state, backend);
     show_colab_modal(ui.ctx(), state);
     show_settings_modal(ui.ctx(), state);
@@ -331,7 +337,12 @@ impl StudioApp {
         let backend = StudioBackend::new(cfg.data_dir);
         let mut state = StudioState::new(cfg.initial_fixture.as_deref());
         if let Some(ref dir) = cfg.initial_job_dir {
+            state.left_activity = LeftActivityTab::Code;
+            state.right_inspector = crate::RightInspectorTab::BakeExport;
             state.load_job_from_dir(dir);
+        } else if cfg.initial_fixture.is_none() {
+            crate::creator_pane::generate(&mut state, &backend);
+            state.code_dirty = false;
         }
         state.probe_in_flight = true;
         backend.spawn_probe();

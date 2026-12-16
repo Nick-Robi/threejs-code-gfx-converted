@@ -288,6 +288,7 @@ pub fn apply_camera_preset(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LeftActivityTab {
+    Create,
     #[default]
     Code,
     Fixtures,
@@ -297,6 +298,8 @@ pub enum LeftActivityTab {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RightInspectorTab {
+    Customize,
+    PhysicsLight,
     #[default]
     BakeExport,
     ParityQa,

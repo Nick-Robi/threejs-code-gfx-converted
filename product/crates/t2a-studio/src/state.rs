@@ -26,6 +26,7 @@ use crate::theme::{ThemeGrade, OPTICAL_BAY_CLEAR_SRGB};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkbenchTab {
     Viewport3D,
+    Turnaround,
     SkeletonXRay,
     ParityDiff,
     UvAtlasPbr,
@@ -33,8 +34,9 @@ pub enum WorkbenchTab {
 }
 
 impl WorkbenchTab {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Viewport3D,
+        Self::Turnaround,
         Self::SkeletonXRay,
         Self::ParityDiff,
         Self::UvAtlasPbr,
@@ -43,6 +45,7 @@ impl WorkbenchTab {
 
     pub const fn label(self) -> &'static str {
         match self {
+            Self::Turnaround => "8-View Turnaround",
             Self::Viewport3D => "3D Asset Viewport",
             Self::SkeletonXRay => "Proto-Skeleton X-Ray",
             Self::ParityDiff => "1:1 Parity Diff",
@@ -72,6 +75,7 @@ impl Default for SkeletonOverlayOptions {
 }
 
 pub struct StudioState {
+    pub creator: crate::CreatorStudioState,
     pub theme_grade: ThemeGrade,
     pub fixtures: Vec<GoldFixtureDescriptor>,
     pub selected_fixture_id: String,
@@ -152,6 +156,7 @@ impl StudioState {
         let default_id = initial_fixture.unwrap_or("01-kitbash-turret").to_string();
         let colab_modal = ColabModalState::new(&fixtures);
         let mut state = Self {
+            creator: Default::default(),
             theme_grade: ThemeGrade::Light,
             fixtures,
             selected_fixture_id: default_id.clone(),
@@ -167,8 +172,8 @@ impl StudioState {
             options: default_conversion_options(),
             filter_overrides: StudioFilterOverrides::default(),
             active_tab: WorkbenchTab::Viewport3D,
-            left_activity: LeftActivityTab::Code,
-            right_inspector: RightInspectorTab::BakeExport,
+            left_activity: if initial_fixture.is_some() { LeftActivityTab::Code } else { LeftActivityTab::Create },
+            right_inspector: if initial_fixture.is_some() { RightInspectorTab::BakeExport } else { RightInspectorTab::Customize },
             console_tab: ConsoleDrawerTab::Telemetry,
             show_left_panel: true,
             show_right_panel: true,
@@ -272,12 +277,8 @@ impl StudioState {
     pub fn load_job_from_dir(&mut self, dir: &Path) {
         match load_job_directory(dir) {
             Ok(loaded) => {
-                self.status_banner = Some(format!(
-                    "Loaded {} ({} tris, {} mats)",
-                    loaded.job_id,
-                    loaded.total_triangles,
-                    loaded.materials.len()
-                ));
+                self.status_banner = Some(format!("Loaded {} ({} tris, {} mats)",
+                    loaded.job_id, loaded.total_triangles, loaded.materials.len()));
                 self.apply_loaded_job(loaded);
             }
             Err(err) => self.status_banner = Some(format!("Failed to load job: {err}")),
@@ -311,22 +312,14 @@ impl StudioState {
         default_class: StudioNodeClass,
         include: bool,
     ) {
-        self.filter_overrides
-            .force_include_node_ids
-            .retain(|id| id != node_id);
-        self.filter_overrides
-            .force_exclude_node_ids
-            .retain(|id| id != node_id);
+        self.filter_overrides.force_include_node_ids.retain(|id| id != node_id);
+        self.filter_overrides.force_exclude_node_ids.retain(|id| id != node_id);
         match (default_class, include) {
             (StudioNodeClass::StudioExcluded, true) => {
-                self.filter_overrides
-                    .force_include_node_ids
-                    .push(node_id.to_string());
+                self.filter_overrides.force_include_node_ids.push(node_id.to_string());
             }
             (StudioNodeClass::Asset, false) => {
-                self.filter_overrides
-                    .force_exclude_node_ids
-                    .push(node_id.to_string());
+                self.filter_overrides.force_exclude_node_ids.push(node_id.to_string());
             }
             _ => {}
         }
@@ -354,9 +347,8 @@ impl StudioState {
     }
 
     pub fn sync_filter_overrides_to_options(&mut self) {
-        let empty = self.filter_overrides.force_include_node_ids.is_empty()
-            && self.filter_overrides.force_exclude_node_ids.is_empty()
-            && self.filter_overrides.include_invisible_nodes.is_none();
+        let f = &self.filter_overrides;
+        let empty = f.force_include_node_ids.is_empty() && f.force_exclude_node_ids.is_empty() && f.include_invisible_nodes.is_none();
         self.options.studio_filter_overrides = (!empty).then(|| self.filter_overrides.clone());
     }
 
@@ -372,7 +364,7 @@ impl StudioState {
 
     pub fn effective_render_params(&self) -> ViewportRenderParams {
         let mut p = self.render_params;
-        p.clear_color = OPTICAL_BAY_CLEAR_SRGB;
+        p.clear_color = p.lighting_preset.clear_color();
         p.show_skeleton_xray = self.active_tab == WorkbenchTab::SkeletonXRay;
         p.xray_opacity = self.skeleton_opts.xray_opacity;
         if p.show_skeleton_xray && p.shading_mode == ShadingMode::PbrNeutral {

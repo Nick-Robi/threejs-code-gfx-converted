@@ -5,9 +5,23 @@ pub mod channel_ops;
 pub mod code_pane;
 pub mod command_palette;
 pub mod console_drawer;
-mod design;
+mod design {
+    include!("design.rs");
+
+    impl DesignDialog {
+        pub(crate) fn astra(prompt: String) -> Self {
+            Self { prompt, method: Method::Codex, ..Self::default() }
+        }
+    }
+}
 mod design_preview;
 pub mod dialogs;
+pub mod creator_pane;
+pub mod creator_state;
+pub mod wardrobe_panel;
+pub mod physics_lighting_panel;
+pub mod turnaround_mcp_pane;
+pub use creator_state::{CharacterPose, CreatorStudioState, GeneratorBackend, apply_flagship_to_workspace, compute_live_animated_vertices};
 pub mod diff_pane;
 pub mod fonts;
 pub mod hardware_health;

@@ -54,11 +54,8 @@ pub fn show_activity_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioB
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         let items = [
-            (
-                LeftActivityTab::Code,
-                IconKind::CodeFile,
-                "Code Studio (AST & Shader Editor)",
-            ),
+            (LeftActivityTab::Create, IconKind::SparkPreset, "Create from a prompt"),
+            (LeftActivityTab::Code, IconKind::CodeFile, "Code Studio (AST & Shader Editor)"),
             (
                 LeftActivityTab::Fixtures,
                 IconKind::Library,
@@ -83,6 +80,7 @@ pub fn show_activity_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioB
                 } else {
                     state.left_activity = tab;
                     state.show_left_panel = true;
+                    if tab == LeftActivityTab::Create { crate::creator_pane::open(state); }
                     if tab == LeftActivityTab::History {
                         backend.spawn_refresh_history();
                     }

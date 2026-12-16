@@ -233,33 +233,37 @@ fn render_qa_inspector(ui: &mut Ui, state: &mut StudioState, p: &StudioPalette) 
     }
 }
 
-pub fn show_right_pane(ui: &mut Ui, state: &mut StudioState, _backend: &StudioBackend) {
+pub fn show_right_pane(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
+    use RightInspectorTab::*;
     let p = palette_for(state.theme_grade);
-    ScrollArea::vertical()
-        .id_salt("right_pane_scroll")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            render_asset_summary_card(ui, state, p);
-            ui.add_space(8.0);
-            segmented_track_frame(p).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    let half_w = ((ui.available_width() - 8.0) * 0.5).max(80.0);
-                    if segmented_button(ui, p, "Bake & Export", state.right_inspector == RightInspectorTab::BakeExport, half_w).clicked() {
-                        state.right_inspector = RightInspectorTab::BakeExport;
+    segmented_track_frame(p).show(ui, |ui| {
+        for pair in [[(Customize, "Customize"), (PhysicsLight, "Motion & light")],
+                     [(BakeExport, "Bake & Export"), (ParityQa, "Parity QA")]] {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let w = (ui.available_width() - 4.0) * 0.5;
+                for (tab, name) in pair {
+                    if segmented_button(ui, p, name, state.right_inspector == tab, w).clicked() {
+                        state.right_inspector = tab;
                     }
-                    if segmented_button(ui, p, "Parity QA", state.right_inspector == RightInspectorTab::ParityQa, half_w).clicked() {
-                        state.right_inspector = RightInspectorTab::ParityQa;
-                    }
-                });
+                }
             });
-            ui.add_space(8.0);
-            hairline_divider(ui, p);
-            ui.add_space(8.0);
-
+        }
+    });
+    ui.add_space(8.0);
+    hairline_divider(ui, p);
+    ScrollArea::vertical().id_salt(("inspector", state.right_inspector as u8))
+        .auto_shrink([false, false]).show(ui, |ui| {
+            ui.add_space(6.0);
+            if matches!(state.right_inspector, BakeExport | ParityQa) {
+                render_asset_summary_card(ui, state, p);
+                ui.add_space(8.0);
+            }
             match state.right_inspector {
-                RightInspectorTab::BakeExport => render_conversion_controls(ui, state, p),
-                RightInspectorTab::ParityQa => render_qa_inspector(ui, state, p),
+                Customize => crate::wardrobe_panel::show(ui, state, backend),
+                PhysicsLight => crate::physics_lighting_panel::show(ui, state, backend),
+                BakeExport => render_conversion_controls(ui, state, p),
+                ParityQa => render_qa_inspector(ui, state, p),
             }
         });
 }

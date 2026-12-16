@@ -57,7 +57,7 @@ pub fn show_top_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioBacken
     let p = palette_for(state.theme_grade);
     ui.set_height(40.0);
     let total_w = ui.available_width();
-    let narrow = total_w < 1200.0;
+    let narrow = total_w < 1480.0;
 
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
@@ -68,66 +68,83 @@ pub fn show_top_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioBacken
             ui.label(text_title("Three2Asset", 14.0, p.ink_primary));
         }
 
-        let selected_label = if state.source_file_path.is_some() {
-            format!("{} (disk)", state.entry_file)
-        } else {
-            state
-                .fixtures
-                .iter()
-                .find(|f| f.id == state.selected_fixture_id)
-                .map(|f| format!("{} · {}", f.id, fixture_badge(f)))
-                .unwrap_or_else(|| state.selected_fixture_id.clone())
-        };
-        let combo_w = if narrow { 176.0 } else { 222.0 };
-        let mut picked_fixture: Option<String> = None;
-        ComboBox::from_id_salt("fixture_selector")
-            .width(combo_w)
-            .height(28.0)
-            .selected_text(text_medium(selected_label, 12.0, p.ink_primary))
-            .show_ui(ui, |ui| {
-                for desc in &state.fixtures {
-                    let row_text = format!("{}  ·  {}", desc.id, fixture_badge(desc));
-                    let is_sel = desc.id == state.selected_fixture_id && state.source_file_path.is_none();
-                    if ui
-                        .selectable_label(is_sel, text_body(row_text, 12.0, p.ink_primary))
-                        .on_hover_text(&desc.title)
-                        .clicked()
-                    {
-                        picked_fixture = Some(desc.id.clone());
+        if action_btn(ui, p, IconKind::SparkPreset, "Create", "Create from a prompt", state.left_activity == crate::LeftActivityTab::Create, total_w < 760.0).clicked() {
+            crate::creator_pane::open(state);
+        }
+        if ui.selectable_label(state.creator.mcp_enabled, "MCP").on_hover_text("Studio MCP Bridge").clicked() {
+            state.creator.mcp_open = true;
+        }
+        if total_w >= 940.0 {
+            let selected_label = if state.selected_fixture_id.is_empty() {
+                state.entry_file.clone()
+            } else if state.source_file_path.is_some() {
+                format!("{} (disk)", state.entry_file)
+            } else {
+                state
+                    .fixtures
+                    .iter()
+                    .find(|f| f.id == state.selected_fixture_id)
+                    .map(|f| format!("{} · {}", f.id, fixture_badge(f)))
+                    .unwrap_or_else(|| state.selected_fixture_id.clone())
+            };
+            let combo_w = if narrow { 176.0 } else { 222.0 };
+            let mut picked_fixture: Option<String> = None;
+            ComboBox::from_id_salt("fixture_selector")
+                .width(combo_w).truncate()
+                .height(28.0)
+                .selected_text(text_medium(selected_label, 12.0, p.ink_primary))
+                .show_ui(ui, |ui| {
+                    for desc in &state.fixtures {
+                        let row_text = format!("{}  ·  {}", desc.id, fixture_badge(desc));
+                        let is_sel = desc.id == state.selected_fixture_id && state.source_file_path.is_none();
+                        if ui
+                            .selectable_label(is_sel, text_body(row_text, 12.0, p.ink_primary))
+                            .on_hover_text(&desc.title)
+                            .clicked()
+                        {
+                            picked_fixture = Some(desc.id.clone());
+                        }
                     }
-                }
-            });
-        if let Some(id) = picked_fixture {
-            state.request_load_fixture(&id);
-        }
-        if state.code_dirty {
-            ui.label(text_mono_medium("●", 11.0, p.warn))
-                .on_hover_text("Script has unsaved changes (Ctrl+S)");
-        }
+                });
+            if let Some(id) = picked_fixture {
+                state.request_load_fixture(&id);
+            }
+            if state.code_dirty {
+                ui.label(text_mono_medium("●", 11.0, p.warn))
+                    .on_hover_text("Script has unsaved changes (Ctrl+S)");
+            }
 
-        vertical_hairline(ui, p, 20.0);
+            vertical_hairline(ui, p, 20.0);
 
-        if action_btn(ui, p, IconKind::FileNew, "New", "New script from template (Ctrl+N)", false, narrow).clicked() {
-            state.request_new_script();
-        }
-        if action_btn(ui, p, IconKind::FolderOpen, "Open", "Open script file (Ctrl+O)", false, narrow).clicked() {
-            state.request_open_script();
-        }
-        if action_btn(ui, p, IconKind::Save, "Save", "Save script (Ctrl+S)", state.code_dirty, narrow).clicked() {
-            state.save_active_script(false);
-        }
-        if action_btn(ui, p, IconKind::FolderJob, "Job", "Load baked job directory (Ctrl+Shift+O)", false, narrow).clicked() {
-            state.open_job_folder_dialog();
-        }
+            if action_btn(ui, p, IconKind::FileNew, "New", "New script from template (Ctrl+N)", false, narrow).clicked() {
+                state.request_new_script();
+            }
+            if action_btn(ui, p, IconKind::FolderOpen, "Open", "Open script file (Ctrl+O)", false, narrow).clicked() {
+                state.request_open_script();
+            }
+            if action_btn(ui, p, IconKind::Save, "Save", "Save script (Ctrl+S)", state.code_dirty, narrow).clicked() {
+                state.save_active_script(false);
+            }
+            if action_btn(ui, p, IconKind::FolderJob, "Job", "Load baked job directory (Ctrl+Shift+O)", false, narrow).clicked() {
+                state.open_job_folder_dialog();
+            }
 
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
 
-            if state.is_running_job {
+            if state.creator.export.is_some() {
+                ui.spinner();
+                ui.label("Exporting…");
+            } else if state.is_running_job {
                 if danger_cta_button(ui, p, "Cancel Bake").clicked() {
                     if let Some(job_id) = state.active_job_id.clone() {
                         backend.spawn_cancel(job_id);
                     }
+                }
+            } else if state.is_creator_source() && state.left_activity == crate::LeftActivityTab::Create {
+                if primary_cta_button(ui, p, "Translate & Export").clicked() {
+                    crate::physics_lighting_panel::start_export(state, backend);
                 }
             } else if primary_cta_button(ui, p, "Translate & Bake").clicked() {
                 state.trigger_bake(backend);
@@ -150,7 +167,12 @@ pub fn show_top_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioBacken
             )
             .clicked()
             {
-                state.show_right_panel = !state.show_right_panel;
+                if total_w < 880.0 && state.show_left_panel {
+                    state.show_left_panel = false;
+                    state.show_right_panel = true;
+                } else {
+                    state.show_right_panel = !state.show_right_panel;
+                }
             }
             if toolbar_toggle_icon_button(
                 ui,
@@ -175,6 +197,7 @@ pub fn show_top_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioBacken
                 state.show_left_panel = !state.show_left_panel;
             }
 
+            if total_w < 760.0 { return; }
             vertical_hairline(ui, p, 20.0);
 
             if action_btn(ui, p, IconKind::CloudCompute, "Colab", "Colab G4/L4 Batch Offload", state.colab_modal.open, narrow)
@@ -189,6 +212,7 @@ pub fn show_top_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioBacken
                 state.show_settings_modal = true;
             }
 
+            if (940.0..1100.0).contains(&total_w) { return; }
             let cur_preset = BakePresetKind::detect(&state.options);
             let mut next_preset: Option<BakePresetKind> = None;
             ComboBox::from_id_salt("toolbar_preset_selector")

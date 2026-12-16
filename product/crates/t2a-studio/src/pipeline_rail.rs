@@ -101,6 +101,7 @@ fn draw_stage_connector(ui: &mut Ui, p: &StudioPalette, lit: bool) {
 
 fn tab_icon(tab: WorkbenchTab) -> IconKind {
     match tab {
+        WorkbenchTab::Turnaround => IconKind::Camera,
         WorkbenchTab::Viewport3D => IconKind::Cube,
         WorkbenchTab::SkeletonXRay => IconKind::Skeleton,
         WorkbenchTab::ParityDiff => IconKind::SplitDiff,
@@ -111,6 +112,7 @@ fn tab_icon(tab: WorkbenchTab) -> IconKind {
 
 fn tab_short_label(tab: WorkbenchTab) -> &'static str {
     match tab {
+        WorkbenchTab::Turnaround => "Turnaround",
         WorkbenchTab::Viewport3D => "3D Viewport",
         WorkbenchTab::SkeletonXRay => "Skeleton X-Ray",
         WorkbenchTab::ParityDiff => "1:1 Parity Diff",
@@ -128,14 +130,15 @@ pub fn show_pipeline_rail_and_tabs(ui: &mut Ui, state: &mut StudioState) {
     } else {
         StageStatus::Idle
     };
-    let geom_status = if state.is_running_job && state.job_progress_pct < 50.0 {
+    let updating = state.creator.preview.is_some() || state.creator.pending.is_some();
+    let geom_status = if updating || state.is_running_job && state.job_progress_pct < 50.0 {
         StageStatus::Active
-    } else if state.loaded_job.as_ref().is_some_and(|j| j.glb_scene.is_some()) {
+    } else if state.shared_scene.is_some() {
         StageStatus::Pass
     } else {
         StageStatus::Idle
     };
-    let bake_status = if state.is_running_job && (50.0..85.0).contains(&state.job_progress_pct) {
+    let bake_status = if state.creator.export.is_some() || state.is_running_job && (50.0..85.0).contains(&state.job_progress_pct) {
         StageStatus::Active
     } else if state.loaded_job.as_ref().is_some_and(|j| !j.materials.is_empty()) {
         StageStatus::Pass
@@ -185,43 +188,45 @@ pub fn show_pipeline_rail_and_tabs(ui: &mut Ui, state: &mut StudioState) {
         .unwrap_or("");
 
     let panel_w = ui.available_width().max(120.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.set_max_width(panel_w);
-        ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
-        draw_stage_node(ui, p, "Code", code_meta, code_status, None, &mut state.active_tab);
-        draw_stage_connector(ui, p, geom_status != StageStatus::Idle);
-        draw_stage_node(
-            ui,
-            p,
-            "Geometry",
-            &geom_meta,
-            geom_status,
-            Some(WorkbenchTab::Viewport3D),
-            &mut state.active_tab,
-        );
-        draw_stage_connector(ui, p, bake_status != StageStatus::Idle);
-        draw_stage_node(
-            ui,
-            p,
-            "PBR Bake",
-            &bake_meta,
-            bake_status,
-            Some(WorkbenchTab::UvAtlasPbr),
-            &mut state.active_tab,
-        );
-        draw_stage_connector(ui, p, qa_status != StageStatus::Idle);
-        draw_stage_node(
-            ui,
-            p,
-            "14-View QA",
-            qa_meta,
-            qa_status,
-            Some(WorkbenchTab::ParityDiff),
-            &mut state.active_tab,
-        );
-    });
+    if panel_w >= 510.0 {
+        ui.horizontal_wrapped(|ui| {
+            ui.set_max_width(panel_w);
+            ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
+            draw_stage_node(ui, p, "Code", code_meta, code_status, None, &mut state.active_tab);
+            draw_stage_connector(ui, p, geom_status != StageStatus::Idle);
+            draw_stage_node(
+                ui,
+                p,
+                "Geometry",
+                &geom_meta,
+                geom_status,
+                Some(WorkbenchTab::Viewport3D),
+                &mut state.active_tab,
+            );
+            draw_stage_connector(ui, p, bake_status != StageStatus::Idle);
+            draw_stage_node(
+                ui,
+                p,
+                "PBR Bake",
+                &bake_meta,
+                bake_status,
+                Some(WorkbenchTab::UvAtlasPbr),
+                &mut state.active_tab,
+            );
+            draw_stage_connector(ui, p, qa_status != StageStatus::Idle);
+            draw_stage_node(
+                ui,
+                p,
+                "14-View QA",
+                qa_meta,
+                qa_status,
+                Some(WorkbenchTab::ParityDiff),
+                &mut state.active_tab,
+            );
+        });
 
-    ui.add_space(4.0);
+        ui.add_space(4.0);
+    }
 
     let mut active_underline: Option<(f32, f32, f32)> = None;
     let mut row_bottoms: Vec<f32> = Vec::new();
@@ -233,7 +238,16 @@ pub fn show_pipeline_rail_and_tabs(ui: &mut Ui, state: &mut StudioState) {
         ui.spacing_mut().item_spacing = Vec2::new(4.0, 2.0);
         for tab in WorkbenchTab::ALL {
             let selected = state.active_tab == tab;
-            let label = tab_short_label(tab);
+            let label = if panel_w >= 760.0 { tab_short_label(tab) } else {
+                match tab {
+                    WorkbenchTab::Viewport3D => "Scene",
+                    WorkbenchTab::Turnaround => "Views",
+                    WorkbenchTab::SkeletonXRay => "Rig",
+                    WorkbenchTab::ParityDiff => "Diff",
+                    WorkbenchTab::UvAtlasPbr => "UV",
+                    WorkbenchTab::OutputsRecipe => "Files",
+                }
+            };
             let galley = ui
                 .painter()
                 .layout_no_wrap(label.to_string(), font_medium(12.5), p.ink_primary);
@@ -275,7 +289,7 @@ pub fn show_pipeline_rail_and_tabs(ui: &mut Ui, state: &mut StudioState) {
             if selected {
                 active_underline = Some((rect.left(), rect.right(), rect.bottom()));
             }
-            if resp.clicked() {
+            if resp.on_hover_text(tab.label()).clicked() {
                 state.active_tab = tab;
             }
         }

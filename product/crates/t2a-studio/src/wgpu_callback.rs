@@ -3,7 +3,8 @@ use std::sync::Arc;
 use egui::PaintCallbackInfo;
 use egui_wgpu::{CallbackResources, CallbackTrait, ScreenDescriptor};
 use t2a_gpu::{LoadedGlbScene, OrbitCamera, ViewportRenderParams, ViewportRenderer};
-use t2a_types::SkeletonIr;
+use t2a_types::{CharacterPhysicsIr, SkeletonIr};
+use crate::creator_state::{deform, Motion};
 
 const BLIT_WGSL: &str = r#"
 struct VsOut {
@@ -58,6 +59,9 @@ pub struct ViewportGpuResources {
     offscreen: Option<OffscreenViewportTarget>,
     uploaded_scene_rev: u64,
     uploaded_skeleton_rev: u64,
+    last_motion: Option<Motion>,
+    last_hidden: Vec<String>,
+    physics: Option<CharacterPhysicsIr>,
 }
 
 impl ViewportGpuResources {
@@ -144,6 +148,9 @@ impl ViewportGpuResources {
             offscreen: None,
             uploaded_scene_rev: 0,
             uploaded_skeleton_rev: 0,
+            last_motion: None,
+            last_hidden: vec![],
+            physics: None,
         }
     }
 
@@ -181,6 +188,9 @@ impl ViewportGpuResources {
 }
 
 pub struct ViewportPaintCallback {
+    pub(crate) motion: Option<Motion>,
+    pub(crate) physics: Option<CharacterPhysicsIr>,
+    pub(crate) hidden: Vec<String>,
     pub viewport_size_points: [f32; 2],
     pub camera: OrbitCamera,
     pub params: ViewportRenderParams,
@@ -205,8 +215,36 @@ impl CallbackTrait for ViewportPaintCallback {
         if self.scene_revision != res.uploaded_scene_rev {
             if let Some(ref scene) = self.scene {
                 res.renderer.load_scene(scene);
+                res.last_motion = None;
             }
             res.uploaded_scene_rev = self.scene_revision;
+        }
+        if self.physics != res.physics {
+            res.renderer.set_physics_overlay(self.physics.as_ref());
+            res.physics.clone_from(&self.physics);
+        }
+        if self.motion != res.last_motion || self.hidden != res.last_hidden {
+            if let Some(scene) = &self.scene {
+                let animated = self.motion.map(|m| deform(scene, m));
+                let mut index = 0;
+                for (i, part) in scene.primitives.iter().enumerate() {
+                    if part.indices.is_empty() || part.vertices.is_empty() { continue; }
+                    let name = &scene.materials[part.material_index].name;
+                    let zone = name.split('/').next().unwrap_or_default();
+                    let zone = if zone == "Face" { "Body" } else { zone };
+                    if self.motion.is_some() && self.hidden.iter().any(|s| s == zone) {
+                        let mut hidden = part.vertices.clone();
+                        for v in &mut hidden { v.position = [0.; 3]; }
+                        res.renderer.update_primitive_vertices(index, &hidden);
+                    } else {
+                        let vertices = animated.as_ref().map_or(&part.vertices, |v| &v[i]);
+                        res.renderer.update_primitive_vertices(index, vertices);
+                    }
+                    index += 1;
+                }
+            }
+            res.last_motion = self.motion;
+            res.last_hidden.clone_from(&self.hidden);
         }
         if self.skeleton_revision != res.uploaded_skeleton_rev {
             res.renderer.set_skeleton(self.skeleton.as_deref());

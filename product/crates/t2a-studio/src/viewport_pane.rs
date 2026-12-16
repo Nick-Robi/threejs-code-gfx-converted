@@ -4,7 +4,7 @@ use egui::{
     Align2, Color32, ComboBox, CornerRadius, Margin, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
     Vec2,
 };
-use t2a_gpu::{OrbitCamera, ShadingMode};
+use t2a_gpu::ShadingMode;
 
 use crate::fonts::{font_body, font_mono, font_mono_medium, text_body, text_medium};
 use crate::icons::IconKind;
@@ -20,9 +20,11 @@ const XRAY_HIERARCHY_DOT: Color32 = Color32::from_rgb(125, 180, 216);
 const XRAY_SPINES_DOT: Color32 = Color32::from_rgb(52, 199, 130);
 const XRAY_CURVES_DOT: Color32 = Color32::from_rgb(229, 160, 64);
 
-fn shading_modes() -> [(ShadingMode, &'static str); 4] {
+pub(crate) fn shading_modes() -> [(ShadingMode, &'static str); 6] {
     [
         (ShadingMode::PbrNeutral, "PBR Neutral"),
+        (ShadingMode::MToonCel, "MToon Cel"),
+        (ShadingMode::PomHexTile, "POM / Hex"),
         (ShadingMode::Wireframe, "Wireframe"),
         (ShadingMode::WorldNormal, "World Normal"),
         (ShadingMode::FlatClay, "Flat Clay"),
@@ -49,12 +51,12 @@ fn xray_layer_toggle(
 }
 
 fn render_viewport_toolbar(ui: &mut Ui, state: &mut StudioState, max_w: f32, p: &StudioPalette) {
-    let narrow = max_w < 610.0;
+    let narrow = max_w < 820.0;
     ui.horizontal_wrapped(|ui| {
         ui.set_max_width(max_w);
         ui.spacing_mut().item_spacing = Vec2::new(7.0, 4.0);
         segmented_track_frame(p).show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 for (mode, label) in shading_modes() {
                     let active = state.render_params.shading_mode == mode;
@@ -122,27 +124,10 @@ fn render_viewport_toolbar(ui: &mut Ui, state: &mut StudioState, max_w: f32, p: 
                 ui.spacing_mut().item_spacing = Vec2::new(10.0, 4.0);
                 ui.label(text_medium("X-Ray Layers", 12.0, p.ink_primary));
                 let mut changed = false;
-                changed |= xray_layer_toggle(
-                    ui,
-                    p,
-                    &mut state.skeleton_opts.show_hierarchy,
-                    XRAY_HIERARCHY_DOT,
-                    "Hierarchy",
-                );
-                changed |= xray_layer_toggle(
-                    ui,
-                    p,
-                    &mut state.skeleton_opts.show_spines,
-                    XRAY_SPINES_DOT,
-                    "Spines (N/B)",
-                );
-                changed |= xray_layer_toggle(
-                    ui,
-                    p,
-                    &mut state.skeleton_opts.show_curves,
-                    XRAY_CURVES_DOT,
-                    "Curves",
-                );
+                let opts = &mut state.skeleton_opts;
+                changed |= xray_layer_toggle(ui, p, &mut opts.show_hierarchy, XRAY_HIERARCHY_DOT, "Hierarchy");
+                changed |= xray_layer_toggle(ui, p, &mut opts.show_spines, XRAY_SPINES_DOT, "Spines");
+                changed |= xray_layer_toggle(ui, p, &mut opts.show_curves, XRAY_CURVES_DOT, "Curves");
                 if changed {
                     state.rebuild_filtered_skeleton();
                 }
@@ -184,17 +169,11 @@ fn draw_hud_card(
     let val_font = font_mono_medium(11.5);
     let key_col_w = 46.0;
 
-    let hdr_w = painter
-        .layout_no_wrap(header.0.to_string(), header_font.clone(), header.1)
-        .rect
-        .width();
+    let hdr_w = painter.layout_no_wrap(header.0.to_string(), header_font.clone(), header.1).rect.width();
     let max_row_w = rows
         .iter()
         .map(|(_, val, col)| {
-            let vw = painter
-                .layout_no_wrap((*val).to_string(), val_font.clone(), *col)
-                .rect
-                .width();
+            let vw = painter.layout_no_wrap((*val).to_string(), val_font.clone(), *col).rect.width();
             key_col_w + vw
         })
         .fold(0.0_f32, f32::max);
@@ -248,6 +227,8 @@ fn paint_viewport_overlays(ui: &Ui, rect: Rect, state: &StudioState, p: &StudioP
         let l_mats = format!("{}  ·  Verts {}", job.materials.len(), job.total_vertices);
         let mode_lbl = match state.render_params.shading_mode {
             ShadingMode::PbrNeutral => "PBR Neutral",
+            ShadingMode::MToonCel => "MToon Cel",
+            ShadingMode::PomHexTile => "POM / Hex",
             ShadingMode::Wireframe => "Wireframe",
             ShadingMode::WorldNormal => "World Normal",
             ShadingMode::FlatClay => "Flat Clay",
@@ -284,17 +265,12 @@ fn paint_viewport_overlays(ui: &Ui, rect: Rect, state: &StudioState, p: &StudioP
                 );
             }
         }
-    } else {
-        painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            "No baked GLB loaded yet — click Translate & Bake or pick a job from History",
-            font_body(13.0),
-            p.hud_ink_muted,
-        );
+    } else if state.shared_scene.is_none() {
+        let msg = if state.creator.preview.is_some() { "Preparing 3D preview…" } else { "Generate a preview or load a job" };
+        painter.text(rect.center(), Align2::CENTER_CENTER, msg, font_body(13.), p.hud_ink_muted);
     }
 
-    let hint = if rect.width() < 430.0 {
+    let hint = if rect.width() < 360.0 { "Orbit · Pan · Zoom" } else if rect.width() < 430.0 {
         "LMB Orbit · RMB Pan · Scroll Zoom · Dbl-Click Reset"
     } else {
         "LMB Orbit  ·  RMB Pan  ·  Scroll Zoom  ·  Dbl-Click Reset"
@@ -332,7 +308,7 @@ pub fn show_3d_viewport_pane(ui: &mut Ui, state: &mut StudioState) {
     ui.add_space(6.0);
 
     let avail = ui.available_size();
-    let vp_size = Vec2::new(pane_w.min(avail.x).max(120.0), avail.y.max(160.0));
+    let vp_size = Vec2::new(pane_w.min(avail.x).max(1.0), avail.y.max(1.0));
     let (rect, resp) = ui.allocate_exact_size(vp_size, Sense::click_and_drag());
 
     if resp.dragged_by(egui::PointerButton::Primary) {
@@ -357,14 +333,21 @@ pub fn show_3d_viewport_pane(ui: &mut Ui, state: &mut StudioState) {
         }
     }
     if resp.double_clicked() {
-        let _ = OrbitCamera::default();
         state.apply_camera_preset(CameraPreset::Fit);
     }
 
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(6), p.bg_optical_bay);
 
+    let character = state.character_preview();
+    if character && state.creator.animate_physics {
+        state.creator.anim_phase = (state.creator.anim_phase + ui.input(|i| i.stable_dt.min(0.06)) * 4.0) % std::f32::consts::TAU;
+        ui.ctx().request_repaint();
+    }
     let cb = ViewportPaintCallback {
+        motion: character.then(|| state.creator.motion()),
+        physics: (character && state.render_params.show_physics_overlay).then(|| state.creator.physics_preview_ir.clone()),
+        hidden: state.creator.part_visibility.iter().filter(|(_, visible)| !**visible).map(|(name, _)| name.clone()).collect(),
         viewport_size_points: [rect.width(), rect.height()],
         camera: state.camera,
         params: state.effective_render_params(),

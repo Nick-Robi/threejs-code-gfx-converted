@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using static Three2Asset.EditorTools.Three2AssetPrefab;
 using Object = UnityEngine.Object;
 
 public static class Three2AssetCheck
@@ -17,7 +18,8 @@ public static class Three2AssetCheck
     {
         public string status = "FAIL", error, kind, version = Application.unityVersion;
         public int meshes, vertices, triangles, bindings, weightedVertices, bentVertices, wheelsMoved, floorHits, doors;
-        public bool isolated, humanoid, restored;
+        public bool isolated, humanoid, restored, prefabReloaded, originalPreserved, bodyHit;
+        public string prefabPath, avatarPath;
         public float maxBendMetres, maxRestErrorMetres;
         public List<string> materials = new List<string>();
         public List<string> bones = new List<string>();
@@ -46,7 +48,7 @@ public static class Three2AssetCheck
                 "FBX import settings changed");
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Model);
             Require(prefab, "Unity failed to load " + Model);
-            var root = Object.Instantiate(prefab);
+            var root = Reload(prefab, report);
             try
             {
                 foreach (var r in root.GetComponentsInChildren<Renderer>(true)) CheckMesh(r, report);
@@ -54,9 +56,9 @@ public static class Three2AssetCheck
                 switch (report.kind)
                 {
                     case "character": CheckCharacter(root, report); break;
-                    case "vehicle": CheckWheels(root, report); break;
+                    case "vehicle": CheckBody(root, report); CheckWheels(root, report); break;
                     case "environment": CheckFloor(root, report); break;
-                    case "prop": break;
+                    case "prop": CheckBody(root, report); break;
                     default: throw new InvalidDataException("unknown kind");
                 }
             }
@@ -150,7 +152,7 @@ public static class Three2AssetCheck
                 var v = uv[c] - uv[a];
                 float chart = u.x * v.y - u.y * v.x;
                 Require(float.IsFinite(area) && area > 0 && float.IsFinite(chart) && chart != 0,
-                    $"degenerate {mesh.name} slot {slot} triangle {i / 3} area² {area} UV determinant {chart}");
+                    $"degenerate {mesh.name} slot {slot} triangle {i / 3} areaÂ² {area} UV determinant {chart}");
             }
             report.triangles += indices.Length / 3;
         }
@@ -158,52 +160,94 @@ public static class Three2AssetCheck
         report.meshes++;
     }
 
-    static Transform Part(GameObject root, string name)
+    static GameObject Reload(GameObject model, Report report)
     {
-        var matches = root.GetComponentsInChildren<Transform>(true).Where(t => t.name == name).ToArray();
-        Require(matches.Length == 1, $"expected one {name}, found {matches.Length}");
-        return matches[0];
+        const string first = Bundle + "asset_unity.prefab";
+        Selection.objects = new Object[] { model, AssetDatabase.LoadAssetAtPath<Texture2D>(Textures + "Control_Normal_GL.png") };
+        CreateSelected();
+        Require(File.Exists(first), "menu failed to save selected FBX");
+        var original = File.ReadAllBytes(first);
+        Selection.activeObject = model;
+        Require(EditorApplication.ExecuteMenuItem(PrefabMenu), "repeat creation failed");
+        var paths = Directory.GetFiles(Bundle, "*.prefab", SearchOption.AllDirectories).Select(p => p.Replace('\\', '/')).ToArray();
+        Require(paths.Length == 2 && paths.Contains(first) && original.SequenceEqual(File.ReadAllBytes(first)),
+            "unselected model converted or original prefab overwritten");
+        report.originalPreserved = true;
+        report.prefabPath = paths.Single(p => p != first);
+        Require(report.prefabPath.StartsWith(Bundle + "asset_unity "), "unexpected prefab location");
+        AssetDatabase.ImportAsset(report.prefabPath, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+        var saved = AssetDatabase.LoadAssetAtPath<GameObject>(report.prefabPath);
+        Require(saved && PrefabUtility.GetPrefabAssetType(saved) == PrefabAssetType.Regular, "missing saved prefab");
+        report.prefabReloaded = true;
+        return Object.Instantiate(saved);
+    }
+
+    static void CheckBody(GameObject root, Report report)
+    {
+        Physics.SyncTransforms();
+        var box = root.GetComponent<BoxCollider>();
+        Require(box && box.enabled && !box.isTrigger && box.bounds.size.x > 0 && box.bounds.size.z > 0 && box.bounds.size.y > 0 &&
+            box.Raycast(new Ray(box.bounds.center + Vector3.up * (box.bounds.extents.y + 1), Vector3.down), out _, 2),
+            "missing body collision");
+        var body = root.GetComponentsInChildren<MeshFilter>().Where(m =>
+            !m.GetComponentsInParent<Transform>().Any(t => t.name.StartsWith("T2A_Part_Wheel_"))).ToArray();
+        var bounds = box.bounds;
+        bounds.Expand(0.0001f);
+        Require(body.Length > 0 && body.All(m => m.sharedMesh.vertices.All(p => bounds.Contains(m.transform.TransformPoint(p)))),
+            "collider does not cover body geometry");
+        report.bodyHit = true;
     }
 
     static void CheckWheels(GameObject root, Report report)
     {
         var wheels = new[] { "FL", "FR", "RL", "RR" }.Select(id => Part(root, "T2A_Part_Wheel_" + id)).ToArray();
         Require(wheels.Select(wheel => wheel.position).Distinct().Count() == wheels.Length, "coincident wheel pivots");
-        var meshes = root.GetComponentsInChildren<MeshFilter>(true);
-        var before = meshes.Select(m => m.transform.TransformPoint(m.sharedMesh.vertices[0])).ToArray();
-        var step = Vector3.up * 0.125f;
         foreach (var wheel in wheels)
         {
             Require(wheel.parent == wheels[0].parent && wheel.GetComponentInChildren<MeshFilter>(), "empty or nested " + wheel.name);
-            var initial = wheel.localPosition;
-            try
-            {
-                wheel.position += step;
-                for (int i = 0; i < meshes.Length; i++)
-                {
-                    var mesh = meshes[i];
-                    var delta = mesh.transform.TransformPoint(mesh.sharedMesh.vertices[0]) - before[i];
-                    var expected = mesh.transform.IsChildOf(wheel) ? step : Vector3.zero;
-                    Require((delta - expected).magnitude < 1e-5f, $"{wheel.name} motion mismatch on {mesh.name}");
-                }
-            }
-            finally { wheel.localPosition = initial; }
+            CheckMotion(root, wheel);
             report.wheelsMoved++;
         }
+    }
+
+    static void CheckMotion(GameObject root, Transform part)
+    {
+        var meshes = root.GetComponentsInChildren<MeshFilter>(true);
+        var before = meshes.Select(m => m.transform.TransformPoint(m.sharedMesh.vertices[0])).ToArray();
+        var step = Vector3.up * 0.125f;
+        var initial = part.localPosition;
+        try
+        {
+            part.position += step;
+            for (int i = 0; i < meshes.Length; i++)
+            {
+                var mesh = meshes[i];
+                var delta = mesh.transform.TransformPoint(mesh.sharedMesh.vertices[0]) - before[i];
+                var expected = mesh.transform.IsChildOf(part) ? step : Vector3.zero;
+                Require((delta - expected).magnitude < 1e-5f, $"{part.name} motion mismatch on {mesh.name}");
+            }
+        }
+        finally { part.localPosition = initial; }
     }
 
     static void CheckFloor(GameObject root, Report report)
     {
         var floor = Part(root, "T2A_Part_Floor");
-        var doors = root.GetComponentsInChildren<Transform>(true).Where(t => t.name.StartsWith("T2A_Part_Door"));
-        report.doors = doors.Count(t => t.GetComponentInChildren<MeshFilter>() && !t.IsChildOf(floor));
+        var doors = root.GetComponentsInChildren<Transform>(true).Where(t => t.name.StartsWith("T2A_Part_Door") &&
+            !t.GetComponentsInParent<Transform>().Skip(1).Any(p => p.name.StartsWith("T2A_Part_Door")));
+        foreach (var door in doors)
+        {
+            Require(!door.IsChildOf(floor) && !floor.IsChildOf(door) && door.GetComponentInChildren<MeshFilter>(),
+                "door attached to floor or empty");
+            CheckMotion(root, door);
+            report.doors++;
+        }
         Require(report.doors > 0, "missing independent door geometry");
-        var colliders = floor.GetComponentsInChildren<MeshFilter>().Select(filter => {
-            var collider = filter.gameObject.AddComponent<MeshCollider>();
-            collider.sharedMesh = filter.sharedMesh;
-            return collider;
-        }).ToArray();
-        Require(colliders.Length > 0, "missing floor geometry");
+        var colliders = floor.GetComponentsInChildren<MeshCollider>();
+        Require(colliders.All(c => c.enabled && !c.isTrigger && c.sharedMesh && c.GetComponent<MeshFilter>().sharedMesh == c.sharedMesh),
+            "incorrect floor collider");
+        Require(colliders.Length > 0 && colliders.Length == floor.GetComponentsInChildren<MeshFilter>().Length,
+            "missing floor geometry or collision");
         Physics.SyncTransforms();
         var bounds = colliders[0].bounds;
         foreach (var collider in colliders) bounds.Encapsulate(collider.bounds);
@@ -224,50 +268,24 @@ public static class Three2AssetCheck
         var hips = Part(root, "Hips");
         var upper = Part(root, "LeftUpperArm");
         var elbow = Part(root, "LeftLowerArm");
-        var human = new List<HumanBone>();
-        for (int i = 0; i < HumanTrait.BoneCount; i++)
-        {
-            var id = (HumanBodyBones)i;
-            if (!HumanTrait.RequiredBone(i) && id != HumanBodyBones.Chest && id != HumanBodyBones.Neck) continue;
-            var bone = Part(root, id.ToString());
-            int parent = HumanTrait.GetParentBone(i);
-            while (parent >= 0 && !HumanTrait.RequiredBone(parent) && parent != (int)HumanBodyBones.Chest &&
-                parent != (int)HumanBodyBones.Neck) parent = HumanTrait.GetParentBone(parent);
-            if (parent >= 0)
-                Require(bone.IsChildOf(Part(root, ((HumanBodyBones)parent).ToString())), "disconnected " + bone.name);
-            human.Add(new HumanBone { boneName = bone.name, humanName = HumanTrait.BoneName[i],
-                limit = new HumanLimit { useDefaultValues = true } });
-        }
-        var hierarchy = root.GetComponentsInChildren<Transform>(true);
-        var desc = new HumanDescription {
-            human = human.ToArray(),
-            skeleton = hierarchy.Where(t => hips.IsChildOf(t) || t.IsChildOf(hips)).Select(t => new SkeletonBone {
-                name = t.name, position = t.localPosition, rotation = t.localRotation, scale = t.localScale
-            }).ToArray(),
-            upperArmTwist = 0.5f, lowerArmTwist = 0.5f, upperLegTwist = 0.5f, lowerLegTwist = 0.5f,
-            armStretch = 0.05f, legStretch = 0.05f
-        };
-        var avatar = AvatarBuilder.BuildHumanAvatar(root, desc);
-        Require(avatar && avatar.isValid && avatar.isHuman, "Unity rejected the imported human skeleton");
         var animator = root.GetComponent<Animator>();
-        if (!animator) animator = root.AddComponent<Animator>();
-        try
+        Require(animator && animator.enabled && animator.avatar && animator.avatar.isValid && animator.avatar.isHuman,
+            "missing saved Humanoid Animator or Avatar");
+        report.avatarPath = AssetDatabase.GetAssetPath(animator.avatar);
+        Require(report.avatarPath == Path.ChangeExtension(report.prefabPath, ".asset") && File.Exists(report.avatarPath),
+            "missing persistent Avatar");
+        foreach (var mapping in Mapping(root))
         {
-            animator.avatar = avatar;
-            foreach (var mapping in human)
-            {
-                var id = (HumanBodyBones)Enum.Parse(typeof(HumanBodyBones), mapping.boneName);
-                Require(animator.GetBoneTransform(id) == Part(root, mapping.boneName), "mapping mismatch " + id);
-                report.bones.Add(mapping.boneName);
-            }
-            report.humanoid = true;
-            bool blended = false;
-            foreach (var skin in skins)
-                blended |= CheckWeightsAndPose(skin, hips, upper, elbow, report);
-            Require(blended && report.bentVertices > 0, "no blended elbow deformation");
-            report.restored = true;
+            var id = (HumanBodyBones)Enum.Parse(typeof(HumanBodyBones), mapping.boneName);
+            Require(animator.GetBoneTransform(id) == Part(root, mapping.boneName), "mapping mismatch " + id);
+            report.bones.Add(mapping.boneName);
         }
-        finally { Object.DestroyImmediate(avatar); }
+        report.humanoid = true;
+        bool blended = false;
+        foreach (var skin in skins)
+            blended |= CheckWeightsAndPose(skin, hips, upper, elbow, report);
+        Require(blended && report.bentVertices > 0, "no blended elbow deformation");
+        report.restored = true;
     }
 
     static bool CheckWeightsAndPose(SkinnedMeshRenderer skin, Transform hips, Transform upper, Transform elbow, Report report)

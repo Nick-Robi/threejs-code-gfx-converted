@@ -108,8 +108,56 @@ pub fn render_unity_import_postprocessor() -> String {
 }
 
 pub fn write_unity_import_postprocessor(out_dir: &Path) -> T2aResult<PathBuf> {
-    fs::create_dir_all(out_dir)?;
+    // WHY(invariant): Unity skips `Editor~` on import so only the project-wide copy registers `PrefabMenu`.
+    let editor = out_dir.join("Editor~");
+    fs::create_dir_all(&editor)?;
+    let prefab = include_str!("../../../workers/unity/Editor/Three2AssetPrefab.cs");
+    fs::write(editor.join("Three2AssetPrefab.cs"), prefab.replace("\r\n", "\n"))?;
+    fs::write(out_dir.join("INSTALL.txt"), UNITY_INSTALL)?;
     let path = out_dir.join("Three2AssetImportPostprocessor.cs");
     fs::write(&path, render_unity_import_postprocessor())?;
     Ok(path)
+}
+
+const UNITY_INSTALL: &str = "Unity 6\n\
+Keep this bundle outside Assets. Review the two editor scripts before installing them.\n\
+Once per project, copy Three2AssetImportPostprocessor.cs and Editor~/Three2AssetPrefab.cs\n\
+to Assets/Editor. Skip existing copies. Wait for compilation.\n\
+For each pack, copy only asset_unity.fbx and the textures folder with its PNG maps\n\
+into a new folder under Assets. Do not copy additional scripts or the whole bundle.\n\
+Select one or more FBX files in the Project window, then choose\n\
+Assets/Three2Asset/Create Prefab from Selected FBX. A new prefab appears beside each FBX.\n\
+Keep the FBX, textures and any generated Humanoid Avatar .asset with the prefab.\n";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unity_packs_supply_one_installable_editor_menu() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../out")
+            .join(format!("d2-verify-export-{}", std::process::id()));
+        fs::create_dir_all(root.parent().unwrap()).unwrap();
+        fs::create_dir(&root).unwrap();
+        let mut hashes = HashSet::new();
+        for pack in ["first", "second"] {
+            let export = root.join(pack);
+            let bundle = export.join("presets/unity");
+            let importer = write_unity_import_postprocessor(&bundle).unwrap();
+            assert_eq!(fs::read_to_string(importer).unwrap(), render_unity_import_postprocessor());
+            let script = fs::read_to_string(bundle.join("Editor~/Three2AssetPrefab.cs")).unwrap();
+            let install = fs::read_to_string(bundle.join("INSTALL.txt")).unwrap();
+            assert!(script.contains("[MenuItem(PrefabMenu)]"));
+            assert!(script.contains("PrefabUtility.SaveAsPrefabAsset"));
+            assert!(install.contains("Assets/Three2Asset/Create Prefab from Selected FBX"));
+            assert!(install.contains("Once per project"));
+            assert!(!bundle.join("Editor/Three2AssetPrefab.cs").exists());
+            let zip = crate::package_deterministic_zip(&export, &export.join("bundle.zip")).unwrap();
+            assert!(zip.included_files.iter().any(|p| p == "presets/unity/Editor~/Three2AssetPrefab.cs"));
+            hashes.insert(zip.sha256);
+        }
+        assert_eq!(hashes.len(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
 }

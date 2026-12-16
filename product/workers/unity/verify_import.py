@@ -17,6 +17,7 @@ VERSION = "6000.3.29f1"
 UNITY = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Unity/Hub/Editor" / VERSION / "Editor/Unity.exe"
 FBX = "asset_unity.fbx"
 SCRIPT = "Three2AssetImportPostprocessor"
+PREFAB = WORKER / "Editor/Three2AssetPrefab.cs"
 SLOTS = {
     "base_map": "BaseMap",
     "normal_gl": "Normal_GL",
@@ -112,7 +113,7 @@ def copy_textures(folder, destination, maps):
             (destination / name).write_bytes(png_bytes(textures / name))
 
 
-def stage(project, fbx, maps, script):
+def stage(project, fbx, maps, script, *, standalone=True):
     bundle = project / "Assets/Bundle"
     copy_textures(fbx.parent, bundle / "textures", maps)
     (project / ".t2a-scratch").touch(exist_ok=False)
@@ -123,12 +124,20 @@ def stage(project, fbx, maps, script):
     editor = project / "Assets/Editor"
     editor.mkdir()
     (editor / f"{SCRIPT}.cs").write_bytes(script.encode())
-    shutil.copyfile(WORKER / "Editor/Three2AssetCheck.cs", editor / "Three2AssetCheck.cs")
+    checker = (WORKER / "Editor/Three2AssetCheck.cs").read_text(encoding="utf-8")
+    prefab = PREFAB.read_text(encoding="utf-8")
+    if standalone:
+        (editor / PREFAB.name).write_bytes(prefab.encode())
+    else:
+        # WHY(compat): The import-only API retains the two-script allowlist in `test_verify_import.py`.
+        checker += "\n" + prefab
+    (editor / "Three2AssetCheck.cs").write_bytes(checker.encode())
     (project / "ProjectSettings").mkdir()
     (project / "ProjectSettings/ProjectVersion.txt").write_text(f"m_EditorVersion: {VERSION}\n", encoding="utf-8")
     (project / "Packages").mkdir()
     modules = {f"com.unity.modules.{m}": "1.0.0" for m in ("animation", "imageconversion", "physics")}
     (project / "Packages/manifest.json").write_text(json.dumps({"dependencies": modules}), encoding="utf-8")
+    return hashlib.sha256(prefab.encode()).hexdigest()
 
 
 def fresh_output(path):
@@ -165,7 +174,22 @@ def verify_results(kind, result, item, maps):
         require(result["floorHits"] >= 3 and result["doors"] > 0, "walkable floor or door missing")
 
 
-def verify(fbx, kind, path):
+def verify_prefab(project, kind, result):
+    require(result.get("prefabReloaded") is True and result.get("originalPreserved") is True,
+            "missing saved prefab reload or preservation proof")
+    prefab = result.get("prefabPath", "")
+    require(re.fullmatch(r"Assets/Bundle/asset_unity [1-9][0-9]*\.prefab", prefab), "unexpected prefab path")
+    for path in ("Assets/Bundle/asset_unity.prefab", prefab):
+        require(local_file(project / path).stat().st_size > 0, "empty prefab")
+    if kind == "character":
+        avatar = Path(prefab).with_suffix(".asset")
+        require(result.get("avatarPath") == avatar.as_posix() and local_file(project / avatar).stat().st_size > 0,
+                "missing persistent Avatar")
+    if kind in ("vehicle", "prop"):
+        require(result.get("bodyHit") is True, "missing body collision proof")
+
+
+def verify(fbx, kind, path, *, require_prefab=False):
     report = {"status": "FAIL", "kind": kind, "input": str(fbx), "unityExit": None}
     output = None
     try:
@@ -174,7 +198,7 @@ def verify(fbx, kind, path):
         item, maps = validate_export(fbx)
         script = reviewed_source()
         project = output / "project"
-        stage(project, fbx, maps, script)
+        report["prefabScriptSha256"] = stage(project, fbx, maps, script, standalone=require_prefab)
         report["postprocessorSha256"] = hashlib.sha256(script.encode()).hexdigest()
         with (project / "Assets/Bundle" / FBX).open("rb") as stream:
             report["fbxSha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -188,6 +212,8 @@ def verify(fbx, kind, path):
         require(result.is_file(), "Unity produced no report, inspect unity.log")
         report["checks"] = json.loads(result.read_text(encoding="utf-8-sig"))
         verify_results(kind, report["checks"], item, maps)
+        if require_prefab or "prefabReloaded" in report["checks"]:
+            verify_prefab(project, kind, report["checks"])
         require(report["unityExit"] == 0, "Unity exited with an error, inspect unity.log")
         report["status"] = "PASS"
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
@@ -203,7 +229,7 @@ def main():
     parser.add_argument("--kind", choices=("character", "prop", "vehicle", "environment"), required=True)
     parser.add_argument("--out", type=Path, required=True, help="new directory under repository out/ for report.json and scratch project")
     args = parser.parse_args()
-    report = verify(args.input, args.kind, args.out)
+    report = verify(args.input, args.kind, args.out, require_prefab=True)
     print(json.dumps(report, indent=2))
     return 0 if report["status"] == "PASS" else 1
 

@@ -2,15 +2,14 @@ import { R3F, React, ReactDOMClient, THREE, THREE_WEBGPU } from "./vendor_refs.m
 import {
   extractIndices,
   readColorRgb,
-  readF32Weights,
   readFloatAttr,
-  readU16Joints,
   realConsoleError,
   realConsoleLog,
   realConsoleWarn,
   toBase64,
 } from "./clock.mjs";
 import { classifyStudioNodes } from "./studio_filter.mjs";
+import { validateSceneSkins } from "./scene_primitives.mjs";
 import { extractSkeletonFromScene } from "./skeleton_extract.mjs";
 import { extractRawPartsFromScene } from "./scene_extract.mjs";
 import { materialMutatesVertexNormals, runDisplacementReadback } from "./displacement.mjs";
@@ -154,6 +153,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     }
 
+    validateSceneSkins(harness.scene);
     const snap = harness.extractSceneSnapshot();
     const cls = classifyStudioNodes(snap.nodes, opts.studioFilterOverrides);
     state.includeInvisible = opts.studioFilterOverrides?.includeInvisibleNodes === true;
@@ -239,10 +239,17 @@ globalThis.__T2A_RUST_BRIDGE__ = {
         bakeLocalPositionsB64: lPos ? toBase64(readFloatAttr(lPos)) : null, bakeLocalNormalsB64: lNorm ? toBase64(readFloatAttr(lNorm)) : null,
         uvsB64: uv ? toBase64(readFloatAttr(uv)) : null, colorsB64: col ? toBase64(readColorRgb(col)) : null, indicesB64: toBase64(indices),
       };
-      if (sJoints && sWeights && Array.isArray(p.skinBoneNodeIds) && p.skinBoneNodeIds.length > 0) {
-        entry.skinJointsB64 = toBase64(readU16Joints(sJoints));
-        entry.skinWeightsB64 = toBase64(readF32Weights(sWeights));
+      if (p.sourceMesh.isSkinnedMesh || sJoints || sWeights) {
+        if (!p.skinBoneNodeIds?.length || p.skinInverseBindMatrices?.length !== p.skinBoneNodeIds.length ||
+            sJoints?.count !== pos.count || sWeights?.count !== pos.count ||
+            sJoints.itemSize !== 4 || sWeights.itemSize !== 4 ||
+            !(sJoints.array instanceof Uint16Array) || !(sWeights.array instanceof Float32Array)) {
+          throw new Error(`Incomplete skin transfer for ${p.name}`);
+        }
+        entry.skinJointsB64 = toBase64(sJoints.array);
+        entry.skinWeightsB64 = toBase64(sWeights.array);
         entry.skinBoneNodeIds = p.skinBoneNodeIds;
+        entry.skinInverseBindMatrices = p.skinInverseBindMatrices;
       }
       parts.push(entry);
     }

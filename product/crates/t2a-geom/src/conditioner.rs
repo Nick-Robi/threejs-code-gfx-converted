@@ -4,14 +4,15 @@ use t2a_types::{
     Box3Bounds, Mat4, PivotNormalization, RawScenePart, T2aError, T2aResult, WindingRepairStats,
 };
 
-use crate::decode::{decode_f32_b64, decode_opt_f32_b64, decode_opt_u16_b64, decode_u32_b64};
+use crate::decode::{decode_f32_b64, decode_opt_f32_b64, decode_u32_b64};
 use crate::mesh_math::{
     apply_pivot_to_positions, compute_crease_normals, compute_pivot_normalization,
     compute_tight_bounds, dmat4_from_mat4, mat4_determinant, merge_bounds, normal_matrix_from_mat4,
-    normalize_bounds, remap_u16_attribute, remap_vec_attribute, transform_normal, transform_point,
+    normalize_bounds, remap_vec_attribute, transform_normal, transform_point,
     MIN_TRIANGLE_AREA,
 };
 use crate::shell_winding::repair_closed_shell_winding;
+use crate::skin_binding::{apply_skin_pivot, Skin};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ConditionOptions {
@@ -115,37 +116,29 @@ pub fn condition_single_part(
     }
     let raw_vcount = raw_positions.len() / 3;
     let raw_indices = decode_u32_b64(&part.indices_b64, "indices")?;
+    let mut skin = Skin::decode(part, &raw_positions, &raw_indices)?;
     if raw_vcount == 0 || raw_indices.len() < 3 {
         return Ok(None);
     }
 
-    let raw_normals = validate_attr(
-        decode_opt_f32_b64(part.normals_b64.as_deref(), "normals")?,
-        raw_vcount * 3,
-    );
-    let raw_source_uvs = validate_attr(
-        decode_opt_f32_b64(part.uvs_b64.as_deref(), "uvs")?,
-        raw_vcount * 2,
-    );
+    let decode = |data: &Option<String>, label: &str| -> T2aResult<_> {
+        let values = decode_opt_f32_b64(data.as_deref(), label)?;
+        if skin.is_some() && values.iter().flatten().any(|v| !v.is_finite()) {
+            return Err(T2aError::Geometry(format!("nonfinite skin attribute '{label}'")));
+        }
+        Ok(values)
+    };
+    let raw_normals = validate_attr(decode(&part.normals_b64, "normals")?, raw_vcount * 3);
+    let raw_source_uvs = validate_attr(decode(&part.uvs_b64, "uvs")?, raw_vcount * 2);
     let raw_bake_local_pos = validate_attr(
-        decode_opt_f32_b64(part.bake_local_positions_b64.as_deref(), "bake_local_positions")?,
+        decode(&part.bake_local_positions_b64, "bake_local_positions")?,
         raw_vcount * 3,
     );
     let raw_bake_local_norm = validate_attr(
-        decode_opt_f32_b64(part.bake_local_normals_b64.as_deref(), "bake_local_normals")?,
+        decode(&part.bake_local_normals_b64, "bake_local_normals")?,
         raw_vcount * 3,
     );
-    let raw_skin_joints = decode_opt_u16_b64(part.skin_joints_b64.as_deref(), "skin_joints")?
-        .filter(|v| v.len() == raw_vcount * 4);
-    let raw_skin_weights = validate_attr(
-        decode_opt_f32_b64(part.skin_weights_b64.as_deref(), "skin_weights")?,
-        raw_vcount * 4,
-    );
-
-    let decoded_colors = normalize_color_buffer(
-        decode_opt_f32_b64(part.colors_b64.as_deref(), "colors")?,
-        raw_vcount,
-    );
+    let decoded_colors = normalize_color_buffer(decode(&part.colors_b64, "colors")?, raw_vcount);
     let keep_colors = part.baked_instance_color || part.material_vertex_colors;
     // WHY(spec): glTF 2.0 multiplies COLOR_0 by baseColorTexture so unused vertex colors cause darkening.
     let stripped_unused_vertex_colors = !keep_colors && decoded_colors.is_some();
@@ -158,6 +151,9 @@ pub fn condition_single_part(
     let mut world_positions = Vec::with_capacity(raw_positions.len());
     for chunk in raw_positions.as_chunks::<3>().0 {
         let p = transform_point(&world_mat, [chunk[0], chunk[1], chunk[2]]);
+        if skin.is_some() && !p.iter().all(|v| v.is_finite()) {
+            return Err(T2aError::Geometry("nonfinite world skin position".into()));
+        }
         world_positions.extend_from_slice(&p);
     }
 
@@ -194,6 +190,9 @@ pub fn condition_single_part(
     }
 
     if filtered_indices.is_empty() {
+        if skin.is_some() {
+            return Err(T2aError::Geometry(format!("empty skin geometry '{}'", part.id)));
+        }
         return Ok(None);
     }
 
@@ -224,12 +223,9 @@ pub fn condition_single_part(
     let mut bake_local_normals = raw_bake_local_norm
         .as_deref()
         .map(|n| remap_vec_attribute(n, 3, &new_to_old));
-    let mut skin_joints = raw_skin_joints
-        .as_deref()
-        .map(|j| remap_u16_attribute(j, 4, &new_to_old));
-    let mut skin_weights = raw_skin_weights
-        .as_deref()
-        .map(|w| remap_vec_attribute(w, 4, &new_to_old));
+    if let Some(skin) = &mut skin {
+        skin.remap(&new_to_old);
+    }
 
     let allow_preserve = (part.displaced_vertex_count == 0 || !part.material_mutates_vertex_normals)
         && !opts.force_recompute_normals;
@@ -266,12 +262,9 @@ pub fn condition_single_part(
             bake_local_normals = bake_local_normals
                 .as_deref()
                 .map(|n| remap_vec_attribute(n, 3, &crease.vertex_remap));
-            skin_joints = skin_joints
-                .as_deref()
-                .map(|j| remap_u16_attribute(j, 4, &crease.vertex_remap));
-            skin_weights = skin_weights
-                .as_deref()
-                .map(|w| remap_vec_attribute(w, 4, &crease.vertex_remap));
+            if let Some(skin) = &mut skin {
+                skin.remap(&crease.vertex_remap);
+            }
         }
         (crease.normals, crease.indices, true)
     };
@@ -288,8 +281,8 @@ pub fn condition_single_part(
             colors: colors.as_deref(),
             bake_local_positions: bake_local_positions.as_deref(),
             bake_local_normals: bake_local_normals.as_deref(),
-            skin_joints: skin_joints.as_deref(),
-            skin_weights: skin_weights.as_deref(),
+            skin_joints: skin.as_ref().map(|s| s.joints.as_slice()),
+            skin_weights: skin.as_ref().map(|s| s.weights.as_slice()),
         },
     );
     let positions = welded.positions;
@@ -322,7 +315,7 @@ pub fn condition_single_part(
         skin_joints,
         skin_weights,
         skin_bone_node_ids: part.skin_bone_node_ids.clone(),
-        skin_inverse_bind_matrices: part.skin_inverse_bind_matrices.clone(),
+        skin_inverse_bind_matrices: skin.map(|s| s.matrices),
         bounds,
         negative_scale_repaired: (negative_scale && flipped_triangles > 0) || shell_flipped > 0,
         displaced_vertex_count: part.displaced_vertex_count,
@@ -352,10 +345,11 @@ pub fn condition_raw_parts(
     let pivot_normalization =
         compute_pivot_normalization(&raw_world_bounds, opts.unit_scale, opts.normalize_pivot);
 
-    parts.par_iter_mut().for_each(|part| {
+    parts.par_iter_mut().try_for_each(|part| {
         apply_pivot_to_positions(&mut part.positions, &pivot_normalization);
         part.bounds = normalize_bounds(&part.bounds, &pivot_normalization);
-    });
+        apply_skin_pivot(part, &pivot_normalization)
+    })?;
 
     let mut flipped_mesh_count = 0u32;
     let mut flipped_triangle_count = 0u32;

@@ -1,4 +1,5 @@
 import { THREE, THREE_TSL, THREE_WEBGPU } from "./vendor_refs.mjs";
+import { mappedIridescenceNode } from "./material_meta.mjs";
 
 export const VIEW_SPECS = [
   { index: 0, view: "ortho-front", fileName: "view_00.png", projection: "orthographic", direction: [0, 0, 1], up: [0, 1, 0] },
@@ -304,7 +305,13 @@ export function createWebGlDiagnosticMaterial(orig, pass) {
 }
 
 export function createWebGpuDiagnosticMaterial(orig, pass) {
-  if (pass === "lit") return orig;
+  if (pass === "lit") {
+    const strength = mappedIridescenceNode(orig);
+    if (!strength) return orig;
+    const lit = orig.clone();
+    lit.iridescenceNode = strength;
+    return lit;
+  }
   const isNoNormalPrim = !!(
     orig.isLineBasicMaterial ||
     orig.isLineDashedMaterial ||

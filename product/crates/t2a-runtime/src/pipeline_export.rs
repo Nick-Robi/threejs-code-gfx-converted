@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use t2a_export::glb_merge::consolidate_scene;
 use t2a_export::{
-    build_and_write_manifest, consolidate_static_submeshes_by_material, discover_blender,
-    discover_gltfpack, optimize_glb_images_with_budget, pack_roblox_textures, pack_ue5_textures,
-    pack_unity_textures, package_deterministic_zip, plan_export_partitions,
-    prune_consolidated_skeleton, run_blender_asset_audit, run_blender_quad_clay_bake,
-    run_gltfpack_lod, run_gltfpack_preset, validate_canonical_glb, write_canonical_glb_to_file,
+    build_and_write_manifest, discover_blender, discover_gltfpack, optimize_glb_images_with_budget,
+    pack_roblox_textures, pack_ue5_textures, pack_unity_textures, package_deterministic_zip,
+    plan_export_partitions, run_blender_asset_audit, run_blender_quad_clay_bake, run_gltfpack_lod,
+    run_gltfpack_preset, validate_canonical_glb, write_canonical_glb_to_file,
     write_r3f_component_bundle, write_recipe_bundle, BlenderAuditRequest, BlenderBridgeConfig,
     BlenderQuadBakeRequest, BundleManifestInput, CanonicalGlbInput, GlbImageBudget,
     GltfpackOptions, ZipPackageResult,
@@ -43,11 +43,11 @@ pub fn run_canonical_and_engine_exports(
     let canonical_dir = input.output_dir.join("canonical");
     fs::create_dir_all(&canonical_dir)?;
 
-    let consolidated_submeshes = consolidate_static_submeshes_by_material(
+    let (consolidated_submeshes, glb_skeleton) = consolidate_scene(
+        &input.asset_ir.skeleton,
         input.submeshes,
         input.options.max_triangles_per_part,
     );
-    let glb_skeleton = prune_consolidated_skeleton(&input.asset_ir.skeleton, &consolidated_submeshes);
 
     let canonical_glb_path = canonical_dir.join("asset.glb");
     write_canonical_glb_to_file(
@@ -111,7 +111,8 @@ pub fn run_canonical_and_engine_exports(
             };
             run_blender_quad_clay_bake(&bridge_cfg, &quad_req)?;
         } else {
-            warnings.push("Quad clay mode requested without Blender; kept canonical mesh".to_string());
+            warnings
+                .push("Quad clay mode requested without Blender; kept canonical mesh".to_string());
         }
     }
 
@@ -256,7 +257,8 @@ pub fn run_canonical_and_engine_exports(
             )?;
         }
         let glb_bytes = fs::read(long_path_safe(&r3f_glb))?;
-        let bundle = write_r3f_component_bundle(&glb_bytes, input.asset_name, &r3f_dir, "./asset_r3f.glb")?;
+        let bundle =
+            write_r3f_component_bundle(&glb_bytes, input.asset_name, &r3f_dir, "./asset_r3f.glb")?;
         engine_bundle_paths.insert(EngineTarget::R3f, bundle.tsx_path);
     }
 

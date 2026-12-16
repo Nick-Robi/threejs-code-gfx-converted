@@ -49,10 +49,11 @@ pub(crate) fn submesh_attr_sig(sub: &ConditionedSubmeshData) -> AttrSig {
     }
 }
 
-pub(crate) fn is_skinned(sub: &ConditionedSubmeshData) -> bool {
+pub(crate) fn has_skin_data(sub: &ConditionedSubmeshData) -> bool {
     sub.skin_joints.is_some()
         || sub.skin_weights.is_some()
         || !sub.skin_bone_node_ids.is_empty()
+        || sub.skin_inverse_bind_matrices.is_some()
 }
 
 pub(crate) fn sanitize_gl_name(raw: &str) -> String {
@@ -127,7 +128,11 @@ fn extract_tri_range_submesh(
             .has_tangents
             .then(|| remap_subset_f32(src.tangents.as_ref().expect("tangents"), 4, &remap)),
         colors: (sig.color_stride > 0).then(|| {
-            remap_subset_f32(src.colors.as_ref().expect("colors"), sig.color_stride, &remap)
+            remap_subset_f32(
+                src.colors.as_ref().expect("colors"),
+                sig.color_stride,
+                &remap,
+            )
         }),
         indices: new_indices,
         bake_local_positions: sig.has_local_pos.then(|| {
@@ -141,9 +146,7 @@ fn extract_tri_range_submesh(
         }),
         bake_local_normals: sig.has_local_norm.then(|| {
             remap_subset_f32(
-                src.bake_local_normals
-                    .as_ref()
-                    .expect("bake_local_normals"),
+                src.bake_local_normals.as_ref().expect("bake_local_normals"),
                 3,
                 &remap,
             )
@@ -168,7 +171,7 @@ pub(crate) fn split_submesh_into_chunks(
 
     let mut min_p = [f32::INFINITY; 3];
     let mut max_p = [f32::NEG_INFINITY; 3];
-    for p in sub.positions.chunks_exact(3) {
+    for p in sub.positions.as_chunks::<3>().0 {
         for a in 0..3 {
             min_p[a] = min_p[a].min(p[a]);
             max_p[a] = max_p[a].max(p[a]);
@@ -193,10 +196,9 @@ pub(crate) fn split_submesh_into_chunks(
             let i0 = sub.indices[b] as usize * 3;
             let i1 = sub.indices[b + 1] as usize * 3;
             let i2 = sub.indices[b + 2] as usize * 3;
-            let c = (sub.positions[i0 + axis]
-                + sub.positions[i1 + axis]
-                + sub.positions[i2 + axis])
-                / 3.0;
+            let c =
+                (sub.positions[i0 + axis] + sub.positions[i1 + axis] + sub.positions[i2 + axis])
+                    / 3.0;
             (c, f)
         })
         .collect();
@@ -210,12 +212,72 @@ pub(crate) fn split_submesh_into_chunks(
         .collect()
 }
 
+#[derive(Default)]
+pub(crate) struct AuthoredSubtrees<'a> {
+    marked_by_id: HashMap<&'a str, bool>,
+    mesh_owners: HashMap<&'a str, &'a str>,
+}
+
+impl<'a> AuthoredSubtrees<'a> {
+    pub(crate) fn collect(skeleton: &'a SkeletonIr) -> Self {
+        let mut pending: Vec<_> = skeleton
+            .nodes
+            .iter()
+            .filter(|n| n.name == "T2A_Assembly" || n.name.starts_with("T2A_Part_"))
+            .map(|n| n.id.as_str())
+            .collect();
+        let mut authored = Self::default();
+        if pending.is_empty() {
+            return authored;
+        }
+        let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
+        for node in &skeleton.nodes {
+            authored.marked_by_id.insert(&node.id, false);
+            for mesh in &node.mesh_ids {
+                authored.mesh_owners.entry(mesh).or_insert(&node.id);
+            }
+            if let Some(parent) = node.parent_id.as_deref() {
+                children.entry(parent).or_default().push(&node.id);
+            }
+        }
+        while let Some(id) = pending.pop() {
+            authored.marked_by_id.insert(id, true);
+            pending.extend(children.remove(id).unwrap_or_default());
+        }
+        authored
+    }
+
+    pub(crate) fn owner(&self, sub: &ConditionedSubmeshData) -> Option<&'a str> {
+        let source = sub.source_node_id.as_str();
+        if let Some((&id, &marked)) = self.marked_by_id.get_key_value(source) {
+            return marked.then_some(id);
+        }
+        let owner = *self
+            .mesh_owners
+            .get(source)
+            .or_else(|| self.mesh_owners.get(sub.id.as_str()))?;
+        self.marked_by_id[owner].then_some(owner)
+    }
+}
+
 pub fn prune_consolidated_skeleton(
     skeleton: &SkeletonIr,
     consolidated: &[ConditionedSubmeshData],
 ) -> SkeletonIr {
+    prune_scene(skeleton, consolidated, AuthoredSubtrees::collect(skeleton))
+}
+
+pub(crate) fn prune_scene<'a>(
+    skeleton: &'a SkeletonIr,
+    consolidated: &'a [ConditionedSubmeshData],
+    authored: AuthoredSubtrees<'a>,
+) -> SkeletonIr {
     let mut active_mesh_refs: HashSet<&str> = HashSet::with_capacity(consolidated.len() * 2);
-    let mut seed_ids: HashSet<&str> = HashSet::new();
+    let mut seed_ids: HashSet<_> = authored
+        .marked_by_id
+        .into_iter()
+        .filter_map(|(id, marked)| marked.then_some(id))
+        .collect();
     seed_ids.insert(skeleton.root_node_id.as_str());
     for sub in consolidated {
         seed_ids.insert(sub.source_node_id.as_str());

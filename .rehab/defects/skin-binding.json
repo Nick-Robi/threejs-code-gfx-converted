@@ -1,0 +1,29 @@
+{
+  "root_cause": "Five transitions lost skin binding information. Extraction overwrote rest vertices with a captured pose. Transfer omitted authored inverses and could omit incomplete skins. Conditioning filtered malformed streams and moved positions without converting the binds. Remeshing erased the weights. GLB output discarded unresolved joints or inferred rest from the captured joint transforms.",
+  "prevention": "Validate the complete skin before sanitizing, remapping or writing. Keep rest coordinates and carry each mesh's bone inverse times its bind matrix. Right-multiply by the inverse of each baked world and pivot transform. Reject destructive topology modes. Preserve joint-local transforms under scaled parents and emit real JOINTS_0, WEIGHTS_0 and inverseBindMatrices accessors. Exercise shared rigs, decoded poses, UV seams and malformed transfers.",
+  "scope": "Searched the repository for skinIndex, skinWeight, boneInverses, skin transfer fields, skeleton updates, sanitization, remaps, topology modes and GLB joint construction. Traced the sandbox bridge through Rust conditioning, welding, atlas splits, consolidation, pruning and export. Counted the five lossy transitions once each, excluding generated copies and test fixtures.",
+  "found": 5,
+  "fixed": 5,
+  "paths": [
+    "product/sandbox-js/src/scene_primitives.mjs",
+    "product/sandbox-js/src/scene_extract.mjs",
+    "product/sandbox-js/src/skeleton_extract.mjs",
+    "product/sandbox-js/src/bridge.mjs",
+    "product/assets/sandbox/runtime.min.js",
+    "product/crates/t2a-geom/src/conditioner.rs",
+    "product/crates/t2a-geom/src/lib.rs",
+    "product/crates/t2a-geom/src/skin_binding.rs",
+    "product/crates/t2a-export/src/glb_writer.rs",
+    "product/crates/t2a-export/src/lib.rs",
+    "product/crates/t2a-export/src/skin_binding.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/skin_binding.rs",
+    "command": "cargo test --locked --offline -p t2a-export --test skin_binding",
+    "failure": "Before repair all three GLB tests failed with exit 101. At rest Body vertex 1 decoded to [0.42688686, 0.09287542, 3.4426646] instead of [0.61430776, 0, 3.585598]. The initial Node regression had 24 failures, including changed rest positions and no rejection for a missing mapping.",
+    "success": "All three GLB tests and four geometry tests passed with exit 0. The rebuilt runtime captured the 343-vertex corpus limb with three binds. Three.js GLTFLoader replay of the conditioned GLB matched all source points in the captured pose, at rest, at the opposite bend and at rest again within 1.09e-7.",
+    "mutation": "In disposable copies, deleting the Knee mapping during extraction failed the transformed shared-rig test with exit 1 and a missing bone diagnostic. Replacing authored inverse binds with inverses of posed joint world matrices failed decoded return to rest with exit 101. Body vertex 1 became [0.17012388, -0.12412718, 3.3429391]. Restoring each change returned exit 0.",
+    "sha256": "2ccb20a865a81817bef753b8836833d50eb7170d9f9208eef962a7f2384f8488"
+  }
+}

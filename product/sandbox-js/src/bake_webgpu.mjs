@@ -1,6 +1,6 @@
 import { THREE_TSL, THREE_WEBGPU } from "./vendor_refs.mjs";
 import { realPerformanceNow } from "./clock.mjs";
-import { BAKE_DEFAULTS, boostTexturesForBake, detectExtraExtensionChannels } from "./material_meta.mjs";
+import { BAKE_DEFAULTS, boostTexturesForBake, detectExtraExtensionChannels, mappedIridescenceNode, preserveSpecularPhase } from "./material_meta.mjs";
 import { applyOptionalAoToOrm } from "./ao_bvh.mjs";
 import { buildBakeScene, createBakeCamera, finalizeBakePayload } from "./bake_webgl2.mjs";
 import { MAX_RAW_AOV_TEXELS, MAX_TILE_DIM, blitTileRgba, computeUvTileGrid, uvTileScaleBias } from "./jfa_ao.mjs";
@@ -130,7 +130,8 @@ function buildTslAovNodes(mat, hasBakeTangent, hasSourceUv, hasSourceTangent) {
       const sr = T.clamp(mat.sheenRoughnessNode ? T.float(mat.sheenRoughnessNode) : T.materialSheenRoughness, T.float(0), T.float(1));
       extraNodes.sheen = T.vec4(sc, sr);
     } else if (name === "iridescence") {
-      const ir = T.clamp(mat.iridescenceNode ? T.float(mat.iridescenceNode) : T.materialIridescence, T.float(0), T.float(1));
+      const strength = mat.iridescenceNode ?? mappedIridescenceNode(mat) ?? T.materialIridescence;
+      const ir = T.clamp(T.float(strength), T.float(0), T.float(1));
       const minT = typeof mat.iridescenceThicknessMinimum === "number"
         ? mat.iridescenceThicknessMinimum
         : Number(mat.iridescenceThicknessRange?.[0] ?? 100);
@@ -206,6 +207,7 @@ export class WebGpuBaker {
     const rts = [], mats = [], extraRts = new Map();
     const onCh = skipJfa && !opts.bakeAo && typeof opts.onChannelReady === "function" ? opts.onChannelReady : null;
     const emitCh = async (key, buf) => {
+      if (key === "specular") preserveSpecularPhase(material, buf);
       if (!onCh) return buf;
       await onCh(key, buf);
       return null;
@@ -340,7 +342,10 @@ export class WebGpuBaker {
           normal = await jfa.resolveAovToFloatArray(r, normTex, [0.5, 0.5, 1, 1]);
           orm = await jfa.resolveAovToFloatArray(r, ormTex, [1, 1, 0, 1]);
           emissive = await jfa.resolveAovToFloatArray(r, emitTex, [0, 0, 0, 1]);
-          for (const [name, rt] of extraRts.entries()) extraChannels[name] = await jfa.resolveAovToFloatArray(r, rt.texture, EXTRA_FALLBACKS[name]);
+          for (const [name, rt] of extraRts.entries()) {
+            const pixels = await jfa.resolveAovToFloatArray(r, rt.texture, EXTRA_FALLBACKS[name]);
+            extraChannels[name] = await emitCh(name, pixels);
+          }
           jfaPasses = jfa.passCount;
           coverage = await readWgRtStriped(r, covRt, w, h, covIdx);
         }

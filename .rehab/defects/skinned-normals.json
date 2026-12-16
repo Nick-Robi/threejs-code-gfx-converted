@@ -1,0 +1,20 @@
+{
+  "root_cause": "Canonicalizing a skinned mesh to an identity frame discarded the nonuniform scale used by the shader after blending. Inverse-transpose normal conversion does not commute with the joint blend.",
+  "prevention": "Preserve a positive TRS frame with the same world normal transform, orthogonalizing sheared axes by right rotations. Transform mesh attributes to that frame and compensate the inverse binds. Check decoded poses, normals, tangents, winding, handedness, weights and UVs.",
+  "scope": "Searched the conditioner, bake bridge, GLB writer, merge, instancing, skeleton and skin code for orig_world_matrix, inverse binds, transform_rigid_normals and tangent transforms. One canonical skinned mesh writer emitted the identity frame even for nonuniform scales. Rigid and uniform frames remain unchanged.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/glb_writer.rs",
+    "product/crates/t2a-export/src/skin_binding.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/skinned_normals.rs",
+    "command": "cargo test --locked --offline -p t2a-export --test skinned_normals",
+    "failure": "Before repair the native test exited 101. The scaled, mirrored and sheared fixtures failed. Scaled vertex 1 at 0.73 rad had normal [0.6113294,0.260246,0.747361] instead of [0.5765956,0.23819228,0.7815381]. The uniform control passed.",
+    "success": "Exit 0. Four decoded GLB tests passed at capture, rest, opposite bend and return within 1e-5. All three existing Phase F binding regressions also passed.",
+    "mutation": "In a disposable workspace, replacing skin_frame selection with None restored the same three shader normal failures (101). The rigid and uniform control passed. Restoring the frame passed all four cases.",
+    "sha256": "d69bfc319da71bde62e01f3882f87714f1a17d228e2794e5bbfa2589a9804126"
+  }
+}

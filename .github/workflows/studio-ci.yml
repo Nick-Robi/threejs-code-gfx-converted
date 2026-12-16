@@ -87,3 +87,41 @@ jobs:
           python tools/rehab/anti_slop_lint.py --repo .
           python -m unittest discover -s scripts -p "test_*.py" -v
           node --test scripts/test_comment_rules.mjs
+
+  translation-tests:
+    name: Translation regressions (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+
+      - name: Install sandbox dependencies
+        run: npm ci --prefix product/sandbox-js
+
+      - name: Test sandbox extraction
+        run: node --test product/sandbox-js/tests/*.test.mjs
+
+      - name: Set up Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+
+      - name: Test skin binding and moving parts
+        run: cargo test --locked -p t2a-export --test skin_binding --test moving_parts
+
+      - name: Test skinned normals under non-uniform scale
+        run: cargo test --locked -p t2a-export --test skinned_normals
+
+      - name: Test view integrity
+        run: cargo test --locked -p t2a-qa --test view_integrity
+
+      - name: Test skin binding through geometry conditioning
+        run: cargo test --locked -p t2a-geom --lib skin_binding

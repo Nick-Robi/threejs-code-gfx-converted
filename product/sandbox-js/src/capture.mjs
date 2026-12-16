@@ -113,23 +113,19 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
       const matCache = new Map();
       const mapMat = (m) => {
         if (!m) return m;
+        if (matCache.has(m)) return matCache.get(m);
         if (pass === "lit") {
-          if (
-            isGlbCapture &&
-            opts.disableSyntheticAo &&
-            m.userData?.three2assetSyntheticAo === true &&
-            m.aoMap
-          ) {
-            if (matCache.has(m)) return matCache.get(m);
-            const noAoMat = m.clone();
-            noAoMat.aoMapIntensity = 0;
-            matCache.set(m, noAoMat);
-            createdMats.push(noAoMat);
-            return noAoMat;
+          const lit = isWebGpu ? createWebGpuDiagnosticMaterial(m, pass) : m;
+          const disableAo = isGlbCapture && opts.disableSyntheticAo && m.userData?.three2assetSyntheticAo === true && m.aoMap;
+          if (lit !== m || disableAo) {
+            const copy = lit === m ? m.clone() : lit;
+            if (disableAo) copy.aoMapIntensity = 0;
+            matCache.set(m, copy);
+            createdMats.push(copy);
+            return copy;
           }
           // WHY(compat): `MeshToonMaterial` ignores scene.environment PMREM so supply neutral ambient when lights are stripped.
           if (!isGlbCapture && !isWebGpu && (m.isMeshToonMaterial || m.type === "MeshToonMaterial")) {
-            if (matCache.has(m)) return matCache.get(m);
             const litToon = m.clone();
             const prevObc = typeof m.onBeforeCompile === "function" ? m.onBeforeCompile.bind(litToon) : null;
             const key = typeof m.customProgramCacheKey === "function" ? m.customProgramCacheKey() : m.type;
@@ -148,7 +144,6 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
           }
           return m;
         }
-        if (matCache.has(m)) return matCache.get(m);
         const diag = isWebGpu ? createWebGpuDiagnosticMaterial(m, pass) : createWebGlDiagnosticMaterial(m, pass);
         matCache.set(m, diag);
         if (diag !== m) createdMats.push(diag);

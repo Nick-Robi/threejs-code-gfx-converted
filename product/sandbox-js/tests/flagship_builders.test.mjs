@@ -4,6 +4,8 @@ import test from "node:test";
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
 
+import { verifyFit, verifySeams, clearanceTests } from "./flagship_clearance.test.mjs";
+
 const scripts = {
   character: ["character_body", "character_hair", "character_wardrobe"],
   building: ["world_building"], vehicle: ["world_vehicle_prop"], prop: ["world_vehicle_prop"], material: ["material_3d"],
@@ -162,43 +164,6 @@ function checkCharacter(root, spec, bones, meshes) {
   root.updateMatrixWorld(true);
   hand.getVertexPosition(0, b);
   assert.ok(b.distanceTo(a) > .04, "elbow motion must carry the hand");
-}
-
-function verifyFit(root) {
-  const identity = new THREE.Matrix4();
-  const surfaces = names => names.flatMap(name => root.getObjectByName("T2A_Part_" + name)?.children || [])
-    .filter(o => o.isMesh);
-  const body = surfaces(["Body", "Face"]);
-  const garments = surfaces(["Headwear", "Top", "Outerwear", "Bottom", "Footwear", "Accessory"]);
-  for (const m of [...body, ...garments]) m.geometry.boundsTree = new MeshBVH(m.geometry, { indirect: true });
-  if (root.getObjectByName("off_shoulder_jacket")) for (const side of ["L", "R"]) {
-    const drape = root.getObjectByName("DroppedShoulder_" + side);
-    assert.equal(drape.material.name, "fabric#292d42");
-    for (const name of ["Sleeve_" + side, "off_shoulder_jacket"]) {
-      assert.ok(drape.geometry.boundsTree.intersectsGeometry(root.getObjectByName(name).geometry, identity), name);
-    }
-  }
-  for (const skin of body) for (const item of garments) {
-    if (!skin.geometry.boundingBox.intersectsBox(item.geometry.boundingBox)) continue;
-    assert.ok(!skin.geometry.boundsTree.intersectsGeometry(item.geometry, identity), item.name + " intersects " + skin.name);
-  }
-}
-
-function verifySeams(meshes, axis) {
-  const low = new Set(), high = new Set(), vector = new THREE.Vector3();
-  for (const mesh of meshes) {
-    const position = mesh.geometry.attributes.position;
-    for (let i = 0; i < position.count; i++) {
-      vector.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
-      const edge = vector[axis];
-      if (Math.abs(Math.abs(edge) - 1) > 1e-6) continue;
-      vector[axis] = 0;
-      const key = vector.toArray().map(v => Math.round(v * 1e6)).join("/");
-      (edge > 0 ? high : low).add(key);
-    }
-  }
-  assert.ok(low.size >= 4);
-  assert.deepEqual(low, high, "periodic " + axis + " boundary");
 }
 
 function contactGraph(meshes, preset) {
@@ -377,3 +342,5 @@ compare({ category: "character", art_style: "realistic", preset: "realistic_atel
 compare({ category: "character", art_style: "anime", preset: "anime_shrine_maiden", height: 1.68, head_ratio: 6.55,
   seed: 2563425122, wardrobe: { hair_style: "long_flowing", headwear: "ribbon", top: "blazer", outerwear: "cape",
     bottom: "pleated_skirt", footwear: "sneakers", accessory: "none" } }, "anime_shrine_maiden/default");
+
+clearanceTests(factories, cases.material);

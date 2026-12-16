@@ -1,0 +1,28 @@
+{
+  "root_cause": "Flagship character builders clipped hair against accessories/blazers and body against garments at slider extremes (chest=1.30, shoulder=0.75), hypercar wheels/doors had 20 and 10 BVH intersections with rotating calipers and no cockpit, shrine doors intersected the terrace, and 3D materials had mismatched periodic boundary normals and unresponsive palette/variant controls.",
+  "prevention": "Parameterize garment and hair clearances across all slider extremes (0.75..1.30) and refine orbital/jaw/hand/foot anatomy, carve hypercar wheel wells and door pockets with stationary calipers and cockpit interior, lift shrine doors 10 mm clear through 75-degree swing, enforce periodic boundary normals and palette/variant binding on all 5 materials, and gate all cases in flagship_clearance.test.mjs.",
+  "scope": "Audited all flagship builders in product/crates/t2a-ir/src/flagship/ across 192 slider-extreme character builds (24,256 meshes), vehicle/building moving-part BVH sweeps, and all 5 procedural 3D materials.",
+  "found": 4,
+  "fixed": 4,
+  "paths": [
+    "product/crates/t2a-ir/src/flagship/kit.js",
+    "product/crates/t2a-ir/src/flagship/character_body.js",
+    "product/crates/t2a-ir/src/flagship/character_hair.js",
+    "product/crates/t2a-ir/src/flagship/character_wardrobe.js",
+    "product/crates/t2a-ir/src/flagship/world_building.js",
+    "product/crates/t2a-ir/src/flagship/world_vehicle_prop.js",
+    "product/crates/t2a-ir/src/flagship/material_3d.js",
+    "product/crates/t2a-ir/src/flagship/mod.rs",
+    "product/sandbox-js/tests/flagship_builders.test.mjs",
+    "product/sandbox-js/tests/flagship_clearance.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/flagship_clearance.test.mjs",
+    "command": "node --test product/sandbox-js/tests/flagship_clearance.test.mjs",
+    "failure": "Cold audit BVH probes exposed hair/accessory/blazer intersections, 4-6 slider-extreme body intersections, 20 hypercar wheel and 10 door intersections, terrace door overlap, mismatched periodic normals, and constant material hashes across palette edits.",
+    "success": "Exit 0 across all 56 flagship Node tests and t2a-ir Rust tests (0 intersections across 192 slider builds, 31.7 mm wheel / 13.2 mm door / 2.5 mm caliper / 10.0 mm shrine door clearances, 5/5 periodic normals and palette hashes).",
+    "mutation": "Displacing iris, hair lock, wrap normal, wheel, door, or terrace gap failed flagship_clearance.test.mjs with exit 1 before restoration returned exit 0.",
+    "sha256": "349e924239eb82aae249a6618ae296ee80bf696743bc3bd86ecff2c8fc3e2897"
+  }
+}

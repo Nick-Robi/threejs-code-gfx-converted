@@ -213,3 +213,96 @@ fn spring_bone_hair_and_jiggle_oscillate_damp_and_respect_colliders() {
     }
     assert_eq!(solver.joint_tail_positions().len(), 4);
 }
+
+fn triangle(points: [[f32; 3]; 3], pins: Vec<u32>) -> NedoClothSolver {
+    let mut spec = CharacterPhysicsIr::default_anime_humanoid().cloth_specs.remove(0);
+    spec.pins = pins;
+    NedoClothSolver::new(&points, &[0, 1, 2], &spec, 0.0)
+}
+
+#[test]
+fn pinned_body_overlap_is_reported_without_moving_the_pin() {
+    let mut cloth = triangle([[0.; 3], [1., 0., 0.], [0., 1., 0.]], vec![0]);
+    let body = [BodyCollider::sphere("head", [0.; 3], 0.1)];
+    let m = cloth.step(0.016, [0.; 3], [0.; 3], &body);
+    assert_eq!(m.penetrating_vertices, 1);
+    assert!((m.max_penetration_m - 0.1).abs() < 1e-6);
+    assert_eq!(cloth.positions[0], Vec3::ZERO);
+}
+
+#[test]
+fn clear_vertices_do_not_hide_edge_or_face_crossings() {
+    let mut cloth = triangle([[-1., 0., 0.], [1., 0., 0.], [0., 3., 0.]], vec![0, 1, 2]);
+    for y in [0., 1.] {
+        let body = [BodyCollider::sphere("crossing", [0., y, 0.], 0.05)];
+        let m = cloth.step(0.016, [0.; 3], [0.; 3], &body);
+        assert!(m.penetrating_vertices > 0);
+        assert!((m.max_penetration_m - 0.05).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn settle_keeps_a_transient_mid_frame_crossing() {
+    let mut cloth = triangle([[-1., 0., 0.], [1., 0., 0.], [0., 3., 0.]], vec![]);
+    cloth.velocities.fill(Vec3::Z);
+    let body = [BodyCollider::sphere("passing", [0., 0., 0.1], 0.05)];
+    assert_eq!(cloth.measure_metrics(&body).penetrating_vertices, 0);
+    let m = cloth.settle_drape(5, 0.1, [0.; 3], [0., 0., 1.], &body);
+    assert_eq!(cloth.measure_metrics(&body).penetrating_vertices, 0);
+    assert!(m.max_penetration_m > 0.04 && m.max_penetrating_vertices == 1 && m.penetrating_vertices == 1);
+}
+
+#[test]
+fn overlapping_capsules_resolve_even_on_the_line_between_axes() {
+    let mut cloth = triangle([[0.; 3], [0., 0.05, 0.], [0., 0., 0.05]], vec![]);
+    let body = [-0.06, 0.06].map(|x| BodyCollider::capsule("leg", [x, -1., 0.], [x, 1., 0.], 0.1));
+    let m = cloth.settle_drape(6, 0.016, [0.; 3], [0.; 3], &body);
+    assert_eq!(m.penetrating_vertices, 0);
+    for p in cloth.positions {
+        for c in &body {
+            assert!(c.signed_distance_and_normal(p).0 >= cloth.clearance_m - 1e-6);
+        }
+    }
+}
+
+#[test]
+fn post_length_spring_tail_respects_radius_and_all_colliders() {
+    let mut chain = CharacterPhysicsIr::default_anime_humanoid().springs.remove(0);
+    chain.joints.truncate(1);
+    let init = HashMap::from([(chain.joints[0].bone_name.clone(), [0.; 3])]);
+    let mut solver = SpringBoneSolver::new(&[chain], &init, &[]);
+    let body = [
+        BodyCollider::capsule("bar", [-0.2, -0.14, 0.], [0.2, -0.14, 0.], 0.05),
+        BodyCollider::sphere("neck", [0., -0.10, 0.07], 0.04),
+    ];
+    for _ in 0..10 {
+        solver.step(0.016, [0.; 3], &body);
+        let j = &solver.chains[0].joints[0];
+        for c in &body {
+            assert!(c.signed_distance_and_normal(j.current_tail).0 >= j.spec.hit_radius - 1e-6);
+        }
+        assert!((j.current_tail.distance(j.head_pos) - j.bone_length).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn layer_clearance_detects_crossings_and_close_parallel_faces() {
+    let lower = triangle([[0.; 3], [1., 0., 0.], [0., 1., 0.]], vec![]);
+    let upper = triangle([[0.1, 0.1, 0.005], [0.2, 0.1, 0.005], [0.1, 0.2, 0.005]], vec![]);
+    assert!(lower.check_layer_clearance(&upper, 0.004));
+    assert!(!upper.check_layer_clearance(&lower, 0.006));
+    let crossing = triangle([[0.1, 0.1, -1.], [0.1, 0.1, 1.], [3., 3., 1.]], vec![]);
+    assert!(!lower.check_layer_clearance(&crossing, 0.001));
+    assert!(!lower.check_layer_clearance(&upper, f32::NAN));
+}
+
+#[test]
+fn welded_pin_reports_every_original_mesh_vertex() {
+    let mut spec = CharacterPhysicsIr::default_anime_humanoid().cloth_specs.remove(0);
+    spec.pins = vec![1];
+    let mut cloth = NedoClothSolver::new(&[[0.; 3]; 2], &[], &spec, 1e-5);
+    assert_eq!(cloth.positions.len(), 1);
+    let body = [BodyCollider::sphere("pin", [0.; 3], 0.02)];
+    let metrics = cloth.settle_drape(3, 0.016, [0.; 3], [0.; 3], &body);
+    assert_eq!(metrics.max_penetrating_vertices, 2);
+}

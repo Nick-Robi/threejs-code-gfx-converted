@@ -52,7 +52,7 @@ function dressUpper(c) {
   const jacket = w.top === "tech_jacket", armor = w.top === "cuirass", blazer = w.top === "blazer";
   const tailored = blazer && c.real;
   const base = armor ? finish(c, c.palette.primary, "metal") : crop || blazer ? lining : cloth;
-  const rows = c.torso(crop ? 1160 : 1042, 1404, armor ? 15 : 9);
+  const rows = c.torso(crop ? 1160 : 1042, 1404, armor ? 15 : 10);
   const exposed = crop || w.outerwear === "off_shoulder_jacket";
   clad(top, w.top, loftClosed(c, smoothRows(rows, detailed ? 2 : 1), exposed && !detailed ? 24 : 32, {
     shell: 3, cut: (height, u) => height > y(1307) && height < y(exposed ? 1404 : 1390)
@@ -61,6 +61,9 @@ function dressUpper(c) {
       if (exposed) return;
       const flank = ease((Math.abs(Math.sin(a)) - .36) * 2);
       const height = p.y / y(1), rise = ease((height - 1376) / 14);
+      const gusset = flank * ease((height - 1262) / 45) * (1 - ease((height - 1307) / 43));
+      p.y += y(12 * gusset * Math.abs(Math.cos(a)));
+      p.z += 16 * gusset * Math.cos(a);
       const pad = ease((height - 1306) / 39) * (1 - ease((height - 1376) / 28));
       const taper = tailored ? 1 - .32 * ease(Math.abs(p.x) / shoulder) : 1;
       p.z += 39 * Math.cos(a) * flank * pad * taper;
@@ -68,7 +71,7 @@ function dressUpper(c) {
     }
   }), base, trunkWeight);
   const hem = rows[0];
-  clad(top, "RibbedHem", loftClosed(c, [0, 1].map(i => [0, hem[1] + y(i * 21 - 2), hem[2], hem[3] + 7 + i * 4,
+  clad(top, "RibbedHem", loftClosed(c, [0, 1].map(i => [0, hem[1] + y(i * 17 + (crop ? 0 : 15)), hem[2], hem[3] + 7 + i * 4,
     hem[4] + 5 + i * 3]), 32, { shell: 3 }), hide, trunkWeight);
   const topLine = (name, points, mat, width = 4) => clad(top, name,
     loftRibbon(c, points.map(([x, h, z]) => [x, y(h), z, width, 2.4]), [1, 0, 0]), mat, trunkWeight);
@@ -76,21 +79,24 @@ function dressUpper(c) {
   const trench = w.outerwear === "trench_coat", cape = w.outerwear === "cape", vest = w.outerwear === "vest";
   if (coat) {
     const cropped = w.outerwear === "off_shoulder_jacket";
-    const shell = c.torso(1108, 1307, cropped ? 26 : 35);
+    const shell = c.torso(1108, 1307, cropped ? 41 : 35);
     if (cropped) {
-      shell.unshift([0, y(1065), 2, 147 * c.waist, 109]);
+      shell.unshift([0, y(1065), 2, 125 * c.waist + 28, 109]);
       shell[shell.length - 1][1] = y(1295);
-      shell.push([0, y(1305), -9, 173 * c.chest, 118]);
+      shell[shell.length - 1][4] += 16;
+      shell.push([0, y(1305), -7, Math.max(c.armhole + 34, shell.at(-1)[3] - 8), 147]);
     } else if (!vest) {
       const radius = Math.max(214 * c.hip, 166 * c.waist, 166 * c.chest) + 41;
       shell.unshift([0, y(trench ? 657 : cape ? 721 : 818), -13, radius + 30, 200],
         [0, y(952), -8, radius, 168], [0, y(1042), 0, radius * .89, 142]);
     }
-    const gap = cape ? 1.24 : vest ? .17 : cropped ? .51 : .65;
+    const gap = cape ? 1.42 : vest ? .17 : cropped ? .4 : .65;
     if (cape || trench || vest) {
-      const shoulderRows = [[0, y(1298), -7, 181 * c.chest, 134], [0, y(1376), -9, 145 * c.chest, 110],
-        [0, y(1404), -4, 64, 62]];
-      clad(coat, "Mantle", fabricPanel(c, shoulderRows, 2.31, 3.973, 5, 2), cape ? cloth : hide, trunkWeight);
+      shell.pop();
+      const hood = w.top === "hoodie" ? 12 : 0;
+      const shoulderRows = [[0, y(1253), -7, shell.at(-1)[3], 133], [0, y(1316), -8, c.armhole + 38, 134 + hood],
+        [0, y(1376), -9, shoulder * .91 + 15, 125 + hood], [0, y(1404), -4, 71, 86]];
+      clad(coat, "Mantle", fabricPanel(c, shoulderRows, 2.52, Math.PI * 2 - 2.52, 4, 2), cape ? cloth : hide, trunkWeight);
     }
     const weight = p => {
       if (p.y >= y(1110)) return trunkWeight(p);
@@ -108,14 +114,15 @@ function dressUpper(c) {
     }
   }
   if (w.top === "hoodie") {
-    clad(top, "Hood", oval(c, [0, y(1378), -146], [122, 77, 53]), cloth, "UpperChest");
+    clad(top, "Hood", oval(c, [0, y(1337), -111], [.41 * shoulder + 17, 39, 18]), cloth, "UpperChest");
   }
-  if (jacket || armor || blazer) topLine("Fastening", rows.map(([, h, z,, rz]) => [0, h / y(1), z + rz + 1]), hide, 3);
+  if (jacket || armor || blazer) topLine("Fastening", rows.map(([, h, z,, rz]) => [0, Math.max(1057, h / y(1)), z + rz + 1]), hide, 3);
   for (const { d, tag, arm, armWeight } of c.sides) {
     if (crop || blazer || armor) {
       const tape = rows.filter(r => r[1] >= y(1212)).map(([, h, z, rx, rz], i) => {
-        const f = [.05, .34, .59, .67, .53, .45, .68][i];
-        return [d * rx * f, h / y(1), z + Math.sqrt(1 - f * f) * rz + 2];
+        const f = [.05, .32, .54, .55, .46, .38, .49][i];
+        const pad = exposed ? 0 : 25 * ease((f - .36) * 2) * ease((h / y(1) - 1307) / 43);
+        return [d * rx * f, h / y(1), z + Math.sqrt(1 - f * f) * rz + pad + (blazer ? 6 : 4)];
       });
       topLine("Lapels_" + tag, tape, blazer ? cloth : hide, blazer ? 13 : 6);
     }
@@ -136,24 +143,28 @@ function dressUpper(c) {
       });
       const parent = puff ? coat : top;
       if (dropped) {
-        const drape = [[shoulder + 54, 1338, -46 * c.width, 4, 5], [shoulder + 39, 1316, -47 * c.width, 10, 16],
-          [shoulder + 16, 1298, -53, 14, 22], [shoulder - 16, 1284, -65, 15, 25], [shoulder - 54, 1274, -80, 6, 8]];
+        const edge = c.armhole + 29;
+        const drape = [[shoulder + 58, 1341, -50 * c.width, 6, 8], [shoulder + 44, 1321, -51 * c.width, 11, 18],
+          [edge + 9, 1302, -61, 15, 22], [edge * .9, 1289, -73, 13, 23], [edge * .72, 1281, -69 - 19 * ease((181 * c.chest - shoulder + 35) / 74), 8, 11]];
         clad(coat, "DroppedShoulder_" + tag, loftRibbon(c, drape.map(([x, a, z, r, b]) =>
           [d * x, y(a), z, r, b]), [0, 0, 1], 16), hide, armWeight);
       }
-      if (!dropped) sleeve.unshift([d * (shoulder - 57), y(1359), -6, 77 * c.width, 91]);
+      if (!dropped) sleeve.unshift([d * shoulder * .68, y(1358), -6, 76 + 24 * (c.width - 1), 94]);
       const sleeveRows = smoothRows(sleeve, detailed ? 2 : 1);
       const shell = loftClosed(c, sleeveRows, detailed ? 16 : 12, {
         across: [0, 1, 0], shell: 3,
         warp(p, a, t, row) {
-          if (dropped && t < .125) p.x += d * (1 - ease(t * 8)) * (.26 * (p.y - row[1]) - 5);
-          if (!dropped && t < .1) {
+          if (dropped && t < .125) p.x += d * (1 - ease(t * 8)) * (.26 * (p.y - row[1]) - 5 + .16 * Math.max(0, 148 * c.chest - shoulder));
+          if (!dropped && t < .31) {
             const start = 1 - ease(t * 10);
-            p.x += d * start * (66 * ease((y(1320) - p.y) / 34) - 38 * ease((p.y - y(1376)) / 49));
-            p.y -= start * Math.max(6, (tailored ? 9 : 22) + 82 * (c.width - 1)) * ease((p.y - y(1379)) / 51);
-            p.z += start * 11 * (p.z - row[2]) / 90 * ease((y(1335) - p.y) / 30);
+            const underside = ease((y(1332) - p.y) / 45);
+            const allowance = 11 + Math.max(0, 148 * c.chest - shoulder) * .57;
+            p.x += d * (underside * (.32 * shoulder * start + allowance * (1 - ease(t / .31)))
+              - start * .16 * shoulder * ease((p.y - y(1376)) / 49));
+            p.y += start * (16 * underside - ((trench ? -1 : tailored ? 13 : 19) + 12 * (c.width - 1)) * ease((p.y - y(1379)) / 51));
+            p.z += start * (p.z > 0 ? 38 : 29) * (p.z - row[2]) / 90 * ease((y(1357) - p.y) / 44);
           }
-          if (tailored && !puff) p.y -= 6.5 * ease(t * 10) * (1 - ease((t - .2) * 4)) * ease((p.y - y(1376)) / 42);
+          if (tailored && !puff) p.y -= 3.5 * ease(t * 10) * (1 - ease((t - .2) * 4)) * ease((p.y - y(1376)) / 42);
           if (!puff) return;
           const folds = Math.sin(56 * t + 3 * Math.sin(a + t * 10)) + .45 * Math.sin(92 * t + 2 * a);
           const relief = 1 + .028 * Math.sin(t * Math.PI) * folds;
@@ -181,9 +192,9 @@ function dressLower(c) {
   const skirt = w.bottom.endsWith("skirt"), asym = w.bottom.startsWith("asymmetric"), shorts = w.bottom === "shorts";
   const bottom = c.garment("Bottom", skirt ? "loose" : "tailored", "Hips");
   const shoes = part(c, "Footwear");
-  const belt = Math.max(141 * waist, 150 * hip) + 12, hem = Math.max(202 * hip, belt + 14);
+  const belt = Math.max(141 * waist, 150 * hip) + 12, hem = Math.max(202 * hip + 5 * width, belt + 14);
   if (skirt) {
-    const rows = [[796, hem, 151], [816, hem - 3, 146], [905, hem - 12, 139], [965, 182 * hip, 127],
+    const rows = [[796, hem, 151], [816, hem - 3, 146], [905, hem - 12, 139], [965, Math.max(182 * hip, belt - 5), 127 + 6 * (width - 1)],
       [1018, belt + 5, 116], [1045, belt, 106]].map(([h, r, z]) => [0, y(h), 0, r, z]);
     const skirtWeight = p => {
       const tag = Math.abs(p.x) > Math.abs(p.z) * 1.42 ? p.x > 0 ? "L" : "R" : p.z > 0 ? "F" : "B";
@@ -329,6 +340,7 @@ function dressDetails(c) {
   }
   if (w.accessory === "none") return;
   const item = part(c, "Accessory");
+  const aft = c.backSpace;
   if (w.accessory === "thigh_pouch") {
     const x = 88 * hip, radius = 68 * hip + (w.bottom === "cargo_pants" ? 22 : 5);
     for (const a of [670, 743]) clad(item, "Strap" + a, loftClosed(c, [-9, 9].map(v =>
@@ -343,12 +355,12 @@ function dressDetails(c) {
     clad(item, "Choker", loftClosed(c, [1405, 1420].map(a => [0, y(a), -4, 55, 49]), 32, { shell: 2 }), hide, "Neck");
     clad(item, "Pendant", oval(c, [0, y(1411), 50], [10, 9, 5]), buckle, "Neck");
   } else if (w.accessory === "backpack") {
-    clad(item, "Pack", bevel(c, [0, y(1204), -195], [267, 333, 139], .42), hide, "Chest");
-    clad(item, "Pocket", bevel(c, [0, y(1150), -265], [225, 173, 51], .33), cloth, "Chest");
-    clad(item, "Zip", bevel(c, [0, y(1210), -291], [188, 9, 7]), buckle, "Chest");
+    clad(item, "Pack", bevel(c, [0, y(1204), -195 - aft], [267, 333, 139], .42), hide, "Chest");
+    clad(item, "Pocket", bevel(c, [0, y(1150), -265 - aft], [225, 173, 51], .33), cloth, "Chest");
+    clad(item, "Zip", bevel(c, [0, y(1210), -291 - aft], [188, 9, 7]), buckle, "Chest");
   } else {
     const path = [[-287, 799, -194], [0, 1108, -181], [287, 1441, -165]];
-    clad(item, "CeremonialCase", loftRibbon(c, path.map(([x, a, z]) => [x, y(a), z, 25, 19])), hide, "Chest");
-    clad(item, "SilkWrap", loftRibbon(c, [[268, y(1419), -166, 27, 21], [372, y(1540), -163, 22, 17]]), lining, "Chest");
+    clad(item, "CeremonialCase", loftRibbon(c, path.map(([x, a, z]) => [x, y(a), z - aft, 25, 19])), hide, "Chest");
+    clad(item, "SilkWrap", loftRibbon(c, [[268, y(1419), -166 - aft, 27, 21], [372, y(1540), -163 - aft, 22, 17]]), lining, "Chest");
   }
 }

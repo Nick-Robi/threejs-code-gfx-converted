@@ -1,14 +1,11 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-
 use glam::Vec3;
 use t2a_types::{
     ColliderShapeKind, JiggleZoneSpec, NedoClothSpec, NedoFabricPreset, SpringBoneChain,
     SpringChainKind, SpringJointSpec, TinyNedoBendPair, TinyNedoCollider, TinyNedoWebGpuPayload,
 };
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct BodyCollider { pub name: String, pub shape: ColliderShapeKind, pub point_a: Vec3, pub point_b: Vec3, pub radius: f32 }
-
 impl BodyCollider {
     pub fn sphere(name: impl Into<String>, center: [f32; 3], radius: f32) -> Self {
         let p = Vec3::from_array(center);
@@ -18,23 +15,11 @@ impl BodyCollider {
         Self { name: name.into(), shape: ColliderShapeKind::Capsule, point_a: Vec3::from_array(start), point_b: Vec3::from_array(end), radius: radius.max(1e-4) }
     }
     pub fn signed_distance_and_normal(&self, p: Vec3) -> (f32, Vec3) {
-        let closest = match self.shape {
-            ColliderShapeKind::Sphere => self.point_a,
-            ColliderShapeKind::Capsule => {
-                let ab = self.point_b - self.point_a;
-                let len_sq = ab.length_squared();
-                let t = if len_sq > 1e-12 { ((p - self.point_a).dot(ab) / len_sq).clamp(0.0, 1.0) } else { 0.0 };
-                self.point_a + ab * t
-            }
-        };
-        let delta = p - closest;
-        let dist = delta.length();
-        let normal = if dist > 1e-7 { delta / dist } else {
-            let ab = (self.point_b - self.point_a).normalize_or_zero();
-            let axis = if ab.abs().y < 0.9 { Vec3::Y } else { Vec3::X };
-            if ab.length_squared() > 0.5 { ab.cross(axis).normalize_or_zero() } else { Vec3::Y }
-        };
-        (dist - self.radius, normal)
+        let ab = if self.shape == ColliderShapeKind::Capsule { self.point_b - self.point_a } else { Vec3::ZERO };
+        let rel = p - self.point_a;
+        let delta = rel - ab * (rel.dot(ab) / ab.length_squared().max(1e-12)).clamp(0., 1.);
+        let normal = if delta.length_squared() > 1e-14 { delta.normalize() } else { ab.try_normalize().map_or(Vec3::Y, |v| v.any_orthonormal_vector()) };
+        (delta.length() - self.radius, normal)
     }
     pub fn project_out(&self, p: Vec3, clearance: f32) -> (Vec3, bool) {
         let (sdf, n) = self.signed_distance_and_normal(p);
@@ -44,33 +29,34 @@ impl BodyCollider {
         TinyNedoCollider { name: self.name.clone(), shape: self.shape, point_a: self.point_a.to_array(), point_b: self.point_b.to_array(), radius: self.radius }
     }
 }
-
-fn project_all_colliders(p: &mut Vec3, clearance: f32, colliders: &[BodyCollider], passes: usize) -> bool {
-    let mut hit = false;
-    for _ in 0..passes {
-        let mut moved = false;
-        for col in colliders {
-            let (proj, pushed) = col.project_out(*p, clearance);
-            if pushed { *p = proj; hit = true; moved = true; }
-        }
-        if !moved { break; }
-    }
-    hit
+fn clear(p: Vec3, radius: f32, colliders: &[BodyCollider]) -> bool {
+    colliders.iter().all(|c| c.signed_distance_and_normal(p).0 >= radius)
 }
-
+fn project_all_colliders(p: &mut Vec3, radius: f32, colliders: &[BodyCollider]) -> bool {
+    let start = *p;
+    for c in colliders.iter().chain(colliders.iter().rev()) {
+        *p = c.project_out(*p, radius + 1e-6).0;
+    }
+    if !clear(*p, radius, colliders) {
+        let mut best = f32::INFINITY;
+        for axis in [Vec3::X, Vec3::Y, Vec3::Z, -Vec3::X, -Vec3::Y, -Vec3::Z] {
+            let mut d = radius.max(1e-4);
+            while d < best && !clear(start + axis * d, radius, colliders) { d *= 2.; }
+            if d < best { best = d; *p = start + axis * d; }
+        }
+    }
+    *p != start
+}
 #[derive(Debug, Clone)]
 pub struct SeamWeldMap { pub particle_positions: Vec<Vec3>, pub vertex_to_particle: Vec<u32>, pub particle_to_vertices: Vec<Vec<u32>>, pub welded_seams: Vec<[u32; 2]>, pub particle_triangles: Vec<[u32; 3]> }
-
 fn dsu_find(parent: &mut [u32], mut x: u32) -> u32 {
     while parent[x as usize] != x { parent[x as usize] = parent[parent[x as usize] as usize]; x = parent[x as usize]; }
     x
 }
-
 fn dsu_union(parent: &mut [u32], a: u32, b: u32) {
     let (ra, rb) = (dsu_find(parent, a), dsu_find(parent, b));
-    if ra != rb { if ra < rb { parent[rb as usize] = ra; } else { parent[ra as usize] = rb; } }
+    parent[ra.max(rb) as usize] = ra.min(rb);
 }
-
 pub fn weld_seams(positions: &[[f32; 3]], indices: &[u32], explicit_seams: &[[u32; 2]], weld_epsilon: f32) -> SeamWeldMap {
     let n = positions.len();
     let mut parent: Vec<u32> = (0..n as u32).collect();
@@ -93,20 +79,14 @@ pub fn weld_seams(positions: &[[f32; 3]], indices: &[u32], explicit_seams: &[[u3
             buckets.entry((cx, cy, cz)).or_default().push(i as u32);
         }
     }
-    let (mut root_to_pid, mut vertex_to_particle) = (HashMap::with_capacity(n), vec![0u32; n]);
-    let (mut particle_to_vertices, mut sum_pos): (Vec<Vec<u32>>, Vec<Vec3>) = (Vec::new(), Vec::new());
-    for (i, pos) in positions.iter().enumerate() {
-        let pid = *root_to_pid.entry(dsu_find(&mut parent, i as u32)).or_insert_with(|| {
-            let id = particle_to_vertices.len() as u32;
-            particle_to_vertices.push(Vec::new());
-            sum_pos.push(Vec3::ZERO);
-            id
-        });
-        vertex_to_particle[i] = pid;
-        particle_to_vertices[pid as usize].push(i as u32);
-        sum_pos[pid as usize] += Vec3::from_array(*pos);
-    }
-    let particle_positions = sum_pos.into_iter().enumerate().map(|(pid, sum)| sum / particle_to_vertices[pid].len().max(1) as f32).collect();
+    let mut ids = HashMap::new();
+    let vertex_to_particle: Vec<_> = (0..n as u32).map(|i| {
+        let next = ids.len() as u32;
+        *ids.entry(dsu_find(&mut parent, i)).or_insert(next)
+    }).collect();
+    let mut particle_to_vertices = vec![Vec::new(); ids.len()];
+    for (i, &pid) in vertex_to_particle.iter().enumerate() { particle_to_vertices[pid as usize].push(i as u32); }
+    let particle_positions = particle_to_vertices.iter().map(|vs| vs.iter().map(|&v| Vec3::from(positions[v as usize])).sum::<Vec3>() / vs.len() as f32).collect();
     let welded_seams = particle_to_vertices.iter().flat_map(|vs| vs.iter().skip(1).map(|&v| [vs[0], v])).collect();
     let particle_triangles = indices.as_chunks::<3>().0.iter().filter_map(|t| {
         let (pa, pb, pc) = (*vertex_to_particle.get(t[0] as usize)?, *vertex_to_particle.get(t[1] as usize)?, *vertex_to_particle.get(t[2] as usize)?);
@@ -114,10 +94,8 @@ pub fn weld_seams(positions: &[[f32; 3]], indices: &[u32], explicit_seams: &[[u3
     }).collect();
     SeamWeldMap { particle_positions, vertex_to_particle, particle_to_vertices, welded_seams, particle_triangles }
 }
-
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct NedoStepMetrics { pub max_penetration_m: f32, pub penetrating_vertices: usize, pub mean_stretch_error: f32, pub max_velocity: f32, pub all_finite: bool }
-
+pub struct NedoStepMetrics { pub max_penetration_m: f32, pub penetrating_vertices: usize, pub max_penetrating_vertices: usize, pub mean_stretch_error: f32, pub max_velocity: f32, pub all_finite: bool }
 fn dihedral_angle(e0: Vec3, e1: Vec3, w0: Vec3, w1: Vec3) -> (f32, Vec3, Vec3) {
     let e = e1 - e0;
     let e_len = e.length();
@@ -128,24 +106,15 @@ fn dihedral_angle(e0: Vec3, e1: Vec3, w0: Vec3, w1: Vec3) -> (f32, Vec3, Vec3) {
     let (n1, n2) = (n1_raw / l1, n2_raw / l2);
     (n1.cross(n2).dot(e / e_len).atan2(n1.dot(n2).clamp(-1.0, 1.0)), n1, n2)
 }
-
-pub struct NedoClothSolver {
-    pub mesh_name: String,
-    pub fabric: NedoFabricPreset,
-    pub clearance_m: f32,
-    pub iterations: u32,
-    pub weld: SeamWeldMap,
-    pub rest_positions: Vec<Vec3>,
-    pub positions: Vec<Vec3>,
-    pub velocities: Vec<Vec3>,
-    pub pin_mask: Vec<bool>,
-    pub pins: Vec<u32>,
-    masses: Vec<f32>,
-    stretch_edges: Vec<[u32; 2]>,
-    rest_edge_lengths: Vec<f32>,
-    bend_pairs: Vec<TinyNedoBendPair>,
+fn centroid(x: &[Vec3], sample: &[u32]) -> Vec3 {
+    sample.iter().map(|&i| x[i as usize]).sum::<Vec3>() / sample.len() as f32
 }
-
+pub struct NedoClothSolver {
+    pub mesh_name: String, pub fabric: NedoFabricPreset, pub clearance_m: f32, pub iterations: u32,
+    pub weld: SeamWeldMap, pub rest_positions: Vec<Vec3>, pub positions: Vec<Vec3>, pub velocities: Vec<Vec3>,
+    pub pin_mask: Vec<bool>, pub pins: Vec<u32>, masses: Vec<f32>,
+    stretch_edges: Vec<[u32; 2]>, rest_edge_lengths: Vec<f32>, bend_pairs: Vec<TinyNedoBendPair>,
+}
 impl NedoClothSolver {
     pub fn new(positions: &[[f32; 3]], indices: &[u32], spec: &NedoClothSpec, weld_epsilon: f32) -> Self {
         let weld = weld_seams(positions, indices, &spec.seams, weld_epsilon);
@@ -184,7 +153,6 @@ impl NedoClothSolver {
             velocities: vec![Vec3::ZERO; pcount], pin_mask, pins, masses, stretch_edges, rest_edge_lengths, bend_pairs,
         }
     }
-
     pub fn step(&mut self, dt: f32, gravity: [f32; 3], wind: [f32; 3], colliders: &[BodyCollider]) -> NedoStepMetrics {
         let pcount = self.positions.len();
         if pcount == 0 || dt <= 1e-6 { return self.measure_metrics(colliders); }
@@ -209,8 +177,7 @@ impl NedoClothSolver {
         let (k_stretch, k_bend, k_wing) = (140.0 + 380.0 * stretch_p, 0.35 + 6.5 * bend_p, 18.0 + 95.0 * bend_p);
         let (mut x_cur, mut x_prev) = (x_tilde.clone(), x_tilde.clone());
         let (mut collided, mut grad, mut h_diag) = (vec![false; pcount], vec![Vec3::ZERO; pcount], vec![0.0f32; pcount]);
-
-        // WHY(invariant): Interleaving collider truncation in `NedoClothSolver` guarantees zero body penetrations on every step.
+        // WHY(invariant): Interleaved projection keeps free particles outside `BodyCollider` while pinned and face contacts remain measurable.
         for iter in 0..self.iterations {
             for i in 0..pcount { let mw = self.masses[i] * inv_dt2; grad[i] = (x_cur[i] - x_tilde[i]) * mw; h_diag[i] = mw.max(1e-4); }
             for (ei, &[a, b]) in self.stretch_edges.iter().enumerate() {
@@ -240,13 +207,23 @@ impl NedoClothSolver {
                 let next_p = x_cur[i] - (grad[i] / h_diag[i]) * 0.65 + mom;
                 x_prev[i] = x_cur[i];
                 x_cur[i] = if next_p.is_finite() { next_p } else { x_prev[i] };
-                collided[i] = project_all_colliders(&mut x_cur[i], self.clearance_m, colliders, 2);
+                collided[i] = project_all_colliders(&mut x_cur[i], self.clearance_m, colliders);
+            }
+        }
+        for _ in 0..2 {
+            for sample in self.face_samples() {
+                let p = centroid(&x_cur, sample);
+                let mut q = p;
+                if !project_all_colliders(&mut q, self.clearance_m, colliders) { continue; }
+                let free = sample.iter().filter(|&&i| !self.pin_mask[i as usize]).count();
+                let shift = (q - p).clamp_length_max(self.clearance_m) * (sample.len() as f32 / free.max(1) as f32);
+                for &i in sample { if !self.pin_mask[i as usize] { x_cur[i as usize] += shift; } }
             }
         }
         let damp = (1.0 - damping).clamp(0.65, 0.99);
         for i in 0..pcount {
             if self.pin_mask[i] { self.velocities[i] = Vec3::ZERO; self.positions[i] = self.rest_positions[i]; } else {
-                project_all_colliders(&mut x_cur[i], self.clearance_m, colliders, 4);
+                project_all_colliders(&mut x_cur[i], self.clearance_m, colliders);
                 let vel = ((x_cur[i] - self.positions[i]) / dt) * damp;
                 self.velocities[i] = if vel.is_finite() { vel.clamp_length_max(15.0) } else { Vec3::ZERO };
                 self.positions[i] = x_cur[i];
@@ -254,32 +231,62 @@ impl NedoClothSolver {
         }
         self.measure_metrics(colliders)
     }
-
     pub fn settle_drape(&mut self, steps: u32, dt: f32, gravity: [f32; 3], wind: [f32; 3], colliders: &[BodyCollider]) -> NedoStepMetrics {
-        let mut metrics = self.measure_metrics(colliders);
-        for _ in 0..steps { metrics = self.step(dt, gravity, wind, colliders); }
+        if steps == 0 { return self.measure_metrics(colliders); }
+        let mut metrics = self.step(dt, gravity, wind, colliders);
+        for _ in 1..steps {
+            let m = self.step(dt, gravity, wind, colliders);
+            metrics.max_penetration_m = metrics.max_penetration_m.max(m.max_penetration_m);
+            metrics.max_penetrating_vertices = metrics.max_penetrating_vertices.max(m.penetrating_vertices);
+            metrics.penetrating_vertices = metrics.max_penetrating_vertices;
+            metrics.all_finite &= m.all_finite;
+            metrics.max_velocity = metrics.max_velocity.max(m.max_velocity);
+            metrics.mean_stretch_error = m.mean_stretch_error;
+        }
         metrics
     }
-
+    fn face_samples(&self) -> impl Iterator<Item = &[u32]> {
+        self.stretch_edges.iter().map(|e| &e[..]).chain(self.weld.particle_triangles.iter().map(|t| &t[..]))
+    }
+    pub fn check_layer_clearance(&self, other: &Self, minimum_m: f32) -> bool {
+        if !(minimum_m.is_finite() && minimum_m >= 0.) || self.positions.iter().chain(&other.positions).any(|v| !v.is_finite()) { return false; }
+        self.layer_faces().all(|a| other.layer_faces().all(|b| {
+            let separated = |axis: Vec3| {
+                let Some(n) = axis.try_normalize() else { return false; };
+                let span = |t: [Vec3; 3]| Vec3::from(t.map(|v| v.dot(n)));
+                let (x, y) = (span(a), span(b));
+                (x.min_element() - y.max_element()).max(y.min_element() - x.max_element()) >= minimum_m
+            };
+            let normal = |[p,q,r]: [Vec3; 3]| (q-p).cross(r-p);
+            Vec3::AXES.into_iter().any(separated) || separated(normal(a)) || separated(normal(b)) || (0..3).any(|i| (0..3).any(|j| {
+                let (u,v,d) = (a[(i+1)%3]-a[i], b[(j+1)%3]-b[j], a[i]-b[j]);
+                [d, u.cross(v), u.cross(d).cross(u), v.cross(d).cross(v)].into_iter().any(separated)
+            }))
+        }))
+    }
+    fn layer_faces(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
+        self.weld.particle_triangles.iter().map(|t| t.map(|i| self.positions[i as usize]))
+            .chain(self.positions.iter().map(|&p| [p; 3]))
+    }
     pub fn scatter_to_mesh(&self) -> Vec<[f32; 3]> {
         self.weld.vertex_to_particle.iter().map(|&pid| self.positions[pid as usize].to_array()).collect()
     }
-
     pub fn measure_metrics(&self, colliders: &[BodyCollider]) -> NedoStepMetrics {
-        let (mut max_pen, mut pen_verts, mut max_vel, mut all_finite) = (0.0f32, 0usize, 0.0f32, true);
-        for (i, &p) in self.positions.iter().enumerate() {
-            if !p.is_finite() || !self.velocities[i].is_finite() { all_finite = false; }
-            max_vel = max_vel.max(self.velocities[i].length());
-            if self.pin_mask[i] { continue; }
-            let worst = colliders.iter().map(|c| (-c.signed_distance_and_normal(p).0).max(0.0)).fold(0.0f32, f32::max);
-            if worst > 1e-5 { pen_verts += 1; max_pen = max_pen.max(worst); }
-        }
+        let mut max_pen = 0.0f32;
+        let max_vel = self.velocities.iter().map(|v| v.length()).fold(0., f32::max);
+        let all_finite = self.positions.iter().chain(&self.velocities).all(|p| p.is_finite());
+        let samples = self.face_samples().map(|s| centroid(&self.positions, s));
+        let vertices = self.weld.vertex_to_particle.iter().map(|&pid| self.positions[pid as usize]);
+        let pen_verts = vertices.chain(samples).filter(|&p| {
+            let depth = colliders.iter().map(|c| -c.signed_distance_and_normal(p).0).fold(0.0f32, f32::max);
+            max_pen = max_pen.max(depth);
+            depth > 1e-5
+        }).count();
         let mean_stretch_error = if self.stretch_edges.is_empty() { 0.0 } else {
             self.stretch_edges.iter().enumerate().map(|(i, &[a, b])| ((self.positions[b as usize] - self.positions[a as usize]).length() - self.rest_edge_lengths[i]).abs()).sum::<f32>() / self.stretch_edges.len() as f32
         };
-        NedoStepMetrics { max_penetration_m: max_pen, penetrating_vertices: pen_verts, mean_stretch_error, max_velocity: max_vel, all_finite }
+        NedoStepMetrics { max_penetration_m: max_pen, penetrating_vertices: pen_verts, max_penetrating_vertices: pen_verts, mean_stretch_error, max_velocity: max_vel, all_finite }
     }
-
     pub fn to_webgpu_payload(&self, colliders: &[BodyCollider]) -> TinyNedoWebGpuPayload {
         TinyNedoWebGpuPayload {
             version: "1.0.0".into(), mesh_name: self.mesh_name.clone(), particle_count: self.positions.len() as u32,
@@ -290,16 +297,13 @@ impl NedoClothSolver {
         }
     }
 }
-
 #[derive(Debug, Clone)]
 pub struct SpringJointState { pub spec: SpringJointSpec, pub head_pos: Vec3, pub rest_dir: Vec3, pub bone_length: f32, pub current_tail: Vec3, pub prev_tail: Vec3 }
 #[derive(Debug, Clone)]
 pub struct SpringChainState { pub name: String, pub kind: SpringChainKind, pub wind_scale: f32, pub joints: Vec<SpringJointState> }
 #[derive(Debug, Clone)]
 pub struct JiggleZoneState { pub spec: JiggleZoneSpec, pub rest_pos: Vec3, pub offset: Vec3, pub velocity: Vec3 }
-
 pub struct SpringBoneSolver { pub chains: Vec<SpringChainState>, pub jiggle_zones: Vec<JiggleZoneState> }
-
 impl SpringBoneSolver {
     pub fn new(chains: &[SpringBoneChain], initial_positions: &HashMap<String, [f32; 3]>, jiggle_zones: &[JiggleZoneSpec]) -> Self {
         let chain_states = chains.iter().map(|chain| {
@@ -322,7 +326,6 @@ impl SpringBoneSolver {
         }).collect();
         Self { chains: chain_states, jiggle_zones: jiggle_states }
     }
-
     pub fn step(&mut self, dt: f32, wind: [f32; 3], colliders: &[BodyCollider]) {
         if dt <= 1e-6 { return; }
         let wind_v = Vec3::from_array(wind);
@@ -334,11 +337,20 @@ impl SpringBoneSolver {
                 let g_dir = Vec3::from_array(j.spec.gravity_dir).normalize_or_zero();
                 let force = j.rest_dir * j.spec.stiffness.max(0.0) + g_dir * j.spec.gravity_power + wind_v * chain.wind_scale;
                 let mut next = j.current_tail + inertia + force * dt;
-                let dir = (next - j.head_pos).normalize_or_zero();
-                next = j.head_pos + (if dir.length_squared() > 0.5 { dir } else { j.rest_dir }) * j.bone_length;
-                if project_all_colliders(&mut next, j.spec.hit_radius.max(1e-4), colliders, 2) {
-                    let pdir = (next - j.head_pos).normalize_or_zero();
-                    next = j.head_pos + (if pdir.length_squared() > 0.5 { pdir } else { j.rest_dir }) * j.bone_length;
+                let radius = j.spec.hit_radius.max(1e-4);
+                for _ in 0..4 {
+                    next = j.head_pos + (next - j.head_pos).normalize_or(j.rest_dir) * j.bone_length;
+                    if !project_all_colliders(&mut next, radius, colliders) { break; }
+                }
+                let dir = (next - j.head_pos).normalize_or(j.rest_dir);
+                let (u, v) = dir.any_orthonormal_pair();
+                'angles: for ring in 0..=32 {
+                    let (sin, cos) = (ring as f32 * std::f32::consts::PI / 32.).sin_cos();
+                    for sector in 0..if ring == 0 { 1 } else { 32 } {
+                        let (s, c) = (sector as f32 * std::f32::consts::TAU / 32.).sin_cos();
+                        let p = j.head_pos + (dir * cos + (u * c + v * s) * sin) * j.bone_length;
+                        if clear(p, radius, colliders) { next = p; break 'angles; }
+                    }
                 }
                 j.prev_tail = j.current_tail;
                 j.current_tail = if next.is_finite() { next } else { j.prev_tail };
@@ -359,7 +371,6 @@ impl SpringBoneSolver {
             }
         }
     }
-
     pub fn joint_tail_positions(&self) -> HashMap<String, [f32; 3]> {
         let mut out = HashMap::new();
         for c in &self.chains { for j in &c.joints { out.insert(j.spec.bone_name.clone(), j.current_tail.to_array()); } }

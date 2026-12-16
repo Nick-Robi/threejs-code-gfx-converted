@@ -3,6 +3,13 @@ function buildHair(c) {
   const group = part(c, "Hair"), style = w.hair_style;
   const bob = style === "layered_bob", long = style === "long_flowing", wolf = style === "wolf_cut";
   const twin = style === "twin_tails", pony = style === "high_ponytail", spikes = style === "short_spiky";
+  const loaded = w.accessory === "katana" || w.accessory === "backpack";
+  const cape = w.outerwear === "cape" || w.outerwear === "trench_coat";
+  const collar = (cape || w.outerwear === "vest" ? 177 : w.top === "hoodie" ? 157 : 119) + 8 * (c.width - 1);
+  c.backSpace = (long || twin || pony ? 48 : wolf ? 26 : 0) + (cape ? 18 : 0);
+  if (w.accessory === "backpack" && (long || wolf || pony)) {
+    c.backSpace = Math.max(c.backSpace, collar - 80, pony ? 94 : 0);
+  }
   const material = finish(c, "#ffffff", "hair"), root = new T.Color(palette.hair_root), tip = new T.Color(palette.hair);
   const crown = [[130, 94, 100], [163, 97, 101], [187, 92, 96], [214, 78, 80],
     [235, 56, 57], [248, 34, 34], [253, 12, 12]].map(([y, rx, rz]) => [...hd(0, y, -10), rx * h * (c.real ? 1.06 : 1), rz * h * (c.real ? 1.08 : 1)]);
@@ -30,7 +37,14 @@ function buildHair(c) {
   group.userData.t2aHair = { style, root: palette.hair_root, tip: palette.hair, stiffness: c.physics.hair_stiffness,
     drag: c.physics.hair_drag, chains: c.assembly.userData.t2aPhysics.springBones.springs.filter(s => s.type === "hair").map(s => s.name) };
   function lock(label, chain, count, path, across, width, thick, detail = false) {
-    const rows = path.map(([x, y, z, size]) => [...hd(x, y, z), h * Math.max(.77, size * width), h * Math.max(.62, size * thick)]);
+    const rows = path.map(([x, y, z, size]) => {
+      const point = hd(x, y, z);
+      if (chain.startsWith("Hair_Side")) {
+        const fall = ease((85 - y * h) / 87);
+        point[2] += fall * Math.max(0, 90 + 10 * c.width + 12 * ease(-y / 55) - point[2]);
+      }
+      return [...point, h * Math.max(.77, size * width), h * Math.max(.62, size * thick)];
+    });
     const segments = detailed ? 2 : 1, sides = detail ? 4 : detailed ? 8 : 6;
     const g = loftRibbon(c, rows, across, sides, segments);
     const end = (rows.length - 1) * segments, tint = (c.real ? 1.37 : 1.62) + rand() * (c.real ? .63 : .27);
@@ -52,15 +66,28 @@ function buildHair(c) {
         [x * r + drift, y, z * r - 9 - (y < 0 ? Math.min(120, -y * .52) : 0), scale];
       const base = long ? -340 : wolf ? -118 : bob ? -20 : spikes ? 65 : 30;
       const bottom = base + rand() * (wolf ? 75 : 54) + layer * (long ? 106 : wolf ? 71 : 28);
-      const peak = spikes ? 138 : (wolf ? 109 : 102) + layer * 7;
+      const peak = spikes ? 138 : (wolf ? 116 : 102) + layer * 7;
       const path = [radial(9, 246, .38), radial(57, wolf ? 240 : 232, .84), radial(wolf ? 96 : 86, 199, 1), radial(peak, 143, 1),
         radial(peak * flare, 97, .94), radial(99 * flare, (95 + bottom) / 2, .68, x * 8),
         radial((spikes ? 142 : wolf ? 106 + 15 * Math.sin(i * 4) : 82) * flare, bottom, .026, 12 * Math.sin(2 * a))];
-      if (long) {
-        path[5][2] = Math.min(path[5][2], -168);
-        path[6][2] = Math.min(path[6][2], -211);
+      if (long || wolf) {
+        const spread = (1 - Math.abs(x)) * (loaded ? 7 : 18) + layer * 6;
+        const sweep = (collar + spread) / h;
+        if (long) {
+          path.splice(5, 0, [x * 121, 28, -sweep + 17, .91]);
+          path[6][2] = -sweep - 15;
+          path[7][2] = -sweep - (loaded ? 18 : 33 + 21 * flare);
+        } else if (Math.abs(a) > 1.15) {
+          path[5][1] = 77 + layer * 13;
+          path[6][1] = 24 + 13 * Math.cos(3 * a) + layer * 35;
+          path[6][2] += 18 * Math.sin(4 * a);
+        } else {
+          path[5][1] = Math.max(24, (76 + bottom) / 2);
+          path[5][2] = -sweep + 10;
+          path[6][2] = -sweep - 7 - 12 * Math.cos(3 * a);
+        }
       }
-      lock("Mantle_" + layer + "_" + i, "Hair_Back", 4, path, [-z, 0, x], layer ? 13 : 22, layer ? 5 : 10);
+      lock("Mantle_" + layer + "_" + i, "Hair_Back", 4, path, [-z, 0, x], layer ? 15 : wolf ? 26 : 22, layer ? 6 : wolf ? 13 : 10);
     }
   }
   const bangs = [[-84, 25, -8], [-69, 26, -13], [-53, 15, 4], [-35, 6, 5], [-16, -13, 3],
@@ -87,6 +114,13 @@ function buildHair(c) {
         [(x - 8) * d, y + 36, 58 - i * 5, .44], [(x + 6) * d, y, 53 - i * 5, .025]],
         [.76, 0, -.65 * d], i % 2 ? 5 : 10, 3);
     }
+    if (wolf) for (let i = 0; i < (detailed ? 3 : 2); i++) {
+      const offset = 19 * i;
+      lock("Layer_" + tag + i, "Hair_Side_" + tag, 3, [[-13 * d, 244, 19, .23], [51 * d, 228, 58 - offset, 1],
+        [91 * d, 184, 52 - offset, 1], [(111 + i * 3) * d, 134, 33 - offset, .81],
+        [(114 + i * 3) * d, 87 - 14 * i, 17 - offset, .45], [(133 - i * 2) * d, 74 - 15 * i, 12 - offset, .025]],
+      [.48, 0, -.88 * d], 11 + 2 * i, 5);
+    }
     if (detailed) lock("Flyaway_" + tag, "Hair_Side_" + tag, 3, [[45 * d, 230, 34, .8],
       [101 * d, 177, 46, 1], [117 * d, 112, 49, .83], [137 * d, 86, 58, .18]], [1, 0, 0], 2, 1.3, true);
     if (!twin && !(pony && d > 0)) continue;
@@ -96,11 +130,12 @@ function buildHair(c) {
     for (let i = 0; i < locks; i++) {
       const a = Math.PI * 2 * i / locks, u = Math.sin(a), v = Math.cos(a);
       const spread = twin ? 1 : .24;
+      const sweep = (z, dz) => loaded ? -(z + dz * v) / h : -(z + 22 + dz * v) / h;
       lock("Cascade_" + tag + i, "Hair_Tail_" + tag, 5, [[x, 186, -76, .54],
         [x + 43 * d * spread + 17 * u, 210 + 13 * v, -128, 1], [x + 76 * d * spread + 28 * u, 136, -166 + 26 * v, 1],
-        [x + 61 * d * spread + 24 * u, -24, -188 + 25 * v, .93],
-        [x + 109 * d * spread + 23 * u, -173, -221 + 24 * v, .7],
-        [x + 71 * d * spread + 29 * u, -290 - rand() * 126, -273 + 27 * v, .03]],
+        [x + 87 * d * spread + 24 * u, -24, sweep(pony ? 184 : 164, 13), .93],
+        [x + 109 * d * spread + 23 * u, -173, sweep(179, 12), .7],
+        [x + 92 * d * spread + 29 * u, -290 - rand() * 126, sweep(pony ? 190 : 199, 12), .03]],
       [1, 0, 0], 18, 12);
     }
   }

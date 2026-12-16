@@ -1,0 +1,24 @@
+{
+  "root_cause": "Exported VRM 1.0 files emitted 18 expression presets with empty morphTargetBinds arrays violating VRMC_vrm minItems=1, sanitized GLB material names fell through to wildcard MToon blue fabric, glb_writer detached T2A_Part_* wardrobe groups from rendered meshes, and Unity/Godot/UE5/Web physics scripts drifted or omitted pose/vertex/visibility application.",
+  "prevention": "Synthesize 10 anatomical facial morph targets in vrm_morphs.rs and omit any preset lacking morphTargetBinds, normalize sanitized material name matching in vrm_writer.rs with strict validator checks, parent T2A_Part_* skinned meshes under their owning part groups in glb_writer.rs, and implement rest-pose spring rotations, Godot pose writes, strict UE5 application, and WGSL/CPU Web mesh binding in physics_scripts.rs.",
+  "scope": "Audited product/crates/t2a-export/src/{glb_writer,vrm_writer,vrm_morphs,physics_scripts,lib}.rs against VRMC_vrm 1.0 schema, exported GLB node trees, and generated engine scripts.",
+  "found": 4,
+  "fixed": 4,
+  "paths": [
+    "product/crates/t2a-export/src/glb_writer.rs",
+    "product/crates/t2a-export/src/vrm_writer.rs",
+    "product/crates/t2a-export/src/vrm_morphs.rs",
+    "product/crates/t2a-export/src/physics_scripts.rs",
+    "product/crates/t2a-export/src/lib.rs",
+    "product/crates/t2a-export/tests/vrm_and_physics.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/vrm_and_physics.rs",
+    "command": "cargo test --locked --offline -p t2a-export --test vrm_and_physics",
+    "failure": "Cold audit confirmed empty morphTargetBinds arrays, wildcard-collapsed MToon skin shade, zero mesh descendants under all 9 wardrobe groups (151 visible meshes before and after hiding Hair/Bottom), and unapplied Godot/UE5/Web scripts.",
+    "success": "Exit 0 across all 39 t2a-export tests (5/5 in vrm_and_physics including live Python UE5 guard and live Node ES-module WebGPU/Three.js mesh toggle and vertex update verification).",
+    "mutation": "Injecting empty morphTargetBinds, collapsed MToon fallback, or detached wardrobe nodes fails validate_vrm1_glb and vrm_and_physics with exit 101 before restoring exit 0.",
+    "sha256": "055320dc22a126bebc3d7018406e078f586bc17f5b33c68fa7e38bf3b0536b16"
+  }
+}

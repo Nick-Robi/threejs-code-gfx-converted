@@ -1,4 +1,6 @@
 use std::path::Path;
+use std::sync::Arc;
+use crate::scene_pose::{posed_nodes, ScenePose};
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
@@ -50,6 +52,12 @@ pub struct LoadedMaterial {
     pub alpha_cutoff: f32,
     pub double_sided: bool,
     pub unlit: bool,
+    pub shade_color: Option<[f32; 3]>,
+    pub shading_toony: f32,
+    pub shading_shift: f32,
+    pub outline_width_m: f32,
+    pub outline_color: [f32; 3],
+    pub scene_pose: Option<Arc<ScenePose>>,
     pub base_color_tex: Option<CpuTexture>,
     pub normal_tex: Option<CpuTexture>,
     pub orm_tex: Option<CpuTexture>,
@@ -72,6 +80,12 @@ impl Default for LoadedMaterial {
             alpha_cutoff: 0.5,
             double_sided: false,
             unlit: false,
+            shade_color: None,
+            shading_toony: 0.92,
+            shading_shift: -0.04,
+            outline_width_m: 0.,
+            outline_color: [0.015, 0.008, 0.021],
+            scene_pose: None,
             base_color_tex: None,
             normal_tex: None,
             orm_tex: None,
@@ -92,6 +106,40 @@ pub struct LoadedGlbScene {
     pub primitives: Vec<LoadedPrimitive>,
     pub materials: Vec<LoadedMaterial>,
     pub bounds: Box3Bounds,
+}
+
+impl Default for LoadedGlbScene {
+    fn default() -> Self {
+        Self {
+            primitives: Vec::new(), materials: Vec::new(),
+            bounds: Box3Bounds { min: [-0.5, 0.0, -0.5], max: [0.5, 1.0, 0.5] },
+        }
+    }
+}
+
+fn mtoon_material(mat: &gltf::Material<'_>) -> LoadedMaterial {
+    use gltf::json::{deserialize::from_str, Value};
+    let mut out = LoadedMaterial::default();
+    let extras = mat.extras().as_ref().and_then(|raw| from_str::<Value>(raw.get()).ok());
+    let Some(profile) = mat.extension_value("VRMC_materials_mtoon")
+        .or_else(|| extras.as_ref()?.get("vrmMtoon"))
+        .or_else(|| extras.as_ref()?.get("t2aMtoon"))
+    else { return out; };
+    let number = |v: &Value| v.as_f64().map(|n| n as f32).filter(|n| n.is_finite());
+    let get = |key: &str| profile.get(format!("{key}Factor")).or_else(|| profile.get(key));
+    let rgb = |key| {
+        let c = get(key)?.as_array()?;
+        Some([number(c.first()?)?, number(c.get(1)?)?, number(c.get(2)?)?].map(|v| v.clamp(0., 1.)))
+    };
+    out.shade_color = rgb("shadeColor");
+    out.shading_toony = get("shadingToony").and_then(number).unwrap_or(out.shading_toony).clamp(0., 1.);
+    out.shading_shift = get("shadingShift").and_then(number).unwrap_or(out.shading_shift).clamp(-1., 1.);
+    if matches!(profile["outlineWidthMode"].as_str(), None | Some("worldCoordinates")) {
+        out.outline_width_m = get("outlineWidth").or_else(|| profile.get("outlineWidthM"))
+            .and_then(number).unwrap_or(0.).max(0.);
+    }
+    out.outline_color = rgb("outlineColor").unwrap_or(out.outline_color);
+    out
 }
 
 fn fallback_tangent(n: Vec3) -> Vec4 {
@@ -125,13 +173,12 @@ fn compute_missing_normals(positions: &[Vec3], indices: &[u32]) -> Vec<Vec3> {
 
 fn extract_node_primitives(
     node: &gltf::Node<'_>,
-    parent_world: Mat4,
+    world: Mat4,
     buffers: &[gltf::buffer::Data],
     out: &mut Vec<LoadedPrimitive>,
     bmin: &mut Vec3,
     bmax: &mut Vec3,
 ) {
-    let world = parent_world * Mat4::from_cols_array_2d(&node.transform().matrix());
     let linear3 = Mat3::from_mat4(world);
     let det = linear3.determinant();
     let normal_mat = if det.abs() > 1e-12 {
@@ -217,9 +264,6 @@ fn extract_node_primitives(
         }
     }
 
-    for child in node.children() {
-        extract_node_primitives(&child, world, buffers, out, bmin, bmax);
-    }
 }
 
 pub fn load_glb_bytes(bytes: &[u8]) -> T2aResult<LoadedGlbScene> {
@@ -229,7 +273,8 @@ pub fn load_glb_bytes(bytes: &[u8]) -> T2aResult<LoadedGlbScene> {
     let tex_for = |idx: usize| cpu_images.get(idx).cloned();
 
     let mut materials = Vec::with_capacity(doc.materials().len() + 1);
-    materials.push(LoadedMaterial::default());
+    let (nodes, pose) = posed_nodes(&doc);
+    materials.push(LoadedMaterial { scene_pose: Some(Arc::new(pose)), ..Default::default() });
     for mat in doc.materials() {
         let pbr = mat.pbr_metallic_roughness();
         let normal_info = mat.normal_texture();
@@ -259,22 +304,21 @@ pub fn load_glb_bytes(bytes: &[u8]) -> T2aResult<LoadedGlbScene> {
             normal_tex: normal_info.and_then(|i| tex_for(i.texture().source().index())),
             orm_tex: combine_orm_textures(mr_tex.as_ref(), occ_tex.as_ref()),
             emissive_tex: mat.emissive_texture().and_then(|i| tex_for(i.texture().source().index())),
+            ..mtoon_material(&mat)
         });
     }
 
     let mut primitives = Vec::new();
     let mut bmin = Vec3::splat(f32::INFINITY);
     let mut bmax = Vec3::splat(f32::NEG_INFINITY);
-    if let Some(scene) = doc.default_scene().or_else(|| doc.scenes().next()) {
-        for node in scene.nodes() {
-            extract_node_primitives(&node, Mat4::IDENTITY, &buffers, &mut primitives, &mut bmin, &mut bmax);
-        }
+    for (node, world) in nodes {
+        extract_node_primitives(&node, world, &buffers, &mut primitives, &mut bmin, &mut bmax);
     }
 
     let bounds = if bmin.is_finite() && bmax.is_finite() && bmin.x <= bmax.x {
         Box3Bounds { min: bmin.to_array(), max: bmax.to_array() }
     } else {
-        Box3Bounds { min: [-0.5, 0.0, -0.5], max: [0.5, 1.0, 0.5] }
+        LoadedGlbScene::default().bounds
     };
 
     Ok(LoadedGlbScene { primitives, materials, bounds })

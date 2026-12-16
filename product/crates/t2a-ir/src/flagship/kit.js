@@ -6,9 +6,19 @@ function buildFlagshipAsset(THREE, spec, detailed) {
   const rand = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
   const palette = { primary: "#364679", secondary: "#f7f3ee", accent: "#cf3540", skin: "#ffdfd5",
     hair: "#c63c34", hair_root: "#731e2b", eye: "#ec3935", outline: "#291524", ...spec.palette };
-  if (spec.world_variant === "winter") palette.secondary = "#d8f2ff";
-  if (spec.world_variant === "gilded") palette.accent = "#ffcb61";
-  if (spec.world_variant === "overgrown") palette.primary = "#426349";
+  const variant = spec.world_variant;
+  if (spec.category === "material") {
+    const tint = { winter: ["#c6dbed", "#d8f2ff", "#f4fbff"], gilded: ["#ae7942", "#704427", "#ffcb61"],
+      overgrown: ["#517053", "#23382c", "#92b846"], weathered: ["#473832", "#221c24", "#82734e"] }[variant];
+    if (Array.isArray(tint)) for (const [i, key] of ["primary", "secondary", "accent"].entries()) {
+      const color = new THREE.Color(palette[key]).lerp(new THREE.Color(tint[i]), [.32, .44, .69][i]);
+      palette[key] = "#" + color.getHexString();
+    }
+  } else {
+    if (variant === "winter") palette.secondary = "#d8f2ff";
+    if (variant === "gilded") palette.accent = "#ffcb61";
+    if (variant === "overgrown") palette.primary = "#426349";
+  }
   const shading = { anime_face_normals: .86, outline_width: .0011, lighting_mood: "studio", ...spec.shading };
   const mood = { studio: ["#fff5ef", "#cce1ff"], sunset: ["#ff995f", "#776fc4"], daylight: ["#fffde5", "#a3d4ff"],
     night: ["#87b2fa", "#41528d"], neon_rim: ["#ff5cd1", "#53ecff"] }[shading.lighting_mood];
@@ -114,7 +124,9 @@ function reliefMaps(c, type) {
     const plaid = type === "plaid" ? (.7 + .25 * (Math.sin(4 * a) > 0) - .25 * (Math.sin(4 * b) < 0)) : 1;
     const value = saturate((.91 + .26 * h - (worn ? .17 * (1 + veins) : 0)) * plaid);
     color.set([255 * value, 255 * value, 255 * value, 255], i * 4);
-    const rough = textile || type === "mortar" ? 254 : type === "wet" ? 238 + 12 * veins + 9 * grain :
+    const fleck = c.spec.world_variant === "gilded" && grain > .453 && veins > .09;
+    if (fleck) color.set([255, 211, 116, 255], i * 4);
+    const rough = type === "mortar" ? 207 + 29 * veins + 18 * grain : textile ? 254 : type === "wet" ? 238 + 12 * veins + 9 * grain :
       (metal ? 80 : type === "leather" ? 201 : 197) + 44 * h;
     orm.set([Math.min(255, 238 + 22 * h), rough, metal ? 225 : 0, 255], i * 4);
   }

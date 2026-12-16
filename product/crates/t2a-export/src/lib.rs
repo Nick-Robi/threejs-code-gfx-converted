@@ -23,6 +23,7 @@ pub mod recipe;
 pub mod skeleton_math;
 pub mod skeleton_nodes;
 mod skin_binding;
+mod vrm_morphs;
 pub mod vrm_writer;
 
 pub const CRATE_NAME: &str = "t2a-export";
@@ -84,3 +85,4 @@ pub use skeleton_nodes::{
     append_skeleton_nodes, append_skeleton_nodes_detailed, compute_parent_relative_trs,
     rigid_inverse_local, spine_sample_frame_quat, trs_to_mat4, SkeletonBuildOutput,
 };
+pub use vrm_writer::embed_t2a_physics_glb;

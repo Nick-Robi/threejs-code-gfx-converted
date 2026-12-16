@@ -1,4 +1,34 @@
 function buildFlagshipCategory(c) {
+  const { T, palette } = c;
+  c.mix = (color, slot, amount) => {
+    const target = new T.Color(palette[slot]).convertLinearToSRGB();
+    const shade = new T.Color(color).convertLinearToSRGB().lerp(target, amount).convertSRGBToLinear();
+    return "#" + shade.getHexString();
+  };
+  c.lush = c.spec.world_variant === "overgrown";
+  layTile(c);
+  const edges = new Map(), n = new T.Vector3();
+  c.assembly.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    const { position, normal } = mesh.geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+      if (Math.max(Math.abs(x), Math.abs(z)) < 1 - 1e-6) continue;
+      const key = [x, y, z].map(v => Math.abs(v) >= 1 - 1e-6 ? 1e6 : Math.round(v * 1e6)).join("/");
+      if (!edges.has(key)) edges.set(key, { sum: new T.Vector3(), entries: [] });
+      const { sum, entries } = edges.get(key);
+      sum.add(n.fromBufferAttribute(normal, i));
+      entries.push([normal, i]);
+    }
+  });
+  for (const { sum, entries } of edges.values()) {
+    if (sum.lengthSq() < 1e-8) sum.set(0, 1, 0);
+    sum.normalize();
+    for (const [normal, i] of entries) normal.setXYZ(i, sum.x, sum.y, sum.z);
+  }
+}
+
+function layTile(c) {
   const { assembly, spec, palette, detailed, rand } = c;
   const layers = ["Base", "Mid", "Top"].map((name, order) => {
     const group = new c.T.Group();
@@ -12,7 +42,8 @@ function buildFlagshipCategory(c) {
   const brick = spec.preset === "cutaway_brick", hull = spec.preset === "scifi_hull";
   const forest = spec.preset === "forest_floor", plaid = spec.preset === "anime_plaid";
   const substrate = plaid ? finish(c, palette.primary, "plaid") : hull ? finish(c, "#1a222e", "metal") :
-    finish(c, brick ? "#c4a484" : forest ? "#4d3025" : "#302b25", brick || forest ? "stone" : "mortar");
+    finish(c, c.mix(brick ? "#c4a484" : forest ? "#361e13" : "#14191b", "secondary",
+      brick ? .54 : spec.world_variant === "winter" ? .42 : .17), brick || forest ? "stone" : "mortar");
   const square = loftClosed(c, [[0, -.12, 0, 1, 1], [0, 0, 0, 1, 1]], 4, {
     warp(p, a) {
       p.x = Math.sign(Math.sin(a + Math.PI / 4));
@@ -62,7 +93,8 @@ function buildFlagshipCategory(c) {
     return;
   }
   if (brick) {
-    const fired = ["#b35839", "#8e382e", "#ce7853", "#a64b32"].map(v => finish(c, v, "stone"));
+    const fired = ["#b35839", "#8e382e", "#ce7853", "#a64b32"].map(v => finish(c, c.mix(v, "primary", .53), "stone"));
+    const aggregate = finish(c, c.mix("#c4906c", "accent", .76), c.lush ? "felt" : "stone");
     for (let j = 0; j < 8; j++) {
       const z = -.875 + j * .25;
       for (let i = 0; i < 4 + j % 2; i++) {
@@ -70,21 +102,23 @@ function buildFlagshipCategory(c) {
         const half = Math.abs(x) === 1, dy = .059 + .006 * Math.sin(j * 4 + i % 4);
         const rows = [[-.008, .23, .105], [.018, .239, .115], [dy, .238, .115], [dy + .01, .228, .103]];
         const g = loftClosed(c, rows.map(([h, w, r]) => [x, h, z, w, r]), 16, { power: .19,
-          warp(p, a, t, row) { if (half) p.x = x + (p.x - x - Math.sign(x) * row[3]) * .5; }
+          warp(p) { if (half) p.x = Math.sign(x) * Math.min(1, Math.abs(p.x)); }
         });
         put(c, mid, "Brick" + j + i, g, mat);
+        if (c.lush) put(c, top, "Moss" + j + i, oval(c, [half ? x * .88 : x, .038, z + .111],
+          [half ? .098 : .17, .026, .013], 12), aggregate);
         for (let k = 0; k < (detailed ? 5 : 1); k++) {
           const cx = half ? x * .883 : x, drift = (rand() - .5) * (half ? .145 : .362);
           put(c, top, "Aggregate" + j + i + k, oval(c, [cx + drift, dy + .009, z + (rand() - .5) * .155],
-            [.012 + rand() * .015, .004, .009], 8), fired[(i + j + k) % 4]);
+            [.012 + rand() * .015, .004, .009], 8), k % 2 ? fired[(i + j + k) % 4] : aggregate);
         }
       }
     }
     return;
   }
   if (!forest) return runningBond(c, mid, top);
-  const greens = ["#638536", "#9ca740", "#3d6b3e", "#707e37"].map(v => finish(c, v, "fabric"));
-  const stone = ["#807976", "#948e7e", "#9a8c7c", "#736f69"].map(v => finish(c, v, "stone"));
+  const greens = ["#638536", "#9ca740", "#3d6b3e", "#707e37"].map(v => finish(c, c.mix(v, "accent", .44), "fabric"));
+  const stone = ["#807976", "#948e7e", "#9a8c7c", "#736f69"].map(v => finish(c, c.mix(v, "primary", .54), "stone"));
   const grid = 8, pitch = 2 / grid;
   for (let i = 0; i < grid; i++) for (let j = 0; j < grid; j++) {
     const x = -1 + (i + .5) * pitch, z = -1 + (j + .5) * pitch, key = i + "_" + j;
@@ -101,8 +135,8 @@ function buildFlagshipCategory(c) {
     put(c, mid, "Stone" + key, cobble, stone[Math.floor(rand() * stone.length)]);
     const leaf = loftRibbon(c, [[x - .089, .004, z - .068, .005, .003], [x - .03, .039, z - .016, .036, .005],
       [x + .045, .051, z + .029, .031, .004], [x + .099, .014, z + .072, .003, .002]], [0, 0, 1]);
-    put(c, top, "Leaf" + key, leaf, finish(c, i % 2 ? "#aa5d23" : "#d39735", "fabric"));
-    const plants = detailed ? 12 : 4;
+    put(c, top, "Leaf" + key, leaf, finish(c, c.mix(i % 2 ? "#aa5d23" : "#d39735", "accent", .38), "fabric"));
+    const plants = (detailed ? 12 : 4) + (c.lush ? 4 : 0);
     for (let k = 0; k < plants; k++) {
       const a = phase + 2 * Math.PI * k / plants, dx = Math.cos(a), dz = Math.sin(a);
       const px = x + dx * pitch * .392, pz = z + dz * pitch * .392;
@@ -117,9 +151,9 @@ function buildFlagshipCategory(c) {
 function runningBond(c, mid, top) {
   const { detailed, rand } = c;
   const rock = ["#616462", "#55585b", "#796e64", "#6b7373", "#53545b", "#887f71", "#454c50"]
-    .map(color => finish(c, color, "wet"));
-  const greens = ["#45602c", "#697e39", "#8c9947", "#374d29"].map(color => finish(c, color, "felt"));
-  const grit = ["#796b58", "#433d37"].map(color => finish(c, color, "stone"));
+    .map(color => finish(c, c.mix(color, "primary", .55), "wet"));
+  const greens = ["#45602c", "#697e39", "#8c9947", "#374d29"].map(color => finish(c, c.mix(color, "accent", .46), "felt"));
+  const grit = ["#796b58", "#433d37"].map(color => finish(c, c.mix(color, "secondary", .22), "stone"));
   const courses = [-1, -.737, -.423, -.161, .159, .416, .732, 1];
   const line = (j, x) => courses[j] + (j === 0 || j === courses.length - 1 ? 0 :
     .016 * Math.sin(Math.PI * (2 * x + j * .63)) + .008 * Math.cos(Math.PI * (5 * x - j * .47)));
@@ -131,18 +165,23 @@ function runningBond(c, mid, top) {
     for (const i of g.index.array) batch.indices.push(base + i);
   }
   function crevice(x, z, vertical) {
-    const grassy = rand() < .68, count = grassy ? 6 : 3;
+    const grassy = rand() < (c.lush ? .91 : .68), count = grassy ? 6 : 3;
     const color = Math.floor(rand() * greens.length);
     for (let k = 0; k < count; k++) {
       const t = (k / count - .5) * (grassy ? .116 : .075), offset = (rand() - .5) * .017;
       const px = x + (vertical ? offset : t), pz = z + (vertical ? t : offset);
       const r = grassy ? .021 + .016 * rand() : .006 + .009 * rand();
-      const h = grassy ? r * (1.02 + rand() * .52) : r * .65;
-      const length = r * (.86 + .36 * rand()), width = r * (.61 + .4 * rand());
+      const h = grassy ? r * (.36 + rand() * .18) : r * .65;
+      const length = r * ((grassy ? 1.55 : .86) + .36 * rand()), width = r * ((c.lush ? .95 : .61) + .4 * rand());
       if (!detailed && k % 2) continue;
-      if (Math.max(Math.abs(px), Math.abs(pz)) + Math.max(length, width) * 1.12 >= 1) continue;
-      const shape = oval(c, [px, h * .58, pz], [vertical ? width : length, h, vertical ? length : width], detailed ? 9 : 7, {
-        warp(p, a) { p.y += h * (.08 * Math.sin(3 * a + k) + .065 * Math.cos(4 * a)); }
+      if (Math.max(Math.abs(px), Math.abs(pz)) + Math.max(length, width) * 1.16 >= 1) continue;
+      const shape = oval(c, [px, h * .82, pz], [vertical ? width : length, h, vertical ? length : width], detailed ? 9 : 7, {
+        warp(p, a) {
+          const ripple = .095 * Math.sin(3 * a + k) + .059 * Math.cos(4 * a);
+          p.x += (p.x - px) * ripple;
+          p.z -= (p.z - pz) * ripple;
+          p.y += h * ripple;
+        }
       });
       const material = grassy ? greens[(color + k % 2) % greens.length] : grit[k % 2];
       tuft(shape, material, grassy ? "Moss" : "Pebble");

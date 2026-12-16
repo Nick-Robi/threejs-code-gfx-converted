@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-
 use serde_json::json;
 use t2a_types::{CharacterPhysicsIr, ColliderShapeKind, T2aResult, TinyNedoWebGpuPayload, WardrobeZoneManifest};
 
@@ -18,319 +17,313 @@ fn csharp_verbatim_escape(raw: &str) -> String { raw.replace('"', "\"\"") }
 
 pub fn render_unity_physics_setup(asset_name: &str, physics: &CharacterPhysicsIr) -> T2aResult<String> {
     let escaped = csharp_verbatim_escape(&serde_json::to_string(physics)?);
-    let w = physics.wind;
-    let mut init_rows = String::new();
+    let (w, mut rows) = (physics.wind, String::new());
     for c in &physics.colliders {
-        init_rows.push_str(&format!(
-            "            RegisterCollider(\"{}\", {}, new Vector3({}f, {}f, {}f), new Vector3({}f, {}f, {}f), {}f);\n",
-            c.bone_name, matches!(c.shape, ColliderShapeKind::Capsule),
-            c.offset[0], c.offset[1], c.offset[2], c.tail[0], c.tail[1], c.tail[2], c.radius
-        ));
+        rows.push_str(&format!("            RegisterCollider(\"{}\", {}, new Vector3({}f, {}f, {}f), new Vector3({}f, {}f, {}f), {}f);\n",
+            c.bone_name, matches!(c.shape, ColliderShapeKind::Capsule), c.offset[0], c.offset[1], c.offset[2], c.tail[0], c.tail[1], c.tail[2], c.radius));
     }
-    for ch in &physics.springs {
-        for j in &ch.joints {
-            init_rows.push_str(&format!(
-                "            RegisterSpring(\"{}\", {}f, {}f, {}f, {}f, {}f);\n",
-                j.bone_name, j.stiffness, j.drag, j.gravity_power, j.hit_radius, ch.wind_scale
-            ));
-        }
-    }
+    for ch in &physics.springs { for j in &ch.joints {
+        rows.push_str(&format!("            RegisterSpring(\"{}\", {}f, {}f, {}f, {}f, {}f);\n",
+            j.bone_name, j.stiffness, j.drag, j.gravity_power, j.hit_radius, ch.wind_scale));
+    } }
     for z in &physics.jiggle_zones {
-        init_rows.push_str(&format!(
-            "            RegisterJiggle(\"{}\", {}f, {}f, {}f, {}f);\n",
-            z.bone_name, z.stiffness, z.damping, z.squash_limit, z.gravity_scale
-        ));
+        rows.push_str(&format!("            RegisterJiggle(\"{}\", {}f, {}f, {}f, {}f);\n",
+            z.bone_name, z.stiffness, z.damping, z.squash_limit, z.gravity_scale));
     }
     Ok(format!(
-r#"using System;
-using System.Collections.Generic;
-using UnityEngine;
-
+r#"using System; using System.Collections.Generic; using UnityEngine;
 namespace Three2Asset.Physics {{
     public sealed class T2A_PhysicsSetup : MonoBehaviour {{
-        public const string AssetName = "{asset_name}";
-        public const string EmbeddedPhysicsJson = @"{escaped}";
+        public const string AssetName = "{asset_name}"; public const string EmbeddedPhysicsJson = @"{escaped}";
         public Vector3 wind = new Vector3({wx}f, {wy}f, {wz}f);
-        private sealed class SpringNode {{ public Transform Bone; public Vector3 Prev, Curr, RestDir; public float Len, Stiff, Drag, Grav, Rad, Wind; }}
+        private sealed class SpringNode {{ public Transform Bone; public Quaternion RestLocalRotation, RestWorldRotation; public Vector3 Prev, Curr, RestLocalDir, RestWorldDir; public float Len, Stiff, Drag, Grav, Rad, Wind; }}
         private sealed class ColliderNode {{ public Transform Bone; public bool Capsule; public Vector3 Offset, Tail; public float Rad; }}
         private sealed class JiggleNode {{ public Transform Bone; public Vector3 Rest, Offset, Vel; public float Stiff, Damp, Limit, Grav; }}
-        private readonly List<SpringNode> _springs = new();
-        private readonly List<ColliderNode> _colliders = new();
-        private readonly List<JiggleNode> _jiggles = new();
-
-        private void Awake() {{
-{init_rows}        }}
+        private readonly List<SpringNode> _springs = new(); private readonly List<ColliderNode> _colliders = new(); private readonly List<JiggleNode> _jiggles = new();
+        private void Start() {{
+{rows}        }}
         private Transform FindBone(string n) {{ foreach (var t in GetComponentsInChildren<Transform>(true)) if (string.Equals(t.name, n, StringComparison.OrdinalIgnoreCase)) return t; return null; }}
         private void RegisterCollider(string bone, bool cap, Vector3 off, Vector3 tail, float rad) {{ var b = FindBone(bone); if (b != null) _colliders.Add(new ColliderNode {{ Bone = b, Capsule = cap, Offset = off, Tail = tail, Rad = rad }}); }}
-        private void RegisterSpring(string bone, float st, float dr, float gr, float rad, float ws) {{
-            var b = FindBone(bone); if (b == null) return;
-            var dir = b.childCount > 0 ? (b.GetChild(0).position - b.position).normalized : Vector3.down;
-            var len = b.childCount > 0 ? Mathf.Max(0.04f, Vector3.Distance(b.position, b.GetChild(0).position)) : 0.12f;
-            var tail = b.position + dir * len;
-            _springs.Add(new SpringNode {{ Bone = b, Prev = tail, Curr = tail, RestDir = b.InverseTransformDirection(dir), Len = len, Stiff = st, Drag = dr, Grav = gr, Rad = rad, Wind = ws }});
-        }}
         private void RegisterJiggle(string bone, float st, float dm, float lim, float gr) {{ var b = FindBone(bone); if (b != null) _jiggles.Add(new JiggleNode {{ Bone = b, Rest = b.localPosition, Stiff = st, Damp = dm, Limit = lim, Grav = gr }}); }}
+        private void RegisterSpring(string bone, float st, float dr, float gr, float rad, float ws) {{
+            var b = FindBone(bone); if (b == null) return; var worldDir = b.childCount > 0 ? (b.GetChild(0).position - b.position).normalized : (b.rotation * Vector3.down).normalized;
+            var len = b.childCount > 0 ? Mathf.Max(0.04f, Vector3.Distance(b.position, b.GetChild(0).position)) : 0.12f; var tail = b.position + worldDir * len; var localDir = b.parent != null ? b.parent.InverseTransformDirection(worldDir).normalized : worldDir;
+            _springs.Add(new SpringNode {{ Bone = b, RestLocalRotation = b.localRotation, RestWorldRotation = b.rotation, Prev = tail, Curr = tail, RestLocalDir = localDir, RestWorldDir = worldDir, Len = len, Stiff = st, Drag = dr, Grav = gr, Rad = rad, Wind = ws }});
+        }}
         private Vector3 ProjectOut(Vector3 p, float hitRad) {{
-            foreach (var c in _colliders) {{
-                var a = c.Bone.TransformPoint(c.Offset);
-                var closest = a;
-                if (c.Capsule) {{ var ab = c.Bone.TransformPoint(c.Tail) - a; var t = ab.sqrMagnitude > 1e-8f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / ab.sqrMagnitude) : 0f; closest = a + ab * t; }}
-                var d = p - closest; var dist = d.magnitude; var minR = c.Rad + hitRad;
-                if (dist < minR) p = closest + (dist > 1e-6f ? d / dist : Vector3.up) * minR;
-            }}
+            foreach (var c in _colliders) {{ var a = c.Bone.TransformPoint(c.Offset); var closest = a; if (c.Capsule) {{ var ab = c.Bone.TransformPoint(c.Tail) - a; closest = a + ab * (ab.sqrMagnitude > 1e-8f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / ab.sqrMagnitude) : 0f); }} var d = p - closest; var dist = d.magnitude; var minR = c.Rad + hitRad; if (dist < minR) p = closest + (dist > 1e-6f ? d / dist : Vector3.up) * minR; }}
             return p;
         }}
         private void LateUpdate() {{
             float dt = Mathf.Min(Time.deltaTime, 0.033f); if (dt <= 1e-5f) return;
             foreach (var s in _springs) {{
-                var restW = s.Bone.parent != null ? s.Bone.parent.TransformDirection(s.RestDir) : s.RestDir;
-                var next = s.Curr + (s.Curr - s.Prev) * (1f - Mathf.Clamp01(s.Drag)) + (restW * s.Stiff + Vector3.down * s.Grav + wind * s.Wind) * dt;
-                next = s.Bone.position + (next - s.Bone.position).normalized * s.Len;
-                next = ProjectOut(next, s.Rad);
-                next = s.Bone.position + (next - s.Bone.position).normalized * s.Len;
-                s.Prev = s.Curr; s.Curr = next;
-                s.Bone.rotation = Quaternion.FromToRotation(restW, (next - s.Bone.position).normalized) * s.Bone.rotation;
+                var restWorldRot = s.Bone.parent != null ? s.Bone.parent.rotation * s.RestLocalRotation : s.RestWorldRotation; var restDir = (s.Bone.parent != null ? s.Bone.parent.TransformDirection(s.RestLocalDir) : s.RestWorldDir).normalized;
+                var next = s.Curr + (s.Curr - s.Prev) * (1f - Mathf.Clamp01(s.Drag)) + (restDir * s.Stiff + Vector3.down * s.Grav + wind * s.Wind) * dt;
+                next = s.Bone.position + (ProjectOut(s.Bone.position + (next - s.Bone.position).normalized * s.Len, s.Rad) - s.Bone.position).normalized * s.Len;
+                s.Prev = s.Curr; s.Curr = next; s.Bone.rotation = Quaternion.FromToRotation(restDir, (next - s.Bone.position).normalized) * restWorldRot;
             }}
-            foreach (var j in _jiggles) {{
-                var acc = -j.Stiff * 40f * j.Offset - j.Damp * 12f * j.Vel + Vector3.down * (9.81f * j.Grav * 0.02f) + wind * 0.15f;
-                j.Vel += acc * dt; j.Offset = Vector3.ClampMagnitude(j.Offset + j.Vel * dt, j.Limit);
-                j.Bone.localPosition = j.Rest + j.Offset;
-            }}
+            foreach (var j in _jiggles) {{ j.Vel += (-j.Stiff * 40f * j.Offset - j.Damp * 12f * j.Vel + Vector3.down * (9.81f * j.Grav * 0.02f) + wind * 0.15f) * dt; j.Offset = Vector3.ClampMagnitude(j.Offset + j.Vel * dt, j.Limit); j.Bone.localPosition = j.Rest + j.Offset; }}
         }}
     }}
-}}
-"#, wx = w[0], wy = w[1], wz = w[2]))
+}}"#, wx = w[0], wy = w[1], wz = w[2]))
 }
 
 pub fn render_unity_wardrobe_controller(asset_name: &str, wardrobe: &WardrobeZoneManifest) -> T2aResult<String> {
     let escaped = csharp_verbatim_escape(&serde_json::to_string(wardrobe)?);
-    let mut zone_rows = String::new();
+    let mut rows = String::new();
     for z in &wardrobe.zones {
-        zone_rows.push_str(&format!(
-            "            new ZoneSlot {{ Slot = \"{}\", MeshName = \"{}\", LayerOrder = {}, Removable = {} }},\n",
-            z.slot, z.mesh_name, z.layer_order, z.removable
-        ));
+        rows.push_str(&format!("            new ZoneSlot {{ Slot = \"{}\", MeshName = \"{}\", LayerOrder = {}, Removable = {} }},\n", z.slot, z.mesh_name, z.layer_order, z.removable));
     }
     Ok(format!(
-r#"using System;
-using System.Collections.Generic;
-using UnityEngine;
-
+r#"using System; using System.Collections.Generic; using UnityEngine;
 namespace Three2Asset.Wardrobe {{
     public sealed class T2A_WardrobeController : MonoBehaviour {{
-        public const string AssetName = "{asset_name}";
-        public const string WardrobeManifestJson = @"{escaped}";
+        public const string AssetName = "{asset_name}"; public const string WardrobeManifestJson = @"{escaped}";
         [Serializable] public struct ZoneSlot {{ public string Slot; public string MeshName; public int LayerOrder; public bool Removable; }}
         public ZoneSlot[] slots = new ZoneSlot[] {{
-{zone_rows}        }};
-        private readonly Dictionary<string, Renderer> _renderers = new(StringComparer.OrdinalIgnoreCase);
-        private void Awake() {{ foreach (var r in GetComponentsInChildren<Renderer>(true)) _renderers[r.gameObject.name] = r; }}
+{rows}        }};
+        private static string NormalizePartName(string raw) {{ if (string.IsNullOrEmpty(raw)) return string.Empty; if (raw.StartsWith("T2A_Part_", StringComparison.OrdinalIgnoreCase)) return raw; var k = raw.Trim().ToLowerInvariant(); return k == "hair_style" || k == "hair" ? "T2A_Part_Hair" : "T2A_Part_" + char.ToUpperInvariant(k[0]) + k.Substring(1); }}
+        private List<Renderer> ResolveZoneRenderers(string zoneOrSlot, string slotKey, string meshName) {{
+            var matched = new List<Renderer>(); var seen = new HashSet<Renderer>(); string[] cands = {{ NormalizePartName(zoneOrSlot), NormalizePartName(slotKey), NormalizePartName(meshName), meshName }};
+            foreach (var t in GetComponentsInChildren<Transform>(true)) {{ bool hit = false; foreach (var c in cands) if (!string.IsNullOrEmpty(c) && string.Equals(t.name, c, StringComparison.OrdinalIgnoreCase)) {{ hit = true; break; }} if (hit) foreach (var r in t.GetComponentsInChildren<Renderer>(true)) if (seen.Add(r)) matched.Add(r); }}
+            if (matched.Count == 0) foreach (var r in GetComponentsInChildren<Renderer>(true)) if ((!string.IsNullOrEmpty(meshName) && r.gameObject.name.StartsWith(meshName, StringComparison.OrdinalIgnoreCase)) || (!string.IsNullOrEmpty(zoneOrSlot) && r.gameObject.name.StartsWith(zoneOrSlot, StringComparison.OrdinalIgnoreCase))) if (seen.Add(r)) matched.Add(r);
+            return matched;
+        }}
         public bool SetSlotVisible(string slot, bool visible) {{
-            foreach (var z in slots) {{
-                if (!string.Equals(z.Slot, slot, StringComparison.OrdinalIgnoreCase)) continue;
-                if (!visible && !z.Removable) return false;
-                if (_renderers.TryGetValue(z.MeshName, out var r)) {{ r.enabled = visible; return true; }}
-            }}
-            return false;
+            string slotKey = slot, meshName = slot;
+            foreach (var z in slots) {{ if (!string.Equals(z.Slot, slot, StringComparison.OrdinalIgnoreCase) && !string.Equals(z.MeshName, slot, StringComparison.OrdinalIgnoreCase)) continue; if (!visible && !z.Removable) return false; slotKey = z.Slot; meshName = z.MeshName; break; }}
+            var renderers = ResolveZoneRenderers(slot, slotKey, meshName); if (renderers.Count == 0) return false;
+            foreach (var r in renderers) r.enabled = visible; return true;
         }}
-        public bool ToggleSlot(string slot) {{
-            foreach (var z in slots)
-                if (string.Equals(z.Slot, slot, StringComparison.OrdinalIgnoreCase) && _renderers.TryGetValue(z.MeshName, out var r)) return SetSlotVisible(slot, !r.enabled);
-            return false;
-        }}
+        public bool SetWardrobeZoneVisible(string zone, bool visible) => SetSlotVisible(zone, visible);
+        public bool ToggleSlot(string slot) {{ var rs = ResolveZoneRenderers(slot, slot, slot); return rs.Count > 0 && SetSlotVisible(slot, !rs[0].enabled); }}
     }}
-}}
-"#))
+}}"#))
 }
 
 pub fn render_godot_physics_setup(asset_name: &str, physics: &CharacterPhysicsIr, wardrobe: &WardrobeZoneManifest) -> T2aResult<String> {
-    let phys_lit = serde_json::to_string(&serde_json::to_string(physics)?)?;
-    let ward_lit = serde_json::to_string(&serde_json::to_string(wardrobe)?)?;
+    let (phys_lit, ward_lit) = (serde_json::to_string(&serde_json::to_string(physics)?)?, serde_json::to_string(&serde_json::to_string(wardrobe)?)?);
     Ok(format!(
 r#"@tool
 extends Node3D
-
 const ASSET_NAME := "{asset_name}"
 const PHYSICS_JSON := {phys_lit}
 const WARDROBE_JSON := {ward_lit}
-
 @export var skeleton_path: NodePath
 @export var wind := Vector3({wx}, {wy}, {wz})
 var _skeleton: Skeleton3D
 var _config: Dictionary = {{}}
 var _wardrobe: Dictionary = {{}}
-var _tails: Dictionary = {{}}
-var _prev_tails: Dictionary = {{}}
-
+var _state: Dictionary = {{}}
 func _ready() -> void:
-	_config = JSON.parse_string(PHYSICS_JSON)
-	_wardrobe = JSON.parse_string(WARDROBE_JSON)
+	_config = JSON.parse_string(PHYSICS_JSON); _wardrobe = JSON.parse_string(WARDROBE_JSON)
 	_skeleton = get_node_or_null(skeleton_path) as Skeleton3D if skeleton_path != NodePath() else find_child("Skeleton3D", true, false) as Skeleton3D
-
+	if _skeleton == null: return
+	for chain in _config.get("springs", []):
+		for j in chain.get("joints", []):
+			var idx := _skeleton.find_bone(str(j.get("boneName", "")))
+			if idx < 0 or _state.has(idx): continue
+			var gpose := _skeleton.get_bone_global_pose(idx); var kids := _skeleton.get_bone_children(idx); var dir := Vector3(0.0, -1.0, 0.0); var blen := 0.12
+			if kids.size() > 0:
+				var diff := _skeleton.get_bone_global_pose(kids[0]).origin - gpose.origin
+				blen = maxf(0.04, diff.length()); dir = diff.normalized() if diff.length() > 1e-5 else dir
+			var tail := gpose.origin + dir * blen
+			_state[idx] = {{ "rest": _skeleton.get_bone_rest(idx).basis.get_rotation_quaternion().normalized(), "ldir": (gpose.basis.inverse() * dir).normalized(), "len": blen, "curr": tail, "prev": tail }}
+func _project_colliders(p: Vector3, hit_rad: float) -> Vector3:
+	for col in _config.get("colliders", []):
+		var c_idx := _skeleton.find_bone(str(col.get("boneName", "")))
+		if c_idx < 0: continue
+		var gpose := _skeleton.get_bone_global_pose(c_idx); var off: Array = col.get("offset", [0.0, 0.0, 0.0]); var a := gpose * Vector3(float(off[0]), float(off[1]), float(off[2])); var closest := a
+		if str(col.get("shape", "sphere")) == "capsule":
+			var tl: Array = col.get("tail", [0.0, 0.0, 0.0]); var ab := (gpose * Vector3(float(tl[0]), float(tl[1]), float(tl[2]))) - a; var ab2 := ab.length_squared()
+			closest = a + ab * (clampf((p - a).dot(ab) / ab2, 0.0, 1.0) if ab2 > 1e-8 else 0.0)
+		var d := p - closest; var dist := d.length(); var min_r := float(col.get("radius", 0.05)) + hit_rad
+		if dist < min_r: p = closest + (d / dist if dist > 1e-6 else Vector3.UP) * min_r
+	return p
 func _physics_process(delta: float) -> void:
 	if _skeleton == null or delta <= 0.0: return
 	var dt := minf(delta, 0.033)
 	for chain in _config.get("springs", []):
 		var wscale := float(chain.get("windScale", 1.0))
 		for j in chain.get("joints", []):
-			var bname := str(j.get("boneName", ""))
-			var idx := _skeleton.find_bone(bname)
-			if idx < 0: continue
-			var pose := _skeleton.get_bone_global_pose(idx)
-			var head := pose.origin
-			var rest_dir := -pose.basis.y.normalized()
-			var curr: Vector3 = _tails.get(bname, head + rest_dir * 0.12)
-			var prev: Vector3 = _prev_tails.get(bname, curr)
+			var bone_idx := _skeleton.find_bone(str(j.get("boneName", "")))
+			if bone_idx < 0 or not _state.has(bone_idx): continue
+			var st: Dictionary = _state[bone_idx]; var p_idx := _skeleton.get_bone_parent(bone_idx)
+			var rest_global := (_skeleton.get_bone_global_pose(p_idx) if p_idx >= 0 else Transform3D.IDENTITY) * _skeleton.get_bone_rest(bone_idx)
+			var head := rest_global.origin; var rest_dir := (rest_global.basis * (st["ldir"] as Vector3)).normalized(); var blen := float(st["len"]); var curr: Vector3 = st["curr"]; var prev: Vector3 = st["prev"]
 			var next := curr + (curr - prev) * (1.0 - clampf(float(j.get("drag", 0.25)), 0.0, 0.98)) + (rest_dir * float(j.get("stiffness", 0.5)) + Vector3(0.0, -1.0, 0.0) * float(j.get("gravityPower", 0.3)) + wind * wscale) * dt
-			_prev_tails[bname] = curr
-			_tails[bname] = head + (next - head).normalized() * 0.12
-
-func set_wardrobe_slot(slot_name: String, visible_state: bool) -> bool:
+			next = head + (_project_colliders(head + (next - head).normalized() * blen, float(j.get("hitRadius", 0.02))) - head).normalized() * blen
+			st["prev"] = curr; st["curr"] = next; var inv_b := rest_global.basis.inverse()
+			var delta_quat := Quaternion((inv_b * rest_dir).normalized(), (inv_b * (next - head).normalized()).normalized())
+			_skeleton.set_bone_pose_rotation(bone_idx, ((st["rest"] as Quaternion) * delta_quat).normalized())
+func _toggle_descendant_meshes(node: Node, visible_state: bool) -> int:
+	var count := 1 if node is MeshInstance3D else 0
+	if node is MeshInstance3D: (node as MeshInstance3D).visible = visible_state
+	for child in node.get_children(): count += _toggle_descendant_meshes(child, visible_state)
+	return count
+func _part_name(raw: String) -> String: return raw if raw.begins_with("T2A_Part_") else ("T2A_Part_Hair" if raw.to_lower() == "hair_style" else "T2A_Part_" + raw.capitalize())
+func set_wardrobe_zone_visible(zone_name: String, visible_state: bool) -> bool:
+	var slot_key := zone_name; var target_name := zone_name
 	for z in _wardrobe.get("zones", []):
-		if str(z.get("slot", "")) == slot_name:
+		if str(z.get("slot", "")).to_lower() == zone_name.to_lower() or str(z.get("meshName", "")).to_lower() == zone_name.to_lower():
 			if not visible_state and not bool(z.get("removable", true)): return false
-			var mesh := find_child(str(z.get("meshName", "")), true, false) as Node3D
-			if mesh != null: mesh.visible = visible_state; return true
+			slot_key = str(z.get("slot", zone_name)); target_name = str(z.get("meshName", zone_name)); break
+	for cand in [_part_name(zone_name), _part_name(slot_key), target_name, zone_name]:
+		var node := find_child(cand, true, false) as Node3D
+		if node != null:
+			node.visible = visible_state
+			if _toggle_descendant_meshes(node, visible_state) > 0: return true
 	return false
+func set_wardrobe_slot(slot_name: String, visible_state: bool) -> bool: return set_wardrobe_zone_visible(slot_name, visible_state)
 "#, wx = physics.wind[0], wy = physics.wind[1], wz = physics.wind[2]))
 }
 
 pub fn render_ue5_physics_manifest(asset_name: &str, physics: &CharacterPhysicsIr, wardrobe: &WardrobeZoneManifest) -> T2aResult<String> {
     let cloth_chaos: Vec<_> = physics.cloth_specs.iter().map(|c| {
-        let [weight, bend, stretch, damp] = c.fabric.params();
-        json!({
-            "meshName": c.mesh_name, "fabric": c.fabric, "layerOrder": c.layer_order,
-            "clearanceCm": c.clearance_m * 100.0, "iterations": c.iterations,
-            "chaosConfig": { "density": weight, "bendingStiffness": bend, "edgeStiffness": stretch, "dampingCoefficient": damp }
-        })
+        let [w, b, s, d] = c.fabric.params();
+        json!({ "meshName": c.mesh_name, "fabric": c.fabric, "layerOrder": c.layer_order, "clearanceCm": c.clearance_m * 100.0, "iterations": c.iterations,
+            "chaosConfig": { "density": w, "bendingStiffness": b, "edgeStiffness": s, "dampingCoefficient": d } })
     }).collect();
-    let manifest = json!({
-        "schemaVersion": physics.schema_version, "assetName": asset_name, "coordinateScaleCm": 100.0,
-        "wind": physics.wind, "springs": physics.springs, "colliders": physics.colliders,
-        "colliderGroups": physics.collider_groups, "clothSpecs": cloth_chaos,
-        "jiggleZones": physics.jiggle_zones, "wardrobe": wardrobe
-    });
-    Ok(serde_json::to_string_pretty(&manifest)?)
+    Ok(serde_json::to_string_pretty(&json!({
+        "schemaVersion": physics.schema_version, "assetName": asset_name, "coordinateScaleCm": 100.0, "wind": physics.wind,
+        "springs": physics.springs, "colliders": physics.colliders, "colliderGroups": physics.collider_groups,
+        "clothSpecs": cloth_chaos, "jiggleZones": physics.jiggle_zones, "wardrobe": wardrobe
+    }))?)
 }
 
 pub fn render_ue5_physics_import_script(asset_name: &str) -> String {
     format!(
-r#"import json, os, unreal
-
+r#"import json, math, os
 ASSET_NAME = "{asset_name}"
-
-def run_physics_setup(dest_root="/Game/Three2Asset"):
-    manifest_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "t2a_ue5_physics_manifest.json")
-    with open(manifest_path, "r", encoding="utf-8") as fh:
-        data = json.load(fh)
+def build_collision_elem(collider, scale_cm, ue):
+    off = [float(v) * scale_cm for v in collider.get("offset", [0.0, 0.0, 0.0])]; rad = float(collider.get("radius", 0.05)) * scale_cm
+    if collider.get("shape") == "capsule":
+        tail = [float(v) * scale_cm for v in collider.get("tail", [0.0, 0.0, 0.0])]
+        elem = (getattr(ue, "KSphylElem", None) or getattr(ue, "SphylElem"))()
+        elem.center = ue.Vector((off[0] + tail[0]) * 0.5, (off[1] + tail[1]) * 0.5, (off[2] + tail[2]) * 0.5); elem.radius = rad; elem.length = math.dist(off, tail); elem.name = collider["name"]
+        return ("sphyl", elem)
+    elem = (getattr(ue, "KSphereElem", None) or getattr(ue, "SphereElem"))(); elem.center = ue.Vector(off[0], off[1], off[2]); elem.radius = rad; elem.name = collider["name"]
+    return ("sphere", elem)
+def apply_physics_to_assets(data, skeletal_mesh, physics_asset, ue):
+    if skeletal_mesh is None: raise RuntimeError(f"[Three2Asset] SkeletalMesh not found for {{ASSET_NAME}}")
     scale = float(data.get("coordinateScaleCm", 100.0))
-    skeletal_mesh = unreal.EditorAssetLibrary.load_asset(f"{{dest_root}}/{{ASSET_NAME}}")
-    summary = {{
-        "asset": ASSET_NAME, "loadedSkeletalMesh": skeletal_mesh is not None,
-        "springChains": len(data.get("springs", [])),
-        "collidersCm": [{{"name": c["name"], "bone": c["boneName"], "radiusCm": c["radius"] * scale}} for c in data.get("colliders", [])],
-        "clothSpecs": len(data.get("clothSpecs", [])),
-        "wardrobeSlots": len(data.get("wardrobe", {{}}).get("zones", [])),
-    }}
-    unreal.log(f"[Three2Asset] UE5 physics manifest applied: {{json.dumps(summary)}}")
-    return summary
-
-if __name__ == "__main__":
-    run_physics_setup()
+    if physics_asset is None and hasattr(skeletal_mesh, "get_editor_property"): physics_asset = skeletal_mesh.get_editor_property("physics_asset")
+    expected_cols = data.get("colliders", []); applied_colliders = 0
+    if expected_cols:
+        if physics_asset is None: raise RuntimeError(f"[Three2Asset] PhysicsAsset missing on {{ASSET_NAME}}")
+        setups = list(physics_asset.get_editor_property("skeletal_body_setups") or []); by_bone = {{str(s.get_editor_property("bone_name")).lower(): s for s in setups}}
+        for col in expected_cols:
+            bkey = col["boneName"].lower(); body = by_bone.get(bkey)
+            if body is None and hasattr(ue, "SkeletalBodySetup"):
+                body = ue.SkeletalBodySetup(); body.set_editor_property("bone_name", col["boneName"]); setups.append(body); by_bone[bkey] = body
+            if body is None: continue
+            agg = body.get_editor_property("agg_geom"); kind, elem = build_collision_elem(col, scale, ue)
+            (agg.sphyl_elems if kind == "sphyl" else agg.sphere_elems).append(elem); body.set_editor_property("agg_geom", agg); applied_colliders += 1
+        physics_asset.set_editor_property("skeletal_body_setups", setups)
+    applied_tags = 0
+    if hasattr(ue.EditorAssetLibrary, "set_metadata_tag"):
+        for key, field in [("T2A.Springs", "springs"), ("T2A.ClothSpecs", "clothSpecs"), ("T2A.Wardrobe", "wardrobe"), ("T2A.Wind", "wind")]:
+            if data.get(field): ue.EditorAssetLibrary.set_metadata_tag(skeletal_mesh, key, json.dumps(data[field])); applied_tags += 1
+    if (expected_cols and applied_colliders == 0) or (applied_colliders == 0 and applied_tags == 0): raise RuntimeError(f"[Three2Asset] Zero UE5 physics colliders/tags applied to {{ASSET_NAME}}")
+    if hasattr(ue.EditorAssetLibrary, "save_loaded_asset"):
+        ue.EditorAssetLibrary.save_loaded_asset(skeletal_mesh)
+        if physics_asset is not None: ue.EditorAssetLibrary.save_loaded_asset(physics_asset)
+    summary = {{"asset": ASSET_NAME, "appliedColliders": applied_colliders, "appliedTags": applied_tags, "springChains": len(data.get("springs", [])), "clothSpecs": len(data.get("clothSpecs", [])), "wardrobeSlots": len(data.get("wardrobe", {{}}).get("zones", []))}}
+    ue.log(f"[Three2Asset] UE5 physics applied: {{json.dumps(summary)}}"); return summary
+def run_physics_setup(dest_root="/Game/Three2Asset", ue=None, manifest_path=None):
+    if ue is None: import unreal as ue
+    mpath = manifest_path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "t2a_ue5_physics_manifest.json")
+    with open(mpath, "r", encoding="utf-8") as fh: data = json.load(fh)
+    return apply_physics_to_assets(data, ue.EditorAssetLibrary.load_asset(f"{{dest_root}}/{{ASSET_NAME}}"), ue.EditorAssetLibrary.load_asset(f"{{dest_root}}/{{ASSET_NAME}}_PhysicsAsset"), ue)
+if __name__ == "__main__": run_physics_setup()
 "#)
 }
 
 pub fn render_web_tiny_nedo_runtime(
-    asset_name: &str,
-    physics: &CharacterPhysicsIr,
-    wardrobe: &WardrobeZoneManifest,
-    nedo_payload: Option<&TinyNedoWebGpuPayload>,
+    asset_name: &str, physics: &CharacterPhysicsIr, wardrobe: &WardrobeZoneManifest, nedo_payload: Option<&TinyNedoWebGpuPayload>,
 ) -> T2aResult<String> {
-    let phys_json = serde_json::to_string(physics)?;
-    let ward_json = serde_json::to_string(wardrobe)?;
+    let (phys_json, ward_json) = (serde_json::to_string(physics)?, serde_json::to_string(wardrobe)?);
     let payload_json = match nedo_payload { Some(p) => serde_json::to_string(p)?, None => "null".into() };
     Ok(format!(
-r#"export const ASSET_NAME = "{asset_name}";
-export const T2A_PHYSICS_IR = {phys_json};
-export const T2A_WARDROBE_MANIFEST = {ward_json};
-export const T2A_TINY_NEDO_PAYLOAD = {payload_json};
-
-export const TINY_NEDO_WGSL = `
-struct Params {{ dt: f32, clearance: f32, stretchK: f32, damping: f32, gravity: vec4<f32>, wind: vec4<f32> }};
-@group(0) @binding(0) var<storage, read_write> pos: array<vec4<f32>>;
-@group(0) @binding(1) var<storage, read_write> vel: array<vec4<f32>>;
-@group(0) @binding(2) var<uniform> params: Params;
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {{
-  let i = gid.x;
-  if (i >= arrayLength(&pos) || pos[i].w > 0.5) {{ return; }}
-  let v = (vel[i].xyz + (params.gravity.xyz + params.wind.xyz) * params.dt) * (1.0 - params.damping);
-  vel[i] = vec4<f32>(v, 0.0);
-  pos[i] = vec4<f32>(pos[i].xyz + v * params.dt, 0.0);
-}}`;
-
+r#"export const ASSET_NAME = "{asset_name}", T2A_PHYSICS_IR = {phys_json}, T2A_WARDROBE_MANIFEST = {ward_json}, T2A_TINY_NEDO_PAYLOAD = {payload_json};
+export const TINY_NEDO_WGSL = `struct Params {{ dt: f32, clearance: f32, stretchK: f32, damping: f32, particleCount: u32, edgeCount: u32, colliderCount: u32, iterations: u32, gravity: vec4<f32>, wind: vec4<f32> }};
+struct Edge {{ a: u32, b: u32, restLen: f32, pad: f32 }}; struct Collider {{ pointA: vec4<f32>, pointB: vec4<f32> }};
+@group(0) @binding(0) var<storage, read_write> pos: array<vec4<f32>>; @group(0) @binding(1) var<storage, read_write> prevPos: array<vec4<f32>>; @group(0) @binding(2) var<storage, read_write> vel: array<vec4<f32>>;
+@group(0) @binding(3) var<storage, read> edges: array<Edge>; @group(0) @binding(4) var<storage, read> colliders: array<Collider>; @group(0) @binding(5) var<uniform> params: Params;
+@compute @workgroup_size(64) fn integrate(@builtin(global_invocation_id) gid: vec3<u32>) {{ let i = gid.x; if (i >= params.particleCount) {{ return; }} prevPos[i] = pos[i]; if (pos[i].w > 0.5) {{ return; }} let v = (vel[i].xyz + (params.gravity.xyz + params.wind.xyz) * params.dt) * (1.0 - params.damping); pos[i] = vec4<f32>(pos[i].xyz + v * params.dt, 0.0); }}
+@compute @workgroup_size(64) fn relax_constraints(@builtin(global_invocation_id) gid: vec3<u32>) {{
+  let i = gid.x; if (i >= params.particleCount || pos[i].w > 0.5) {{ return; }} var p = pos[i].xyz; var corr = vec3<f32>(0.0); var deg = 0.0;
+  for (var e = 0u; e < params.edgeCount; e = e + 1u) {{ let ed = edges[e]; if (ed.a == i || ed.b == i) {{ let dvec = pos[select(ed.a, ed.b, ed.a == i)].xyz - p; let dist = max(length(dvec), 1e-6); corr = corr + dvec * ((dist - ed.restLen) / dist); deg = deg + 1.0; }} }}
+  if (deg > 0.0) {{ p = p + (corr / deg) * (0.5 * params.stretchK); }}
+  for (var c = 0u; c < params.colliderCount; c = c + 1u) {{ let col = colliders[c]; let a = col.pointA.xyz; let ab = col.pointB.xyz - a; let ab2 = dot(ab, ab); let t = select(0.0, clamp(dot(p - a, ab) / max(ab2, 1e-8), 0.0, 1.0), col.pointB.w > 0.5 && ab2 > 1e-8); let closest = a + ab * t; let diff = p - closest; let dist = length(diff); let minR = col.pointA.w + params.clearance; if (dist < minR) {{ p = closest + select(vec3<f32>(0.0, 1.0, 0.0), diff / dist, dist > 1e-6) * minR; }} }}
+  pos[i] = vec4<f32>(p, 0.0);
+}}
+@compute @workgroup_size(64) fn finalize_vel(@builtin(global_invocation_id) gid: vec3<u32>) {{ let i = gid.x; if (i >= params.particleCount || pos[i].w > 0.5) {{ return; }} vel[i] = vec4<f32>(((pos[i].xyz - prevPos[i].xyz) / max(params.dt, 1e-5)) * max(0.65, 1.0 - params.damping), 0.0); }}`;
+export function createTinyNedoWebGpuDispatcher(device, payload = T2A_TINY_NEDO_PAYLOAD) {{
+  if (!device || !payload) throw new Error("WebGPU device and TinyNedo payload required");
+  const n = Math.max(1, payload.particles.length), pinSet = new Set(payload.pins || []), pArr = new Float32Array(n * 4); payload.particles.forEach((p, i) => pArr.set([p[0], p[1], p[2], pinSet.has(i) ? 1 : 0], i * 4));
+  const eCount = payload.stretchEdges.length, eBuf = new ArrayBuffer(Math.max(1, eCount) * 16), eU32 = new Uint32Array(eBuf), eF32 = new Float32Array(eBuf); payload.stretchEdges.forEach(([a, b], i) => {{ eU32[i * 4] = a; eU32[i * 4 + 1] = b; eF32[i * 4 + 2] = payload.restEdgeLengths[i]; }});
+  const cCount = payload.colliders.length, cArr = new Float32Array(Math.max(1, cCount) * 8); payload.colliders.forEach((c, i) => cArr.set([c.pointA[0], c.pointA[1], c.pointA[2], c.radius, c.pointB[0], c.pointB[1], c.pointB[2], c.shape === "capsule" ? 1 : 0], i * 8));
+  const mkBuf = (bytes, usage, init) => {{ const b = device.createBuffer({{ size: Math.max(16, bytes), usage }}); if (init) device.queue.writeBuffer(b, 0, init); return b; }};
+  const S = 0x80 | 0x08 | 0x04, posBuffer = mkBuf(pArr.byteLength, S, pArr), prevBuffer = mkBuf(pArr.byteLength, S, pArr), velBuffer = mkBuf(pArr.byteLength, S, null), edgeBuffer = mkBuf(eBuf.byteLength, S, eBuf), colBuffer = mkBuf(cArr.byteLength, S, cArr), paramsBuffer = mkBuf(64, 0x40 | 0x08, null);
+  const mod = device.createShaderModule({{ code: TINY_NEDO_WGSL }}), bgl = device.createBindGroupLayout({{ entries: [0, 1, 2, 3, 4, 5].map((binding) => ({{ binding, visibility: 4, buffer: {{ type: binding === 5 ? "uniform" : binding < 3 ? "storage" : "read-only-storage" }} }})) }});
+  const layout = device.createPipelineLayout({{ bindGroupLayouts: [bgl] }}), [pInt, pRelax, pVel] = ["integrate", "relax_constraints", "finalize_vel"].map((entryPoint) => device.createComputePipeline({{ layout, compute: {{ module: mod, entryPoint }} }}));
+  const bg = device.createBindGroup({{ layout: bgl, entries: [posBuffer, prevBuffer, velBuffer, edgeBuffer, colBuffer, paramsBuffer].map((buffer, binding) => ({{ binding, resource: {{ buffer }} }})) }}), groups = Math.ceil(n / 64), iters = Math.max(2, payload.iterations || 6);
+  return {{ posBuffer, velBuffer, dispatch(dt = 1 / 60, wind = T2A_PHYSICS_IR.wind) {{
+    const uBuf = new ArrayBuffer(64), uf = new Float32Array(uBuf), uu = new Uint32Array(uBuf);
+    uf[0] = dt; uf[1] = payload.clearanceM || 0.004; uf[2] = payload.fabricParams[2]; uf[3] = payload.fabricParams[3]; uu[4] = payload.particles.length; uu[5] = eCount; uu[6] = cCount; uu[7] = iters; uf.set([0, -9.81, 0, 0, wind[0], wind[1], wind[2], 0], 8);
+    device.queue.writeBuffer(paramsBuffer, 0, uBuf); const enc = device.createCommandEncoder(), run = (pipe) => {{ const pass = enc.beginComputePass(); pass.setPipeline(pipe); pass.setBindGroup(0, bg); pass.dispatchWorkgroups(groups); pass.end(); }};
+    run(pInt); for (let it = 0; it < iters; it++) run(pRelax); run(pVel); device.queue.submit([enc.finish()]);
+  }}, destroy() {{ [posBuffer, prevBuffer, velBuffer, edgeBuffer, colBuffer, paramsBuffer].forEach((b) => b.destroy?.()); }} }};
+}}
+function walkNodes(root, fn) {{ if (!root) return; if (typeof root.traverse === "function") {{ root.traverse(fn); return; }} fn(root); if (Array.isArray(root.children)) for (const c of root.children) walkNodes(c, fn); }}
+function findGarmentMesh(rootOrMesh, meshName) {{
+  if (!rootOrMesh) return null; if (rootOrMesh.isMesh && rootOrMesh.geometry?.attributes?.position) return rootOrMesh;
+  const lc = (meshName || "").toLowerCase(); let exact = null, partFb = null;
+  walkNodes(rootOrMesh, (n) => {{ const nm = (n.name || "").toLowerCase(); if (n.isMesh && n.geometry?.attributes?.position && (nm === lc || nm === `${{lc}}_mesh`)) exact = exact || n; if (nm === lc && !n.isMesh) walkNodes(n, (d) => {{ if (d.isMesh && d.geometry?.attributes?.position) exact = exact || d; }}); if (nm === "t2a_part_bottom" || nm === "t2a_part_outerwear") walkNodes(n, (d) => {{ if (d.isMesh && d.geometry?.attributes?.position) partFb = partFb || d; }}); }});
+  return exact || partFb;
+}}
 export class TinyNedoClothRuntime {{
-  constructor(payload = T2A_TINY_NEDO_PAYLOAD) {{
-    this.payload = payload;
-    this.pos = payload ? payload.particles.map((p) => [p[0], p[1], p[2]]) : [];
-    this.vel = this.pos.map(() => [0, 0, 0]);
-    this.pins = new Set(payload ? payload.pins : []);
+  constructor(payload = T2A_TINY_NEDO_PAYLOAD, target = null) {{ this.payload = payload; this.restPos = payload ? payload.particles.map((p) => [p[0], p[1], p[2]]) : []; this.pos = this.restPos.map((p) => [p[0], p[1], p[2]]); this.vel = this.pos.map(() => [0, 0, 0]); this.pins = new Set(payload ? payload.pins : []); this.boundMesh = null; this.vertexMap = null; if (target) this.bindMesh(target); }}
+  bindMesh(rootOrMesh, meshName = this.payload?.meshName) {{
+    const mesh = findGarmentMesh(rootOrMesh, meshName); if (!mesh || !this.payload) return null;
+    const pa = mesh.geometry.attributes.position, vc = pa.count ?? Math.floor(pa.array.length / 3), v2p = this.payload.vertexToParticle; this.boundMesh = mesh;
+    if (Array.isArray(v2p) && v2p.length === vc) this.vertexMap = {{ mode: "direct", map: v2p }};
+    else if (this.pos.length === vc) this.vertexMap = {{ mode: "direct", map: Array.from({{ length: vc }}, (_, i) => i) }};
+    else {{ const base = [], map = []; for (let i = 0; i < vc; i++) {{ const x = pa.getX ? pa.getX(i) : pa.array[i * 3], y = pa.getY ? pa.getY(i) : pa.array[i * 3 + 1], z = pa.getZ ? pa.getZ(i) : pa.array[i * 3 + 2]; let best = 0, bestD = Infinity; for (let p = 0; p < this.restPos.length; p++) {{ const rp = this.restPos[p], d = (x - rp[0]) ** 2 + (y - rp[1]) ** 2 + (z - rp[2]) ** 2; if (d < bestD) {{ bestD = d; best = p; }} }} base.push([x, y, z]); map.push(best); }} this.vertexMap = {{ mode: "delta", map, base }}; }}
+    return mesh;
   }}
-  step(dt = 1 / 60, wind = T2A_PHYSICS_IR.wind) {{
-    if (!this.payload) return this.pos;
-    const [weight, , stretch, damp] = this.payload.fabricParams;
-    const prev = this.pos.map((p) => [p[0], p[1], p[2]]);
-    for (let i = 0; i < this.pos.length; i++) {{
-      if (this.pins.has(i)) continue;
-      this.pos[i][0] += this.vel[i][0] * dt + wind[0] * (1.1 - 0.5 * weight) * dt * dt;
-      this.pos[i][1] += this.vel[i][1] * dt - 9.81 * (0.65 + 0.55 * weight) * dt * dt;
-      this.pos[i][2] += this.vel[i][2] * dt + wind[2] * (1.1 - 0.5 * weight) * dt * dt;
-    }}
+  applyToMesh(target = this.boundMesh) {{
+    const mesh = target?.isMesh ? target : this.boundMesh || this.bindMesh(target); if (!mesh || !this.vertexMap) return 0;
+    const pa = mesh.geometry.attributes.position, count = this.vertexMap.map.length;
+    for (let i = 0; i < count; i++) {{ const pi = this.vertexMap.map[i], p = this.pos[pi], rp = this.restPos[pi], [x, y, z] = this.vertexMap.mode === "direct" ? p : [this.vertexMap.base[i][0] + p[0] - rp[0], this.vertexMap.base[i][1] + p[1] - rp[1], this.vertexMap.base[i][2] + p[2] - rp[2]]; if (typeof pa.setXYZ === "function") pa.setXYZ(i, x, y, z); else {{ pa.array[i * 3] = x; pa.array[i * 3 + 1] = y; pa.array[i * 3 + 2] = z; }} }}
+    pa.needsUpdate = true; mesh.geometry.computeVertexNormals?.(); return count;
+  }}
+  step(dt = 1 / 60, wind = T2A_PHYSICS_IR.wind, target = this.boundMesh) {{
+    if (!this.payload) return this.pos; const [weight, , stretch, damp] = this.payload.fabricParams, prev = this.pos.map((p) => [p[0], p[1], p[2]]);
+    for (let i = 0; i < this.pos.length; i++) if (!this.pins.has(i)) {{ this.pos[i][0] += this.vel[i][0] * dt + wind[0] * (1.1 - 0.5 * weight) * dt * dt; this.pos[i][1] += this.vel[i][1] * dt - 9.81 * (0.65 + 0.55 * weight) * dt * dt; this.pos[i][2] += this.vel[i][2] * dt + wind[2] * (1.1 - 0.5 * weight) * dt * dt; }}
     for (let it = 0; it < Math.max(2, this.payload.iterations || 6); it++) {{
-      for (let e = 0; e < this.payload.stretchEdges.length; e++) {{
-        const [a, b] = this.payload.stretchEdges[e], rest = this.payload.restEdgeLengths[e];
-        const dx = this.pos[b][0] - this.pos[a][0], dy = this.pos[b][1] - this.pos[a][1], dz = this.pos[b][2] - this.pos[a][2];
-        const d = Math.hypot(dx, dy, dz) || 1e-6, corr = 0.35 * stretch * (d - rest) / d;
-        if (!this.pins.has(a)) {{ this.pos[a][0] += dx * corr; this.pos[a][1] += dy * corr; this.pos[a][2] += dz * corr; }}
-        if (!this.pins.has(b)) {{ this.pos[b][0] -= dx * corr; this.pos[b][1] -= dy * corr; this.pos[b][2] -= dz * corr; }}
-      }}
-      for (let i = 0; i < this.pos.length; i++) {{
-        if (this.pins.has(i)) continue;
-        for (const c of this.payload.colliders) {{
-          const [ax, ay, az] = c.pointA, abx = c.pointB[0] - ax, aby = c.pointB[1] - ay, abz = c.pointB[2] - az;
-          const ab2 = abx * abx + aby * aby + abz * abz;
-          const t = c.shape === "capsule" && ab2 > 1e-12 ? Math.max(0, Math.min(1, ((this.pos[i][0] - ax) * abx + (this.pos[i][1] - ay) * aby + (this.pos[i][2] - az) * abz) / ab2)) : 0;
-          const cx = ax + abx * t, cy = ay + aby * t, cz = az + abz * t;
-          const dx = this.pos[i][0] - cx, dy = this.pos[i][1] - cy, dz = this.pos[i][2] - cz;
-          const dist = Math.hypot(dx, dy, dz) || 1e-6, minR = c.radius + this.payload.clearanceM;
-          if (dist < minR) {{ this.pos[i][0] = cx + (dx / dist) * minR; this.pos[i][1] = cy + (dy / dist) * minR; this.pos[i][2] = cz + (dz / dist) * minR; }}
-        }}
-      }}
+      for (let e = 0; e < this.payload.stretchEdges.length; e++) {{ const [a, b] = this.payload.stretchEdges[e], rest = this.payload.restEdgeLengths[e], dx = this.pos[b][0] - this.pos[a][0], dy = this.pos[b][1] - this.pos[a][1], dz = this.pos[b][2] - this.pos[a][2], d = Math.hypot(dx, dy, dz) || 1e-6, corr = 0.35 * stretch * (d - rest) / d; if (!this.pins.has(a)) {{ this.pos[a][0] += dx * corr; this.pos[a][1] += dy * corr; this.pos[a][2] += dz * corr; }} if (!this.pins.has(b)) {{ this.pos[b][0] -= dx * corr; this.pos[b][1] -= dy * corr; this.pos[b][2] -= dz * corr; }} }}
+      for (let i = 0; i < this.pos.length; i++) if (!this.pins.has(i)) for (const c of this.payload.colliders) {{ const [ax, ay, az] = c.pointA, abx = c.pointB[0] - ax, aby = c.pointB[1] - ay, abz = c.pointB[2] - az, ab2 = abx * abx + aby * aby + abz * abz, t = c.shape === "capsule" && ab2 > 1e-12 ? Math.max(0, Math.min(1, ((this.pos[i][0] - ax) * abx + (this.pos[i][1] - ay) * aby + (this.pos[i][2] - az) * abz) / ab2)) : 0, cx = ax + abx * t, cy = ay + aby * t, cz = az + abz * t, dx = this.pos[i][0] - cx, dy = this.pos[i][1] - cy, dz = this.pos[i][2] - cz, dist = Math.hypot(dx, dy, dz) || 1e-6, minR = c.radius + this.payload.clearanceM; if (dist < minR) {{ this.pos[i][0] = cx + (dx / dist) * minR; this.pos[i][1] = cy + (dy / dist) * minR; this.pos[i][2] = cz + (dz / dist) * minR; }} }}
     }}
-    const keep = Math.max(0.65, 1.0 - damp);
-    for (let i = 0; i < this.pos.length; i++) if (!this.pins.has(i))
-      this.vel[i] = [(this.pos[i][0] - prev[i][0]) / dt * keep, (this.pos[i][1] - prev[i][1]) / dt * keep, (this.pos[i][2] - prev[i][2]) / dt * keep];
-    return this.pos;
+    const keep = Math.max(0.65, 1.0 - damp); for (let i = 0; i < this.pos.length; i++) if (!this.pins.has(i)) this.vel[i] = [(this.pos[i][0] - prev[i][0]) / dt * keep, (this.pos[i][1] - prev[i][1]) / dt * keep, (this.pos[i][2] - prev[i][2]) / dt * keep];
+    if (target) {{ if (!this.boundMesh || target !== this.boundMesh) this.bindMesh(target); this.applyToMesh(this.boundMesh); }} return this.pos;
   }}
 }}
-
-export function applyWardrobeSlot(rootObject3D, slotName, visible) {{
-  const entry = T2A_WARDROBE_MANIFEST.zones.find((z) => z.slot === slotName);
-  if (!entry || (!visible && !entry.removable)) return false;
-  const target = rootObject3D?.getObjectByName?.(entry.meshName);
-  if (!target) return false;
-  target.visible = Boolean(visible);
-  return true;
+export function setWardrobeZoneVisible(rootObject3D, zone, visible) {{
+  if (!rootObject3D || !zone) return 0; const zLow = String(zone).toLowerCase(), entry = T2A_WARDROBE_MANIFEST.zones.find((z) => z.slot.toLowerCase() === zLow || z.meshName.toLowerCase() === zLow);
+  if (entry && !visible && !entry.removable) return 0;
+  const toPart = (s) => {{ const k = String(s).toLowerCase(); return k.startsWith("t2a_part_") ? k : (k === "hair_style" ? "t2a_part_hair" : `t2a_part_${{k}}`); }};
+  const targets = new Set([toPart(zLow), zLow]); if (entry?.slot) targets.add(toPart(entry.slot)); if (entry?.meshName) targets.add(entry.meshName.toLowerCase());
+  const toggled = new Set(); walkNodes(rootObject3D, (n) => {{ if (targets.has((n.name || "").toLowerCase())) {{ n.visible = Boolean(visible); walkNodes(n, (d) => {{ if (d.isMesh) {{ d.visible = Boolean(visible); toggled.add(d); }} }}); }} }});
+  if (toggled.size === 0 && entry?.meshName) {{ const pfx = entry.meshName.toLowerCase(); walkNodes(rootObject3D, (n) => {{ if (n.isMesh && (n.name || "").toLowerCase().startsWith(pfx)) {{ n.visible = Boolean(visible); toggled.add(n); }} }}); }}
+  return toggled.size;
 }}
+export function applyWardrobeSlot(rootObject3D, slotName, visible) {{ return setWardrobeZoneVisible(rootObject3D, slotName, visible) > 0; }}
 "#))
 }
 
-pub fn render_physics_script_bundle(
-    asset_name: &str,
-    physics: &CharacterPhysicsIr,
-    wardrobe: &WardrobeZoneManifest,
-    nedo_payload: Option<&TinyNedoWebGpuPayload>,
-) -> T2aResult<PhysicsScriptBundle> {
+pub fn render_physics_script_bundle(asset_name: &str, physics: &CharacterPhysicsIr, wardrobe: &WardrobeZoneManifest, nedo_payload: Option<&TinyNedoWebGpuPayload>) -> T2aResult<PhysicsScriptBundle> {
     Ok(PhysicsScriptBundle {
         unity_physics_setup_cs: render_unity_physics_setup(asset_name, physics)?,
         unity_wardrobe_controller_cs: render_unity_wardrobe_controller(asset_name, wardrobe)?,
@@ -344,12 +337,9 @@ pub fn render_physics_script_bundle(
 pub fn write_physics_script_bundle(out_dir: &Path, bundle: &PhysicsScriptBundle) -> T2aResult<Vec<PathBuf>> {
     fs::create_dir_all(out_dir)?;
     let files = [
-        ("T2A_PhysicsSetup.cs", &bundle.unity_physics_setup_cs),
-        ("T2A_WardrobeController.cs", &bundle.unity_wardrobe_controller_cs),
-        ("t2a_physics_setup.gd", &bundle.godot_physics_setup_gd),
-        ("t2a_ue5_physics_manifest.json", &bundle.ue5_physics_manifest_json),
-        ("t2a_ue5_physics_import.py", &bundle.ue5_physics_import_py),
-        ("t2a_tiny_nedo_runtime.mjs", &bundle.web_tiny_nedo_runtime_mjs),
+        ("T2A_PhysicsSetup.cs", &bundle.unity_physics_setup_cs), ("T2A_WardrobeController.cs", &bundle.unity_wardrobe_controller_cs),
+        ("t2a_physics_setup.gd", &bundle.godot_physics_setup_gd), ("t2a_ue5_physics_manifest.json", &bundle.ue5_physics_manifest_json),
+        ("t2a_ue5_physics_import.py", &bundle.ue5_physics_import_py), ("t2a_tiny_nedo_runtime.mjs", &bundle.web_tiny_nedo_runtime_mjs),
     ];
     let mut written = Vec::with_capacity(files.len());
     for (name, content) in files { let path = out_dir.join(name); fs::write(&path, content)?; written.push(path); }

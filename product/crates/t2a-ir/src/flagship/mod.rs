@@ -238,6 +238,8 @@ pub fn interpret_flagship(prompt: &str) -> FlagshipSpec {
     }
     let colors = match preset {
         "cyber_shrine" => Some(["#9f2b2d", "#243e59", "#e5b95b"]),
+        "cutaway_brick" => Some(["#af5034", "#c4a484", "#e9ad74"]),
+        "forest_floor" => Some(["#817567", "#4d3025", "#729139"]),
         "mossy_cobblestone" => Some(["#5c666d", "#2c2722", "#66853c"]),
         _ if s.art_style != "anime" => Some(["#185066", "#202839", "#f5b55c"]),
         _ => None,

@@ -11,7 +11,7 @@ function buildFlagshipCategory(c) {
   const glow = finish(c, cyber ? "#57ffec" : "#ffae61", "glow");
   const warm = finish(c, "#ffb254", "glow"), timber = finish(c, "#723229", "matte");
   const floor = part(c, "Floor"), walls = part(c, "Facade"), eaves = part(c, "Roof");
-  const door = part(c, "Door_Main", [-.87, .62, 2.33]), lights = part(c, "Lanterns");
+  const door = part(c, "Door_Main", [-.87, .64, 2.33]), lights = part(c, "Lanterns");
   const box = (group, name, at, size, mat) => put(c, group, name, bevel(c, at, size, .1, 16), mat);
   const column = (group, name, x, z, rows, mat, n = 16) =>
     put(c, group, name, loftClosed(c, rows.map(([y, r]) => [x, y, z, r, r]), n), mat);
@@ -42,7 +42,25 @@ function buildFlagshipCategory(c) {
     if (detailed) box(floor, "Nosing" + i, [0, .156 * (i + 1) - .035, 4.706 - .32 * i], [4.05 - .13 * i, .033, .025], bronze);
   }
   box(walls, "RearWall", [0, (level + .62) / 2, -2.23], [7.14, level - .62, .22], panels);
-  const doorway = level - .85;
+  if (cyber) {
+    box(walls, "RearCornice", [0, level - .15, -2.39], [7.74, .24, .36], frame);
+    box(walls, "RearDrip", [0, level - .27, -2.51], [7.78, .053, .16], bronze);
+    box(walls, "RearSill", [0, .81, -2.39], [7.18, .22, .24], dark);
+    for (let i = -8; i <= 8; i++) {
+      const post = i % 4 === 0;
+      box(walls, "RearLattice" + i, [i * .438, 1.95, -2.38], [post ? .132 : .056, 2.26, post ? .22 : .123], post ? frame : timber);
+      if (post) box(walls, "RearInlay" + i, [i * .438, 1.96, -2.491], [.023, 1.81, .014], bronze);
+    }
+    for (const h of [.98, 1.34, 2.54, 2.91]) box(walls, "Rail" + h, [0, h, -2.414], [7.12, .062, .12], frame);
+    for (let i = -2; i < 2; i++) {
+      const cx = (i + .5) * 1.752;
+      box(walls, "RearScreen" + i, [cx, 1.95, -2.349], [1.62, 2.11, .036], glass);
+      for (const d of [-1, 1]) beam(walls, "RearCrest" + i + d, [[cx, 1.36, -2.466],
+        [cx + .479 * d, 1.94, -2.466], [cx, 2.52, -2.466]], .033, bronze);
+      box(walls, "RearLight" + i, [cx, 2.965, -2.43], [1.48, .022, .063], glow);
+    }
+  }
+  const doorway = level - .87;
   box(door, "InsetLeaf", [.87, doorway * .5, 0], [1.74, doorway, .16], frame);
   box(door, "InnerPanel", [.87, doorway * .5, .086], [1.45, doorway - .32, .064], dark);
   for (const d of [-1, 1]) {

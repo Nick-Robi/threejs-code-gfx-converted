@@ -7,84 +7,14 @@ pub use crate::camera::OrbitCamera;
 use crate::color::encode_rgba8_png;
 use crate::device::GpuContext;
 use crate::glb_loader::{load_glb_bytes, LoadedGlbScene, MeshVertex};
-use crate::skeleton_overlay::{build_physics_overlay_vertices, build_skeleton_overlay_vertices, OverlayVertex};
+use crate::skeleton_overlay::{physics_vertices, posed_skeleton, build_skeleton_overlay_vertices, OverlayVertex};
+use crate::{hull_normals::HullNormals, ScenePose};
 use crate::viewport_pipelines::{GpuMaterial, SceneUniform, ViewportPipelines};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ShadingMode {
-    PbrNeutral = 0,
-    Wireframe = 1,
-    WorldNormal = 2,
-    FlatClay = 3,
-    MToonCel = 4,
-    PomHexTile = 5,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LightingPreset {
-    Studio = 0,
-    Daylight = 1,
-    Sunset = 2,
-    Night = 3,
-    Neon = 4,
-}
-
-impl LightingPreset {
-    pub const ALL: [Self; 5] = [Self::Studio, Self::Daylight, Self::Sunset, Self::Night, Self::Neon];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Studio => "Studio",
-            Self::Daylight => "Daylight",
-            Self::Sunset => "Sunset",
-            Self::Night => "Night",
-            Self::Neon => "Neon",
-        }
-    }
-
-    pub const fn clear_color(self) -> [f64; 4] {
-        match self {
-            Self::Studio => [0.043, 0.055, 0.078, 1.0],
-            Self::Daylight => [0.180, 0.280, 0.440, 1.0],
-            Self::Sunset => [0.160, 0.090, 0.140, 1.0],
-            Self::Night => [0.015, 0.022, 0.048, 1.0],
-            Self::Neon => [0.032, 0.018, 0.058, 1.0],
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ViewportRenderParams {
-    pub shading_mode: ShadingMode,
-    pub lighting_preset: LightingPreset,
-    pub show_grid: bool,
-    pub show_skeleton_xray: bool,
-    pub show_physics_overlay: bool,
-    pub xray_opacity: f32,
-    pub rim_strength: f32,
-    pub outline_strength: f32,
-    pub exposure: f32,
-    pub clear_color: [f64; 4],
-}
-
-impl Default for ViewportRenderParams {
-    fn default() -> Self {
-        Self {
-            shading_mode: ShadingMode::PbrNeutral,
-            lighting_preset: LightingPreset::Studio,
-            show_grid: true,
-            show_skeleton_xray: false,
-            show_physics_overlay: false,
-            xray_opacity: 0.92,
-            rim_strength: 1.0,
-            outline_strength: 0.75,
-            exposure: 1.0,
-            clear_color: LightingPreset::Studio.clear_color(),
-        }
-    }
-}
+pub use crate::viewport_options::{LightingPreset, ShadingMode, ViewportRenderParams};
 
 struct GpuPrimitive {
+    hull: HullNormals,
     vertex_buf: wgpu::Buffer,
     vertex_count: u32,
     index_buf: wgpu::Buffer,
@@ -110,6 +40,8 @@ pub struct ViewportRenderer {
     scene_bounds: Option<Box3Bounds>,
     skeleton_buf: Option<wgpu::Buffer>,
     skeleton_vertex_count: u32,
+    pose: Arc<ScenePose>,
+    physics: Option<CharacterPhysicsIr>,
     physics_buf: Option<wgpu::Buffer>,
     physics_vertex_count: u32,
 }
@@ -133,6 +65,7 @@ impl ViewportRenderer {
             device, queue, color_format, pipes, depth_target: None,
             materials: Vec::new(), primitives: Vec::new(), scene_bounds: None,
             skeleton_buf: None, skeleton_vertex_count: 0,
+            pose: Arc::default(), physics: None,
             physics_buf: None, physics_vertex_count: 0,
         }
     }
@@ -148,6 +81,7 @@ impl ViewportRenderer {
             .iter()
             .filter(|p| !p.vertices.is_empty() && !p.indices.is_empty())
             .map(|p| GpuPrimitive {
+                hull: HullNormals::new(&self.device, &p.vertices),
                 vertex_buf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("t2a-vp-vbuf"),
                     contents: bytemuck::cast_slice(&p.vertices),
@@ -163,6 +97,9 @@ impl ViewportRenderer {
                 material_index: p.material_index.min(self.materials.len().saturating_sub(1)),
             })
             .collect();
+        self.pose = scene.materials.first().and_then(|m| m.scene_pose.clone()).unwrap_or_default();
+        self.set_skeleton(None);
+        self.refresh_physics_overlay();
         self.scene_bounds = Some(scene.bounds);
         scene.bounds
     }
@@ -175,19 +112,25 @@ impl ViewportRenderer {
         let Some(prim) = self.primitives.get(prim_index) else { return; };
         let count = vertices.len().min(prim.vertex_count as usize);
         if count > 0 {
+            prim.hull.update(&self.queue, &vertices[..count]);
             self.queue.write_buffer(&prim.vertex_buf, 0, bytemuck::cast_slice(&vertices[..count]));
         }
     }
 
     pub fn set_skeleton(&mut self, skeleton: Option<&SkeletonIr>) {
-        let verts = skeleton.map(build_skeleton_overlay_vertices).unwrap_or_default();
+        let verts = skeleton.map(build_skeleton_overlay_vertices).unwrap_or_else(|| posed_skeleton(&self.pose));
         let (buf, count) = upload_overlay_buffer(&self.device, "t2a-vp-xray-vbuf", &verts);
         self.skeleton_buf = buf;
         self.skeleton_vertex_count = count;
     }
 
     pub fn set_physics_overlay(&mut self, physics: Option<&CharacterPhysicsIr>) {
-        let verts = physics.map(build_physics_overlay_vertices).unwrap_or_default();
+        self.physics = physics.cloned();
+        self.refresh_physics_overlay();
+    }
+
+    fn refresh_physics_overlay(&mut self) {
+        let verts = self.physics.as_ref().map(|p| physics_vertices(Some(&self.pose), p)).unwrap_or_default();
         let (buf, count) = upload_overlay_buffer(&self.device, "t2a-vp-phys-vbuf", &verts);
         self.physics_buf = buf;
         self.physics_vertex_count = count;
@@ -228,6 +171,12 @@ impl ViewportRenderer {
         self.ensure_depth(w, h);
         let depth_ref = &self.depth_target.as_ref().expect("depth target initialized").view;
         let eye = camera.eye_position();
+        let view_direction = (eye - glam::Vec3::from(camera.target)).normalize_or_zero();
+        let width_m = if params.outline_width_mm > 0. {
+            params.outline_width_mm * 0.001
+        } else {
+            params.outline_strength.max(0.) / 700.
+        };
         let grid_cell = if camera.distance > 18.0 { 4.0 } else if camera.distance > 6.0 { 1.0 } else { 0.5 };
         let uniform = SceneUniform {
             view_proj: camera.view_proj(w as f32 / h as f32).to_cols_array_2d(),
@@ -239,7 +188,8 @@ impl ViewportRenderer {
                 params.lighting_preset as u32,
             ],
             overlay_params: [params.xray_opacity.clamp(0.0, 1.0), 0.0, (camera.distance * 12.0).max(24.0), params.exposure.max(0.05)],
-            shading_params: [params.rim_strength.max(0.0), params.outline_strength.clamp(0.0, 2.0), 0.0, 0.0],
+            shading_params: [params.rim_strength.max(0.0), width_m, 0.0, 0.0],
+            ortho_view: view_direction.extend(f32::from(camera.orthographic)).to_array(),
         };
         self.queue.write_buffer(&self.pipes.scene_uniform_buf, 0, bytemuck::bytes_of(&uniform));
 
@@ -273,6 +223,16 @@ impl ViewportRenderer {
                 &self.pipes.opaque_pipe
             };
             self.draw_primitive(&mut pass, prim, pipe, &mat.bind_group);
+        }
+
+        if params.shading_mode == ShadingMode::MToonCel {
+            for prim in &self.primitives {
+                let mat = &self.materials[prim.material_index];
+                if width_m > 0. || mat.outline_width_m > 0. {
+                    pass.set_vertex_buffer(1, prim.hull.buffer.slice(..));
+                    self.draw_primitive(&mut pass, prim, &self.pipes.outline_pipe, &mat.bind_group);
+                }
+            }
         }
 
         if params.show_grid {

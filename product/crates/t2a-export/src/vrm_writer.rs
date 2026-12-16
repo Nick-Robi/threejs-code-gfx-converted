@@ -1,8 +1,13 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use t2a_types::{CharacterPhysicsIr, ColliderShapeKind, T2aError, T2aResult, VrmMtoonProfile};
+
+use crate::vrm_morphs::{
+    apply_mtoon_profiles, build_expressions, synthesize_vrm_face_morphs,
+    validate_vrm_expressions_and_mtoon,
+};
 
 pub const VRM1_REQUIRED_BONES: &[&str] = &[
     "hips", "spine", "head", "leftUpperLeg", "leftLowerLeg", "leftFoot",
@@ -26,11 +31,6 @@ pub const VRM1_HUMANOID_BONES: &[&str] = &[
     "rightMiddleProximal", "rightMiddleIntermediate", "rightMiddleDistal",
     "rightRingProximal", "rightRingIntermediate", "rightRingDistal",
     "rightLittleProximal", "rightLittleIntermediate", "rightLittleDistal",
-];
-
-const VRM1_EXPRESSION_PRESETS: &[&str] = &[
-    "happy", "angry", "sad", "relaxed", "surprised", "aa", "ih", "ou", "ee", "oh",
-    "blink", "blinkLeft", "blinkRight", "lookUp", "lookDown", "lookLeft", "lookRight", "neutral",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,24 +163,30 @@ fn resolve_node(name: &str, exact: &HashMap<String, usize>, norm: &HashMap<Strin
     exact.get(name).copied().or_else(|| norm.get(&normalize_bone_key(name)).copied())
 }
 
-fn build_expressions(root: &Value) -> Value {
-    let mut morph_map: HashMap<String, Vec<Value>> = HashMap::new();
-    if let (Some(nodes), Some(meshes)) = (root.get("nodes").and_then(Value::as_array), root.get("meshes").and_then(Value::as_array)) {
-        for (n_idx, node) in nodes.iter().enumerate() {
-            if let Some(targets) = node.get("mesh").and_then(Value::as_u64)
-                .and_then(|mi| meshes.get(mi as usize)).and_then(|m| m.get("extras")).and_then(|e| e.get("targetNames")).and_then(Value::as_array)
-            {
-                for (t_idx, t_name) in targets.iter().enumerate() {
-                    if let Some(s) = t_name.as_str() { morph_map.entry(s.to_ascii_lowercase()).or_default().push(json!({ "node": n_idx, "index": t_idx, "weight": 1.0 })); }
-                }
-            }
-        }
-    }
-    let presets: Map<String, Value> = VRM1_EXPRESSION_PRESETS.iter().map(|&p| {
-        let binds = morph_map.get(&p.to_ascii_lowercase()).cloned().unwrap_or_default();
-        (p.into(), json!({ "isBinary": false, "overrideBlink": "none", "overrideLookAt": "none", "overrideMouth": "none", "morphTargetBinds": binds }))
-    }).collect();
-    json!({ "preset": presets })
+fn build_t2a_physics_value(physics: &CharacterPhysicsIr) -> Value {
+    json!({
+        "specVersion": "1.0", "wind": physics.wind, "springs": physics.springs,
+        "colliders": physics.colliders, "colliderGroups": physics.collider_groups,
+        "clothSpecs": physics.cloth_specs, "jiggleZones": physics.jiggle_zones,
+        "wardrobe": physics.wardrobe, "lightingMood": physics.lighting_mood,
+        "turnaround": physics.turnaround
+    })
+}
+
+pub fn embed_t2a_physics_glb(glb_bytes: &[u8], physics: &CharacterPhysicsIr) -> T2aResult<Vec<u8>> {
+    let chunks = parse_glb_chunks(glb_bytes).map_err(T2aError::Export)?;
+    let mut root: Value = serde_json::from_slice(chunks.json)?;
+    let root_obj = root.as_object_mut().ok_or_else(|| T2aError::Export("glTF root is not a JSON object".into()))?;
+    let mut ext_used: BTreeSet<String> = root_obj.get("extensionsUsed").and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
+    ext_used.insert("T2A_physics".into());
+    root_obj.insert("extensionsUsed".into(), json!(ext_used.into_iter().collect::<Vec<_>>()));
+    let ext_map = root_obj.entry("extensions").or_insert_with(|| Value::Object(Map::new())).as_object_mut()
+        .ok_or_else(|| T2aError::Export("root extensions must be an object".into()))?;
+    ext_map.insert("T2A_physics".into(), build_t2a_physics_value(physics));
+    let out = assemble_glb(&serde_json::to_vec(&root)?, chunks.bin);
+    gltf::Gltf::from_slice(&out).map_err(|e| T2aError::Validation(format!("embedded physics GLB invalid: {e}")))?;
+    Ok(out)
 }
 
 pub fn write_vrm1_glb(
@@ -194,6 +200,8 @@ pub fn write_vrm1_glb(
     if contains_meshopt(&root) {
         return Err(T2aError::Validation("VRM 1.0 forbids EXT_meshopt_compression; never run gltfpack on VRM inputs".into()));
     }
+    let mut bin: Vec<u8> = chunks.bin.unwrap_or(&[]).to_vec();
+    synthesize_vrm_face_morphs(&mut root, &mut bin).map_err(T2aError::Export)?;
     let nodes = root.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default();
     let (exact, norm) = build_node_lookup(&nodes);
 
@@ -245,35 +253,8 @@ pub fn write_vrm1_glb(
         }
     }
 
-    let profile_map: BTreeMap<String, &VrmMtoonProfile> = mtoon_profiles.iter().map(|p| (p.material_name.to_ascii_lowercase(), p)).collect();
-    let mut mtoon_applied = 0usize;
-    if let Some(mats) = root.get_mut("materials").and_then(Value::as_array_mut) {
-        for mat in mats.iter_mut() {
-            let mname = mat.get("name").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
-            if let Some(prof) = profile_map.get(&mname).or_else(|| profile_map.get("*")).copied() {
-                let mtoon_ext = json!({
-                    "specVersion": "1.0", "transparentWithZWrite": false, "renderQueueOffsetNumber": 0,
-                    "shadeColorFactor": prof.shade_color, "shadingToonyFactor": prof.shading_toony,
-                    "shadingShiftFactor": prof.shading_shift, "giEqualizationFactor": 0.9, "matcapFactor": [0.0, 0.0, 0.0],
-                    "parametricRimColorFactor": prof.rim_color, "parametricRimFresnelPowerFactor": prof.rim_power, "parametricRimLiftFactor": 0.0,
-                    "outlineWidthMode": if prof.outline_width > 0.0 { "worldCoordinates" } else { "none" },
-                    "outlineWidthFactor": prof.outline_width.max(0.0), "outlineColorFactor": prof.outline_color, "outlineLightingMixFactor": 1.0
-                });
-                if let Some(obj) = mat.as_object_mut() {
-                    if let Some(ext_obj) = obj.entry("extensions").or_insert_with(|| Value::Object(Map::new())).as_object_mut() {
-                        ext_obj.insert("VRMC_materials_mtoon".into(), mtoon_ext);
-                        mtoon_applied += 1;
-                    }
-                }
-            }
-        }
-    }
-
-    let t2a_physics = json!({
-        "specVersion": "1.0", "wind": physics.wind, "clothSpecs": physics.cloth_specs,
-        "jiggleZones": physics.jiggle_zones, "wardrobe": physics.wardrobe,
-        "lightingMood": physics.lighting_mood, "turnaround": physics.turnaround
-    });
+    let mtoon_applied = apply_mtoon_profiles(&mut root, mtoon_profiles);
+    let t2a_physics = build_t2a_physics_value(physics);
     let root_obj = root.as_object_mut().ok_or_else(|| T2aError::Export("glTF root is not a JSON object".into()))?;
     let mut ext_used: BTreeSet<String> = root_obj.get("extensionsUsed").and_then(Value::as_array)
         .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
@@ -292,7 +273,8 @@ pub fn write_vrm1_glb(
     }
     ext_map.insert("T2A_physics".into(), t2a_physics);
 
-    let bytes = assemble_glb(&serde_json::to_vec(&root)?, chunks.bin);
+    let bin_opt = if chunks.bin.is_none() && bin.is_empty() { None } else { Some(bin.as_slice()) };
+    let bytes = assemble_glb(&serde_json::to_vec(&root)?, bin_opt);
     let report = validate_vrm1_glb(&bytes).map_err(T2aError::Validation)?;
     Ok(VrmExportOutput { bytes, report })
 }
@@ -357,6 +339,7 @@ pub fn validate_vrm1_glb(bytes: &[u8]) -> Result<VrmValidationReport, String> {
     let mtoon_material_count = root.get("materials").and_then(Value::as_array).map(|mats| {
         mats.iter().filter(|m| m.get("extensions").and_then(|e| e.get("VRMC_materials_mtoon")).and_then(|mt| mt.get("specVersion")).and_then(Value::as_str) == Some("1.0")).count()
     }).unwrap_or(0);
+    validate_vrm_expressions_and_mtoon(&root, node_count, &mut issues);
     let has_t2a_physics = exts.and_then(|e| e.get("T2A_physics")).is_some();
 
     if !issues.is_empty() { return Err(issues.join("; ")); }

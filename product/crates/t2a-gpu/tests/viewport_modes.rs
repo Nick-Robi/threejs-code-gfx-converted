@@ -257,7 +257,10 @@ fn physics_overlay_and_live_vertex_buffer_updates_render_cleanly() {
         Arc::clone(&ctx.queue),
         wgpu::TextureFormat::Rgba8Unorm,
     );
-    let scene = build_uv_sphere_scene(16, 24, 0.45, 1.15);
+    let mut scene = build_uv_sphere_scene(16, 24, 0.45, 1.15);
+    scene.bone_world_positions.insert("head".into(), [0.0, 1.45, 0.0]);
+    scene.bone_world_positions.insert("chest".into(), [0.0, 1.05, 0.0]);
+    scene.bone_world_positions.insert("hips".into(), [0.0, 0.80, 0.0]);
     let bounds = renderer.load_scene(&scene);
     renderer.set_physics_overlay(Some(&physics));
     let cam = OrbitCamera::fit_bounds(&bounds);
@@ -285,4 +288,86 @@ fn physics_overlay_and_live_vertex_buffer_updates_render_cleanly() {
     let after_update = renderer.render_offscreen_rgba8(&ctx, 192, 192, &cam, &base_params).expect("after update");
     let move_diff = diff_pixel_count(&without_phys, &after_update, 8);
     assert!(move_diff > 1500, "update_primitive_vertices must mutate rendered output: {move_diff}");
+}
+
+#[test]
+fn mtoon_physical_outline_grows_outside_the_surface_and_uses_material_colors() {
+    let ctx = GpuContext::new_headless().unwrap();
+    let mut renderer = ViewportRenderer::new(
+        ctx.device.clone(), ctx.queue.clone(), wgpu::TextureFormat::Rgba8Unorm,
+    );
+    let mut scene = build_uv_sphere_scene(48, 64, 0.06, 0.);
+    scene.materials[0].outline_color = [1., 0., 0.];
+    scene.materials[0].shade_color = Some([0., 1., 0.]);
+    let camera = OrbitCamera {
+        target: [0.; 3], yaw: 0., pitch: 0., orthographic: true, ortho_half_height: 0.1,
+        ..Default::default()
+    };
+    let render = |vp: &mut ViewportRenderer, width| {
+        let params = ViewportRenderParams {
+            shading_mode: ShadingMode::MToonCel, outline_width_mm: width,
+            show_grid: false, clear_color: [0.; 4], ..Default::default()
+        };
+        vp.render_offscreen_rgba8(&ctx, 200, 200, &camera, &params).unwrap()
+    };
+    renderer.load_scene(&scene);
+    let [zero, two, six, eight] = [0., 2., 6., 8.].map(|w| render(&mut renderer, w));
+    let area = |frame: &[u8]| frame.as_chunks::<4>().0.iter().filter(|p| p[3] != 0).count();
+    for (width, frame) in [(0., &zero), (2., &two), (6., &six), (8., &eight)] {
+        let radius = (area(frame) as f32 / PI).sqrt();
+        assert!((radius - (60. + width)).abs() < 0.35, "radius {radius} at {width} mm");
+        for (inside, pixel) in zero.as_chunks::<4>().0.iter().zip(frame.as_chunks::<4>().0.iter()) {
+            if inside[3] != 0 { assert_eq!(inside, pixel); }
+        }
+    }
+    assert!(area(&zero) < area(&two) && area(&two) < area(&six) && area(&six) < area(&eight));
+    scene.materials[0].outline_width_m = 0.006;
+    renderer.load_scene(&scene);
+    assert_eq!(render(&mut renderer, 2.), six);
+
+    scene.materials[0].outline_color = [0., 0., 1.];
+    renderer.load_scene(&scene);
+    let blue = render(&mut renderer, 0.);
+    assert_eq!(diff_pixel_count(&six, &blue, 100), area(&six) - area(&zero));
+    scene.materials[0].shade_color = Some([1., 0., 0.]);
+    renderer.load_scene(&scene);
+    let red = render(&mut renderer, 0.);
+    assert!(diff_pixel_count(&red, &blue, 25) > 1000);
+    scene.materials[0].shading_toony = 0.05;
+    renderer.load_scene(&scene);
+    assert!(diff_pixel_count(&red, &render(&mut renderer, 0.), 10) > 1000);
+}
+
+#[test]
+fn split_normals_do_not_open_the_hull_at_hard_edges() {
+    let ctx = GpuContext::new_headless().unwrap();
+    let mut vp = ViewportRenderer::new(ctx.device.clone(), ctx.queue.clone(), wgpu::TextureFormat::Rgba8Unorm);
+    let mut scene = LoadedGlbScene::default();
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    for n in [glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z, -glam::Vec3::X, -glam::Vec3::Y, -glam::Vec3::Z] {
+        let i = vertices.len() as u32;
+        let u = if n.x.abs() < 0.5 { glam::Vec3::X } else { glam::Vec3::Y };
+        let v = n.cross(u);
+        for p in [n-u-v, n+u-v, n+u+v, n-u+v] {
+            vertices.push(MeshVertex {
+                position: (p*0.05).to_array(), normal: n.to_array(), tangent: u.extend(1.).to_array(),
+                uv: [0.; 2], color: [1.; 4],
+            });
+        }
+        indices.extend([i, i+1, i+2, i, i+2, i+3]);
+    }
+    scene.primitives.push(LoadedPrimitive { vertices, indices, material_index: 0 });
+    scene.materials.push(LoadedMaterial::default());
+    vp.load_scene(&scene);
+    let camera = OrbitCamera {
+        target: [0.; 3], yaw: 0., pitch: 0., orthographic: true, ortho_half_height: 0.1,
+        ..Default::default()
+    };
+    let params = ViewportRenderParams {
+        shading_mode: ShadingMode::MToonCel, outline_width_mm: 6., show_grid: false, clear_color: [0.; 4],
+        ..Default::default()
+    };
+    let frame = vp.render_offscreen_rgba8(&ctx, 200, 200, &camera, &params).unwrap();
+    assert_eq!(frame.as_chunks::<4>().0.iter().filter(|p| p[3] != 0).count(), 106 * 106);
 }

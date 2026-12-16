@@ -80,7 +80,7 @@ function rigCharacter(c) {
   chain("Hair_Bangs", "Head", hd(0, 205, 66), [0, -48 * c.h, 13 * c.h], 3, "hair");
   chain("Hair_Back", "Head", hd(0, 192, -84), [0, -76 * c.h, -11 * c.h], 4, "hair");
   for (const { d, side, tag } of c.sides) {
-    bone(side + "Eye", "Head", hd(d * c.eyeX, c.eyeY, 76));
+    bone(side + "Eye", "Head", hd(d * c.eyeX, c.eyeY, 60));
     bone(side + "Shoulder", "UpperChest", [d * 50, y(1380), -7]);
     bone(side + "UpperArm", side + "Shoulder", [d * shoulder, y(1365), 0]);
     bone(side + "LowerArm", side + "UpperArm", [d * (shoulder + 265), y(1365), -11]);
@@ -137,21 +137,38 @@ function rigCharacter(c) {
 }
 
 function fingerAt(c, d, i, j) {
-  const length = [67, 77, 85, 79, 64][i];
-  const t = [0, .43, .75, 1][j];
-  return [d * (c.shoulder + (i ? 591 + length * t : 534 + length * t)), c.y(1362) - t * t * (i ? 6 : 14),
-    i ? (2.5 - i) * (18 + 5 * t) : 23 + 44 * t];
+  const length = [63, 77, 85, 79, 64][i], t = [0, .43, .75, 1][j];
+  const start = [534, 587, 590, 586, 578][i], fan = 2.5 - i;
+  const bend = i ? 3 - 1.9 * fan * fan - (11 + 2 * i) * t * t : -6 - 21 * t + 4 * t * t;
+  return [d * (c.shoulder + start + length * t), c.y(1362) + bend,
+    i ? fan * (17.6 + 7.4 * t) : 13 + 62 * t - 13 * t * t];
 }
 
 function sculptBody(c) {
   const { y, width, hip, waist, chest, shoulder, body, skinMat, detailed } = c;
   const skin = (name, g, weights) => put(c, body, name, g, skinMat, weights);
   const count = detailed ? 24 : 16;
+  function shoulderBlend(g) {
+    const { normal, position } = g.attributes;
+    const n = new c.T.Vector3(), radial = n.clone(), p = n.clone();
+    for (let i = 0; i < position.count; i++) {
+      p.fromBufferAttribute(position, i).divideScalar(c.unit);
+      const x = Math.abs(p.x) / shoulder, h = p.y / y(1);
+      const blend = ease((x - .38) / .34) * (1 - ease((x - .95) / .42)) * ease((h - 1298) / 47);
+      if (!blend) continue;
+      radial.set(Math.sign(p.x) * 18 * (1 - x), h - 1357, 1.12 * (p.z + 4)).normalize();
+      n.fromBufferAttribute(normal, i).lerp(radial, blend * .93).normalize();
+      normal.setXYZ(i, n.x, n.y, n.z);
+    }
+    return g;
+  }
+  c.armhole = .84 * shoulder + 13 * chest;
+  const rib = .78 * 148 * chest + .22 * .91 * shoulder;
   c.trunk = [[878, 96 * hip, 68, -7], [917, 157 * hip, 98, -12], [956, 163 * hip, 102, -10],
     [1000, 148 * hip, 92, -2], [1042, 130 * waist, 86, 2], [1108, 111 * waist, 75, 7],
-    [1160, 123 * chest, 81, 4], [1212, 133 * chest, 91, 4], [1262, 147 * chest, 105, 9],
-    [1307, 148 * chest, 89, -3], [1350, Math.max(135 * chest, shoulder * .86), 76, -8],
-    [1376, shoulder * .91, 63, -7], [1390, shoulder * .64, 52, -7], [1404, 49, 41, -5],
+    [1160, 123 * chest, 81, 4], [1212, 133 * chest, 91, 4], [1262, .65 * rib + .35 * c.armhole, 105, 9],
+    [1307, .26 * rib + .74 * c.armhole, 89, -3], [1350, c.armhole, 76, -8],
+    [1376, shoulder * .925, 64, -7], [1390, shoulder * .69, 53, -7], [1404, 49, 41, -5],
     [1426, 37, 37, -3], [1477, 43, 44, 1]];
   c.torso = (low, high, margin = 0) => c.trunk.filter(r => r[0] >= low && r[0] <= high)
     .map(([h, w, depth, z]) => [0, y(h), z, w + margin, depth + margin]);
@@ -161,7 +178,12 @@ function sculptBody(c) {
     const front = h > 1120, soft = .27 * Math.exp(-(((h - (front ? 1257 : 939)) / 51) ** 2)) * saturate((front ? p.z : -p.z) / 88);
     return [...pairs.map(([name, w]) => [name, w * (1 - soft)]), [(front ? "Bust_" : "Glute_") + side, soft]];
   };
-  skin("Torso", loftClosed(c, smoothRows(c.torso(0, 1500), detailed ? 2 : 1), count), c.trunkWeight);
+  skin("Torso", shoulderBlend(loftClosed(c, smoothRows(c.torso(0, 1500), detailed ? 2 : 1), count, {
+    warp(p, a) {
+      const u = Math.abs(p.x) / shoulder, ridge = (p.y / y(1) - 1360 - 21 * u) / 9;
+      p.z += 2.8 * Math.exp(-ridge * ridge) * Math.max(0, Math.cos(a)) * ease(7 * u);
+    }
+  })), c.trunkWeight);
   for (const arm of c.sides) {
     const { d, side, tag } = arm;
     const limb = name => side + name;
@@ -180,24 +202,39 @@ function sculptBody(c) {
       [682, 85, 56, 62, 8], [790, 91, 73, 79, 1], [876, 90, 81, 89, -3], [941, 84, 75, 83, -5]]
       .map(([h, x, r, depth, z]) => [d * x * hip, y(h), z, r * hip, depth * width]);
     skin(side + "Leg", loftClosed(c, smoothRows(arm.leg, detailed || c.real ? 2 : 1), count), arm.legWeight);
-    arm.arm = [[-50, 1355, -4, 34], [0, 1362, -2, 51], [48, 1366, -1, 48], [130, 1366, -4, 43],
+    arm.arm = [[-.41 * shoulder, 1350, -5, 32], [0, 1362, -2, 48], [48, 1365, -1, 48], [130, 1366, -4, 43],
       [222, 1366, -8, 34], [259, 1365, -10, 32], [275, 1364, -10, 33], [309, 1365, -8, 37],
       [353, 1365, -5, 39], [465, 1364, -1, 27], [516, 1364, 0, 22]]
       .map(([x, h, z, r]) => [d * (shoulder + x), y(h), z, Math.min(53, r * width), r * width * .92]);
-    skin(side + "Arm", loftRibbon(c, arm.arm, [0, 1, 0], detailed ? 16 : 10), arm.armWeight);
-    const palm = [[502, 20, 23], [536, 19, 31], [567, 17, 39], [592, 13, 35], [600, 8, 29]]
-      .map(([x, w, r]) => [d * (shoulder + x), y(1363), 0, w, r]);
-    skin(side + "Palm", loftRibbon(c, palm, [0, 1, 0], detailed ? 10 : 8), limb("Hand"));
+    skin(side + "Arm", shoulderBlend(loftRibbon(c, arm.arm, [0, 1, 0], detailed ? 16 : 10)), arm.armWeight);
+    const palm = [[505, 20, 21], [534, 18, 30], [559, 16, 37], [579, 14, 38], [593, 11, 33], [600, 6, 22]]
+      .map(([x, w, r]) => [d * (shoulder + x), y(1364), 0, w, r]);
+    skin(side + "Palm", loftClosed(c, smoothRows(palm, detailed ? 2 : 1), detailed ? 12 : 8, {
+      across: [0, 1, 0], warp(p, a, t) {
+        const arch = p.z / 36, thenar = Math.exp(-(((t - .42) / .25) ** 2 + ((arch - .45) / .45) ** 2));
+        p.y -= ease(t * 2) * (7 * arch * arch + 1.6 * arch) + thenar * 5 * Math.max(0, -Math.sin(a));
+        p.x -= d * ease((t - .54) * 2.2) * (8 * arch * arch - 4 * arch);
+      }
+    }), limb("Hand"));
     for (const [i, name] of ["Thumb", "Index", "Middle", "Ring", "Little"].entries()) {
-      const path = [0, 1, 2, 3].map((j) => [...fingerAt(c, d, i, j), [10, 8, 7, 4.4][j], [9, 8, 6, 4][j]]);
+      const radius = [1.23, 1, 1.05, .97, .85][i];
+      const path = [0, 1, 2, 3].map(j => [...fingerAt(c, d, i, j), [9.6, 8, 6.8, 5.6][j] * radius, [9, 7.5, 6.4, 5][j] * radius]);
+      const [x, h, z] = path[3];
+      path.push([x + d * 4, h - 1.8, z + (i ? 0 : 1.4), 2.8 * radius, 2.5 * radius]);
       const joints = i ? ["Proximal", "Intermediate", "Distal"] : ["Metacarpal", "Proximal", "Distal"];
       const bands = [[Math.abs(path[0][0]) - 8, limb("Hand")], ...joints.map((j, k) => [Math.abs(path[k][0]) + 7, side + name + j])];
       skin(side + name + "Digit", loftRibbon(c, path, [0, 1, 0], detailed ? 8 : 6), p => blendBands(Math.abs(p.x), bands));
     }
-    skin(side + "Instep", oval(c, [d * 81 * hip, y(57), 51], [38 * hip, y(22), 94], detailed ? 12 : 8),
-      p => blendBands(p.z, [[70, limb("Foot")], [135, limb("Toes")]]));
-    if (detailed) skin(side + "Clavicle", loftRibbon(c, [[d * 16, y(1363), 58, 3, 4],
-      [d * 80, y(1374), 45, 6, 6], [d * shoulder * .86, y(1376), 7, 3, 3]], [0, 1, 0]), "UpperChest");
+    const foot = (offset, h, z, w, r) => [d * (81 + offset) * hip, y(h), z, w * hip, y(r)];
+    const sole = [foot(0, 62, -42, 12, 14), foot(0, 63, -27, 24, 26), foot(0, 63, -6, 29, 29),
+      foot(2, 60, 33, 26, 22), foot(2, 53, 74, 33, 19), foot(0, 49, 98, 34, 15), foot(-3, 47, 112, 27, 11)];
+    skin(side + "Instep", loftRibbon(c, sole, [1, 0, 0], detailed ? 12 : 8),
+      p => blendBands(p.z, [[70, limb("Foot")], [126, limb("Toes")]]));
+    if (c.real) for (const [i, x] of [-20, -6, 6, 17, 26].entries()) {
+      const tip = [142, 140, 135, 128, 121][i], r = [8.2, 6.5, 6, 5.4, 4.8][i];
+      const toe = [foot(x, 48, 97, r, r + 2), foot(x * .94, 46, tip - 8, r, r + 1), foot(x * .88, 47, tip, .54 * r, .65 * r)];
+      skin(side + "Toe" + i, loftRibbon(c, toe, [1, 0, 0], detailed ? 8 : 6), limb("Toes"));
+    }
   }
 }
 
@@ -206,20 +243,31 @@ function sculptFace(c) {
   const features = part(c, "Face");
   const ink = finish(c, palette.outline), lips = finish(c, real ? "#aa5352" : "#c76f6d");
   const sizes = (a, b, d) => [a * h, b * h, d * h];
-  const rows = [[0, 61, 4, 6], [4, 56, 12, 14], [13, 43, 28, 28], [25, 23, 48, 50],
-    [39, 11, 60, 65], [58, 2, 72, 77], [76, -3, 79, 84], [100, -6, 83, 89],
-    [129, -7, 87, 92], [160, -8, 89, 91], [186, -9, 85, 85], [206, -12, 70, 69],
+  const lower = real ? [[0, 51, 9, 11], [7, 36, 33, 34], [22, 19, 54, 54], [38, 9, 65, 66],
+    [52, 5, 71, 72], [59, 1, 74, 77], [70, -2, 78, 82], [94, -5, 82, 88]] :
+    [[0, 61, 4, 6], [4, 56, 12, 14], [13, 43, 28, 28], [25, 23, 48, 50],
+      [39, 11, 60, 65], [58, 2, 72, 77], [76, -3, 79, 84], [100, -6, 83, 89]];
+  const rows = [...lower, [129, -7, 87, 92], [160, -8, 89, 91], [186, -9, 85, 85], [206, -12, 70, 69],
     [218, -13, 51, 51], [229, -13, 25, 26], [232, -13, 9, 9]]
     .map(([y, z, rx, rz]) => [...hd(0, y, z), rx * h, rz * h]);
   const noseY = real ? 65 : 52;
-  function sculpt(p, angle) {
+  function sculpt(p, angle, t, row) {
+    if (real) {
+      angle -= .62 * Math.sin(angle);
+      p.x = row[3] * Math.sin(angle);
+      p.z = row[2] + row[4] * Math.cos(angle);
+    }
     const x = p.x / h, y = (p.y - c.chin) / h;
     const gauss = (u, v) => Math.exp(-u * u - v * v);
     const tip = gauss(x / (real ? 12 : 8), (y - noseY) / 8);
     const bridge = gauss(x / 10, (y - noseY - 14) / (real ? 30 : 20));
-    const socket = gauss((Math.abs(x) - eyeX) / 23, (y - eyeY) / 12);
+    const socket = gauss((Math.abs(x) - eyeX) / (real ? 20 : 24), (y - eyeY) / (real ? 13 : 18));
+    const wings = gauss((Math.abs(x) - 11) / 5.4, (y - 62) / 5.3);
+    const nostril = gauss((Math.abs(x) - 8) / 3.4, (y - 59) / 2.5);
+    const brow = gauss((Math.abs(x) - eyeX) / 24, (y - eyeY - 17) / 9);
     const cheeks = gauss((Math.abs(x) - 46) / 25, (y - eyeY + 22) / 17);
-    p.z += h * Math.max(0, Math.cos(angle)) * ((real ? 16 : 6) * tip + (real ? 10 : 5.5) * bridge - 6 * socket + 4 * cheeks);
+    p.z += h * Math.max(0, Math.cos(angle)) * ((real ? 11 : 6) * tip + (real ? 10 : 5.5) * bridge
+      - (real ? 5.5 : 3.8) * socket + 4 * cheeks + (real ? 10.7 * wings - 9 * nostril + 2.6 * brow : 0));
   }
   const face = loftClosed(c, smoothRows(rows, detailed ? 3 : 2), detailed ? (real ? 56 : 36) : (real ? 48 : 32), { warp: sculpt });
   if (c.anime) applyAnimeFaceNormals(c, face, new T.Vector3(...hd(0, 102, -25)), new T.Vector3(...sizes(105, 138, 97)));
@@ -233,14 +281,37 @@ function sculptFace(c) {
   }
   face.setAttribute("color", new T.Float32BufferAttribute(blush, 3));
   put(c, body, "FaceSculpt", face, skinMat, jaw);
+  const ray = new T.Ray(new T.Vector3(), new T.Vector3(0, 0, -1)), hit = new T.Vector3();
+  const patches = [];
+  for (let i = 0; i < face.index.count; i += 3) {
+    const tri = new T.Triangle().setFromAttributeAndIndices(face.attributes.position,
+      face.index.getX(i), face.index.getX(i + 1), face.index.getX(i + 2));
+    if (tri.getNormal(point).z > 0) patches.push([tri, Math.min(tri.a.y, tri.b.y, tri.c.y), Math.max(tri.a.y, tri.b.y, tri.c.y)]);
+  }
+  function conform(g) {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      ray.origin.set(p.getX(i), p.getY(i), 1);
+      for (const [tri, low, high] of patches) {
+        if (p.getY(i) < low || p.getY(i) > high) continue;
+        if (ray.intersectTriangle(tri.a, tri.b, tri.c, true, hit)) {
+          p.setZ(i, p.getZ(i) + hit.z);
+          break;
+        }
+      }
+    }
+    g.computeVertexNormals();
+    return g;
+  }
   function line(name, path, material, weight = "Head") {
     const rows = path.map(([x, y, z, radius, depth]) => [...hd(x, y, z), h * radius, h * (depth ?? radius)]);
-    put(c, features, name, loftRibbon(c, rows, [0, 1, 0], detailed ? 6 : 4), material, weight);
+    const g = loftRibbon(c, rows, [0, 1, 0], detailed ? 6 : 4);
+    put(c, features, name, real || weight === "Head" ? conform(g) : g, material, weight);
   }
   if (real) {
-    line("CupidBow", [[-22, 38, 71, .64], [-5, 38, 75, 2.4], [0, 37, 75.8, .86], [5, 38, 75, 2.4], [22, 38, 71, .64]], lips, jaw);
-    line("LipShadow", [[-22, 37, 72, .42], [0, 36.6, 76.7, .68], [22, 37, 72, .42]], ink, jaw);
-    line("LowerLip", [[-18, 36, 73, .84], [0, 33, 75, 3.4], [18, 36, 73, .84]], lips, jaw);
+    line("CupidBow", [[-23, 38, .1, .64], [-6, 40, .7, 2.5], [0, 39, .9, 1.7], [6, 40, .7, 2.5], [23, 38, .1, .64]], lips, jaw);
+    line("LipShadow", [[-22, 38, .4, .42], [0, 37.2, 2.2, .56], [22, 38, .4, .42]], ink, jaw);
+    line("LowerLip", [[-19, 37, .2, .84], [0, 34, .6, 3.4], [19, 37, .2, .84]], lips, jaw);
   } else {
     const smile = Array.from({ length: 7 }, (_, i) => {
       const t = (i - 3) / 3;
@@ -254,21 +325,19 @@ function sculptFace(c) {
     ear("Auricle", [83 * d, eyeY - 11, 3], [14, 24, 10], skinMat);
     ear("Concha", [87 * d, eyeY - 10, 10], [7, 15, 4.6], lips);
     ear("Tragus", [83 * d, eyeY - 14, 13], [4, 7, 3], skinMat);
-    if (real) ear("Ala", [d * 9, 62, 84], [7.6, 5, 6], skinMat);
-    const width = real ? 18 : 24, height = real ? 7.5 : 15.7, irisR = real ? 7.6 : 12.2, irisH = real ? 7.6 : 14.5;
-    function eyePoint(t, rise, extra) {
-      return [d * (eyeX + t * width), eyeY + rise + 3 * t, 78.5 - t * 9.6 - 6 * t * t + extra];
+    const width = real ? 17.8 : 24, height = real ? 6.8 : 15.7, irisR = real ? 6.6 : 12.2, irisH = real ? 6.25 : 14.5;
+    function eyePoint(t, rise, depth) {
+      return [d * (eyeX + t * width), eyeY + rise + (real ? 1.65 : 3) * t, depth];
     }
+    const opening = t => Math.pow(1.012 - t * t, real ? .88 : .72) * (real ? 1 - .14 * t : 1);
     const scleraRows = Array.from({ length: 13 }, (_, j) => {
-      const t = (j - 6) / 6, f = Math.pow(1.018 - t * t, .75);
-      return [...hd(...eyePoint(t, 0, -2.4)), height * f * h, (4.1 + 3 * f) * h];
+      const t = (j - 6) / 6, f = opening(t);
+      return [...hd(...eyePoint(t, 0, .19)), height * f * h, (.5 + .87 * f) * h];
     });
-    put(c, features, side + "Sclera", loftRibbon(c, scleraRows, [0, 1, 0], detailed ? 12 : 8, 1),
+    put(c, features, side + "Sclera", conform(loftRibbon(c, scleraRows, [0, 1, 0], detailed ? 12 : 8, 1)),
       finish(c, "#fff7f4"), "Head");
-    const iris = loftClosed(c, [[...hd(d * eyeX, eyeY, 79.5), irisR * h * .93, irisH * h * .93],
-      [...hd(d * eyeX, eyeY, 85.3), irisR * h, irisH * h]], detailed ? 48 : 24, {
-      across: [1, 0, 0], warp: p => { p.z -= .43 * d * (p.x - d * eyeX * h); }
-    });
+    const iris = conform(loftClosed(c, [[...hd(d * eyeX, eyeY, -.3), irisR * h * .97, irisH * h * .97],
+      [...hd(d * eyeX, eyeY, 1.92), irisR * h, irisH * h]], detailed ? 48 : 24, { across: [1, 0, 0] }));
     const { position, uv } = iris.attributes;
     const start = position.count - 1 - (detailed ? 48 : 24);
     for (let i = 0; i < position.count; i++) {
@@ -279,17 +348,17 @@ function sculptFace(c) {
     put(c, features, side + "Iris", iris, finish(c, "#ffffff", "iris"), side + "Eye");
     for (const upper of [true, false]) {
       const arc = Array.from({ length: 9 }, (_, j) => {
-        const t = (j - 4) / 4, f = Math.pow(1.01 - t * t, .72);
-        return [...eyePoint(t, height * f * (upper ? 1 : -.95), 5.3), upper ? .72 + ease(.6 + .52 * t) * (real ? 1 : 2.4) : .36 + .35 * f, 1.2];
+        const t = (j - 4) / 4, f = opening(t);
+        return [...eyePoint(t, height * f * (upper ? 1 : -.95), .72), upper ? .65 + ease(.6 + .52 * t) * (real ? .58 : 2.4) : .3 + .27 * f, .86];
       });
-      if (upper) arc.push([...eyePoint(1.16, 2.3, 5.3), 1.6, .95], [...eyePoint(1.37, real ? 4 : 7.8, 5.6), .29, .45]);
+      if (upper) arc.push([...eyePoint(1.11, 1.8, .62), real ? .7 : 1.6, .81], [...eyePoint(real ? 1.21 : 1.35, real ? 3 : 7.8, .18), .29, .45]);
       line(side + (upper ? "UpperLash" : "LowerLash"), arc, ink);
     }
     const brow = height + (real ? 5.5 : 0);
-    line(side + "Brow", [[...eyePoint(-.91, brow + 8, 5), real ? .96 : 1.38],
-      [...eyePoint(-.44, brow + 11, 5), real ? 1.48 : 1.95], [...eyePoint(.26, brow + 13, 5), real ? 1.3 : 1.75],
-      [...eyePoint(.97, brow + 9, 4), real ? .43 : .59]], real ? finish(c, palette.hair_root) : ink);
-    if (detailed) line(side + "LidCrease", [[...eyePoint(-.82, height * .6 + 5, 4), .48],
-      [...eyePoint(.1, height + 5, 4), .62], [...eyePoint(.87, height * .56 + 4, 4), .48]], lips);
+    line(side + "Brow", [[...eyePoint(-.91, brow + 8, .45), real ? .96 : 1.38],
+      [...eyePoint(-.44, brow + 11, .51), real ? 1.48 : 1.95], [...eyePoint(.26, brow + 13, .5), real ? 1.3 : 1.75],
+      [...eyePoint(.97, brow + 9, .31), real ? .43 : .59]], real ? finish(c, palette.hair_root) : ink);
+    if (detailed) line(side + "LidCrease", [[...eyePoint(-.82, height * .6 + 5, .2), .48],
+      [...eyePoint(.1, height + 5, .27), .62], [...eyePoint(.87, height * .56 + 4, .16), .48]], lips);
   }
 }

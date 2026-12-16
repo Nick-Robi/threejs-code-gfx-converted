@@ -14,6 +14,8 @@ pub enum BgMessage {
     JobCompletedDir { job_id: String, dir: PathBuf },
     HistoryLoaded(Vec<JobSummary>),
     CancelResult(String),
+    FlagshipExportCompleted(Box<t2a_runtime::FlagshipRunReport>),
+    FlagshipExportFailed(String),
 }
 
 pub struct StudioBackend {
@@ -125,6 +127,27 @@ impl StudioBackend {
                 Err(err) => format!("Cancel failed: {err}"),
             };
             let _ = tx.send(BgMessage::CancelResult(msg));
+        });
+    }
+
+    pub fn artifact_root_dir(&self) -> PathBuf {
+        self.manager
+            .as_ref()
+            .map(|m| m.artifact_store().root_dir().to_path_buf())
+            .unwrap_or_else(|| std::env::temp_dir().join("t2a-studio-artifacts"))
+    }
+
+    pub fn spawn_flagship_export(&self, req: t2a_runtime::FlagshipRunRequest) {
+        let tx = self.tx.clone();
+        self.runtime.spawn(async move {
+            match t2a_runtime::run_flagship_pipeline(req).await {
+                Ok(report) => {
+                    let _ = tx.send(BgMessage::FlagshipExportCompleted(Box::new(report)));
+                }
+                Err(err) => {
+                    let _ = tx.send(BgMessage::FlagshipExportFailed(err.to_string()));
+                }
+            }
         });
     }
 }

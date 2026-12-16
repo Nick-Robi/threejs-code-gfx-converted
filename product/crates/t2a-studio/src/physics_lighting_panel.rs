@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use egui::{Context, Ui};
 use t2a_gpu::{GpuContext, LightingPreset, LoadedGlbScene, OrbitCamera, ViewportRenderer, ViewportRenderParams};
-use t2a_runtime::{run_flagship_pipeline, FlagshipRunRequest};
+use t2a_runtime::FlagshipRunRequest;
 use t2a_types::EngineTarget;
 use tokio::sync::oneshot;
 
@@ -40,19 +40,13 @@ pub fn export_request(state: &StudioState, out_dir: PathBuf) -> FlagshipRunReque
 
 pub fn start_export(state: &mut StudioState, backend: &StudioBackend) {
     if !state.is_creator_source() || !state.can_generate() { return; }
-    let Some(manager) = &backend.manager else {
-        state.status_banner = Some("Export failed · studio artifact folder unavailable".into());
-        return;
-    };
     let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-    let dir = manager.artifact_store().root_dir().join(format!("{}-{id}", state.creator.spec.preset));
+    let dir = backend.artifact_root_dir().join(format!("{}-{id}", state.creator.spec.preset));
     let request = export_request(state, dir);
-    let (tx, rx) = oneshot::channel();
-    state.creator.export = Some(rx);
-    state.status_banner = Some("Translating and exporting…".into());
-    backend.runtime.spawn(async move {
-        let _ = tx.send(run_flagship_pipeline(request).await.map_err(|e| e.to_string()));
-    });
+    state.is_running_job = true;
+    state.job_progress_pct = 5.0;
+    state.status_banner = Some("Translating and exporting (Zero-Blender Flagship)…".into());
+    backend.spawn_flagship_export(request);
 }
 
 pub(crate) fn poll_export(ctx: &Context, state: &mut StudioState) {
@@ -94,7 +88,10 @@ pub(crate) fn poll_export(ctx: &Context, state: &mut StudioState) {
                     state.creator.preview_revision = Some(state.scene_revision);
                 }
                 state.creator.turnaround_png_path = report.turnaround_sheet_path;
+                state.creator.vrm_verified = report.vrm_valid;
                 state.creator.vrm_valid = report.vrm_valid.unwrap_or(false);
+                state.creator.nedo_penetrations = report.nedo_penetrations;
+                state.creator.last_export_dir = Some(report.out_dir.clone());
                 if state.active_tab != WorkbenchTab::Turnaround {
                     state.active_tab = WorkbenchTab::OutputsRecipe;
                 }
@@ -171,7 +168,13 @@ fn export_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
             }
         }
     });
-    if state.creator.export.is_some() {
+    let character = state.creator.spec.category == "character";
+    ui.horizontal_wrapped(|ui| { crate::turnaround_mcp_pane::draw_export_badges(ui, state, character); });
+    if let Some(dir) = &state.creator.last_export_dir {
+        let txt = dir.display().to_string();
+        ui.add(egui::Label::new(egui::RichText::new(&txt).small().weak()).truncate()).on_hover_text(txt);
+    }
+    if state.creator.export.is_some() || state.is_running_job {
         ui.horizontal(|ui| { ui.spinner(); ui.label("Exporting…"); });
     } else if ui.add_enabled_ui(state.can_generate(), |ui| primary_cta_button(ui, p, "Translate & Export")).inner.clicked() {
         start_export(state, backend);
@@ -235,12 +238,8 @@ pub fn start_sheet(state: &mut StudioState, backend: &StudioBackend) {
         state.status_banner = Some("Wait for the scene preview before rendering views.".into());
         return;
     };
-    let Some(manager) = &backend.manager else {
-        state.status_banner = Some("Turnaround failed · studio artifact folder unavailable".into());
-        return;
-    };
     let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-    let path = manager.artifact_store().root_dir().join(format!("views-{id}/turnaround_sheet.png"));
+    let path = backend.artifact_root_dir().join(format!("views-{id}/turnaround_sheet.png"));
     let (tx, rx) = oneshot::channel();
     state.creator.sheet = Some(rx);
     let spec = state.creator.spec.clone();
@@ -257,48 +256,58 @@ pub fn render_sheet(
     mut params: ViewportRenderParams,
     path: &Path,
 ) -> anyhow::Result<()> {
-    use image::{imageops, Rgba, RgbaImage};
+    use image::RgbaImage;
     spec.validate().map_err(anyhow::Error::msg)?;
     let gpu = GpuContext::new_headless()?;
     let mut renderer = ViewportRenderer::new(gpu.device.clone(), gpu.queue.clone(), wgpu::TextureFormat::Rgba8Unorm);
     renderer.load_scene(scene);
     let character = spec.category == "character";
-    let mut camera = OrbitCamera::fit_bounds(&scene.bounds);
-    camera.pitch = 0.;
-    camera.fov_y_rad = 0.05;
+    let dim = 640u32;
     params.show_grid = false;
     params.clear_color = [0.065, 0.085, 0.12, 1.];
-    let mut plate = RgbaImage::from_pixel(4 * 452 + 8, 2 * 452 + 8, Rgba([45, 54, 68, 255]));
+    let views_dir = path.with_extension("views");
+    std::fs::create_dir_all(&views_dir)?;
+    let mut save_cam = |name: &str, cam: &OrbitCamera| -> anyhow::Result<()> {
+        let px = renderer.render_offscreen_rgba8(&gpu, dim, dim, cam, &params)?;
+        let img = RgbaImage::from_raw(dim, dim, px).ok_or_else(|| anyhow::anyhow!("Invalid render dimensions"))?;
+        img.save(views_dir.join(name))?;
+        Ok(())
+    };
     let size = scene.bounds.size();
-    let full = if character { spec.height * 1.15 } else { glam::Vec3::from(size).length() * 1.04 };
-    for view in 0..8 {
-        let head = character && view < 4;
-        let span = if head { spec.height / spec.head_ratio * 1.65 } else { full };
-        camera.target = scene.bounds.center();
-        if character {
-            camera.target = [0., if head { spec.height * (1. - 0.5 / spec.head_ratio) } else { spec.height * 0.51 }, 0.];
-        }
-        camera.yaw = if character { (view % 4) as f32 * std::f32::consts::FRAC_PI_2 }
-            else { view as f32 * std::f32::consts::FRAC_PI_4 };
-        camera.distance = span / (2. * (camera.fov_y_rad / 2.).tan());
-        camera.near = (camera.distance - span * 2.).max(0.001);
-        camera.far = camera.distance + span * 2.;
-        let pixels = renderer.render_offscreen_rgba8(&gpu, 888, 888, &camera, &params)?;
-        let image = RgbaImage::from_raw(888, 888, pixels).ok_or_else(|| anyhow::anyhow!("Invalid render dimensions"))?;
-        let mut tile = imageops::resize(&image, 444, 444, imageops::FilterType::Triangle);
-        if character && !head {
-            for (_, cm) in crate::turnaround_mcp_pane::landmarks(spec) {
-                let y = ((0.5 + (camera.target[1] - cm / 100.) / span) * 444.).round() as u32;
-                for x in 0..444 {
-                    if !(14..=429).contains(&x) || x % 9 < 4 && tile.get_pixel(x,y)[0] == 17 {
-                        tile.put_pixel(x, y, Rgba([68, 90, 115, 255]));
-                    }
-                }
-            }
-        }
-        imageops::replace(&mut plate, &tile, 8 + (view % 4) * 452, 8 + (view / 4) * 452);
+    let full = if character { spec.height * 1.15 } else { glam::Vec3::from(size).length() * 1.08 };
+    let mut cam = OrbitCamera::fit_bounds(&scene.bounds);
+    (cam.pitch, cam.fov_y_rad) = (0., 0.05);
+    cam.target = if character { [0., spec.height * 0.51, 0.] } else { scene.bounds.center() };
+    cam.distance = full / (2. * (cam.fov_y_rad / 2.).tan());
+    (cam.near, cam.far) = ((cam.distance - full * 2.).max(0.001), cam.distance + full * 2.);
+    let cardinals = [(0, 0.0_f32), (1, std::f32::consts::PI), (2, -std::f32::consts::FRAC_PI_2), (3, std::f32::consts::FRAC_PI_2)];
+    for (idx, yaw) in cardinals {
+        cam.yaw = yaw;
+        save_cam(&format!("view_{idx:02}.png"), &cam)?;
     }
+    if character {
+        let head_h = size[1].max(spec.height) / spec.head_ratio.clamp(4.0, 9.0);
+        let span = head_h * 1.55;
+        let c = scene.bounds.center();
+        cam.target = [c[0], scene.bounds.max[1] - head_h * 0.65, c[2]];
+        cam.distance = span / (2. * (cam.fov_y_rad / 2.).tan());
+        (cam.near, cam.far) = ((cam.distance - span * 3.).max(0.001), cam.distance + span * 3.);
+        for (idx, yaw) in cardinals {
+            cam.yaw = yaw;
+            save_cam(&format!("head_{idx:02}.png"), &cam)?;
+        }
+    } else {
+        for (idx, yaw, pitch, fov_deg, dist_mul) in [(4, 0.0_f32, 1.42_f32, 24.0_f32, 1.0_f32), (6, 0.65, 0.34, 32.0, 1.0), (7, -2.40, 0.38, 32.0, 1.0), (8, 0.32, 0.28, 28.0, 0.56)] {
+            let mut hcam = OrbitCamera { fov_y_rad: fov_deg.to_radians(), yaw, pitch, ..OrbitCamera::fit_bounds(&scene.bounds) };
+            hcam.fit_to_bounds(&scene.bounds);
+            hcam.distance = (hcam.distance * dist_mul).max(0.12);
+            save_cam(&format!("view_{idx:02}.png"), &hcam)?;
+        }
+    }
+    let tri_count: usize = scene.primitives.iter().map(|v| v.indices.len() / 3).sum();
+    let bone_count = if character { 54 } else { 0 };
     if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
-    plate.save(path)?;
+    t2a_runtime::flagship_pipeline::compose_calibrated_turnaround_for_spec(spec, &views_dir, path, tri_count, bone_count)?;
+    let _ = std::fs::remove_dir_all(&views_dir);
     Ok(())
 }

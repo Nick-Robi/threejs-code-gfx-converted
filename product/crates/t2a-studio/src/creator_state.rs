@@ -51,6 +51,9 @@ pub struct CreatorStudioState {
     pub export_rigged_glb: bool,
     pub export_physics_packs: bool,
     pub turnaround_png_path: Option<PathBuf>,
+    pub vrm_verified: Option<bool>,
+    pub nedo_penetrations: Option<usize>,
+    pub last_export_dir: Option<PathBuf>,
     pub mcp_open: bool,
     pub mcp_enabled: bool,
     pub mcp_port: u16,
@@ -86,6 +89,9 @@ impl Default for CreatorStudioState {
             export_rigged_glb: true,
             export_physics_packs: true,
             turnaround_png_path: None,
+            vrm_verified: None,
+            nedo_penetrations: None,
+            last_export_dir: None,
             mcp_open: false,
             mcp_enabled: false,
             mcp_port: 4170,
@@ -160,6 +166,9 @@ pub fn apply_flagship_to_workspace(state: &mut StudioState) -> bool {
     state.creator.sheet = None;
     state.creator.turnaround_png_path = None;
     state.creator.vrm_valid = false;
+    state.creator.vrm_verified = None;
+    state.creator.nedo_penetrations = None;
+    state.creator.last_export_dir = None;
     if first {
         state.creator.preview = None;
         state.install_design_source(&file, source);

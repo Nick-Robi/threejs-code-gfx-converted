@@ -285,6 +285,24 @@ pub fn show_bridge(ctx: &Context, state: &mut StudioState, backend: &StudioBacke
     }
 }
 
+pub(crate) fn draw_export_badges(ui: &mut Ui, state: &StudioState, character: bool) {
+    let p = palette_for(state.theme_grade);
+    if state.creator.zero_blender_default { badge_chip(ui, "Zero-Blender", p.accent_tint, p.accent, p.border); }
+    let vrm_state = state.creator.vrm_verified.or_else(|| state.creator.vrm_valid.then_some(true));
+    if character || vrm_state.is_some() {
+        match vrm_state {
+            Some(true) => badge_chip(ui, "VRM 1.0 VERIFIED", p.pass_bg, p.pass, p.pass_border),
+            Some(false) => badge_chip(ui, "VRM 1.0 FAILED", p.fail_bg, p.fail, p.fail_border),
+            None => badge_chip(ui, "VRM 1.0 unchecked", p.bg_card, p.ink_primary, p.border),
+        }
+    }
+    if let Some(pen) = state.creator.nedo_penetrations {
+        let (lbl, bg, fg, bd) = if pen == 0 { ("NeDO 0 Penetrations".into(), p.pass_bg, p.pass, p.pass_border) }
+            else { (format!("NeDO {pen} Penetrations"), p.fail_bg, p.fail, p.fail_border) };
+        badge_chip(ui, &lbl, bg, fg, bd);
+    }
+}
+
 pub fn show_turnaround(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
     let p = palette_for(state.theme_grade);
     ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -292,28 +310,20 @@ pub fn show_turnaround(ui: &mut Ui, state: &mut StudioState, backend: &StudioBac
         let s = &state.creator.spec;
         let character = s.category == "character" && state.is_creator_source();
         if character {
-            let height = s.height * 100.;
-            ui.heading(format!("{height:.1} cm   ·   {:.2} heads", s.head_ratio));
-            ui.horizontal_wrapped(|ui| {
-                for (name, cm) in landmarks(s) { ui.monospace(format!("{name} {cm:.1}")); }
-            });
+            ui.heading(format!("{:.1} cm   ·   {:.2} heads", s.height * 100., s.head_ratio));
+            ui.horizontal_wrapped(|ui| { for (name, cm) in landmarks(s) { ui.monospace(format!("{name} {cm:.1}")); } });
         }
         if state.is_creator_source() { crate::wardrobe_panel::strip(ui, &s.palette, character); }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            if state.creator.zero_blender_default { badge_chip(ui, "Zero-Blender", p.accent_tint, p.accent, p.border); }
-            if character {
-                let vrm = if state.creator.vrm_valid { "VRM 1.0 validated" } else { "VRM 1.0 unchecked" };
-                badge_chip(ui, vrm, p.bg_card, p.ink_primary, p.border);
-            }
+            draw_export_badges(ui, state, character);
             let topology = state.shared_scene.as_ref().map_or("Topology pending".into(), |scene| {
-                let triangles: usize = scene.primitives.iter().map(|v| v.indices.len() / 3).sum();
-                format!("{triangles} triangles")
+                format!("{} triangles", scene.primitives.iter().map(|v| v.indices.len() / 3).sum::<usize>())
             });
             badge_chip(ui, &topology, p.bg_card, p.ink_primary, p.border);
         });
         ui.horizontal_wrapped(|ui| {
-            if state.creator.export.is_some() || state.creator.sheet.is_some() { ui.spinner(); }
+            if state.creator.export.is_some() || state.creator.sheet.is_some() || state.is_running_job { ui.spinner(); }
             else if state.is_creator_source() && primary_cta_button(ui, p, "Render 8 views").clicked() {
                 crate::physics_lighting_panel::start_sheet(state, backend);
             }
@@ -325,10 +335,9 @@ pub fn show_turnaround(ui: &mut Ui, state: &mut StudioState, backend: &StudioBac
                 }
             }
         });
-        let path = state.creator.turnaround_png_path.clone().or_else(|| {
-            let path = state.loaded_job.as_ref()?.job_dir.join("turnaround/turnaround_sheet.png");
-            path.is_file().then_some(path)
-        });
+        let path = state.creator.turnaround_png_path.clone()
+            .or_else(|| state.creator.last_export_dir.as_ref().map(|d| d.join("turnaround/turnaround_sheet.png")).filter(|p| p.is_file()))
+            .or_else(|| state.loaded_job.as_ref().map(|j| j.job_dir.join("turnaround/turnaround_sheet.png")).filter(|p| p.is_file()));
         if let Some(path) = path {
             if ui.small_button("Copy PNG path").on_hover_text(path.display().to_string()).clicked() {
                 ui.ctx().copy_text(path.display().to_string());

@@ -4,7 +4,7 @@ use egui::{Context, Event, Pos2, RawInput, Rect, Vec2};
 use serde_json::{json, Value};
 use t2a_gpu::{LightingPreset, ShadingMode};
 use t2a_ir::flagship::interpret_flagship;
-use t2a_studio::backend::StudioBackend;
+use t2a_studio::backend::{BgMessage, StudioBackend};
 use t2a_studio::creator_pane::{generate, poll, preview_scene};
 use t2a_studio::physics_lighting_panel::{export_request, select_lighting};
 use t2a_studio::theme::{apply_studio_theme, ThemeGrade};
@@ -249,4 +249,44 @@ fn dropdown_swaps_regenerate_the_active_model() {
     }
     let w = &state.creator.spec.wardrobe;
     assert_eq!((&*w.hair_style, &*w.top, &*w.outerwear, &*w.bottom), ("twin_tails", "blazer", "cape", "slacks"));
+}
+
+#[test]
+fn flagship_export_completed_updates_badges_turnaround_and_banner() {
+    let ctx = Context::default();
+    apply_studio_theme(&ctx, ThemeGrade::Dark);
+    let mut state = design();
+    let backend = StudioBackend::new_offline();
+    state.is_running_job = true;
+    let out_dir = PathBuf::from("out/test_flagship_export");
+    let sheet_path = out_dir.join("turnaround/turnaround_sheet.png");
+    let report = t2a_runtime::FlagshipRunReport {
+        category: "character".into(), preset: "anime_vanguard".into(), art_style: "anime".into(),
+        detailed: true, used_blender: false, out_dir: out_dir.clone(),
+        spec_path: out_dir.join("spec.json"), concept_path: out_dir.join("concept.js"),
+        model_path: out_dir.join("model.js"), canonical_glb_path: out_dir.join("canonical/asset.glb"),
+        rigged_glb_path: Some(out_dir.join("canonical/asset.glb")), engine_bundle_paths: Default::default(),
+        vrm_path: Some(out_dir.join("vrm/character.vrm")), vrm_valid: Some(true), vrm_report: None,
+        nedo_penetrations: Some(0), nedo_payload_path: None, nedo_report_path: None,
+        physics_pack_files: Vec::new(), turnaround_sheet_path: Some(sheet_path.clone()),
+        triangle_count: 68_288, material_count: 10, bone_count: 105, summary: "ok".into(), duration_ms: 420.0,
+    };
+    state.handle_bg_message(BgMessage::FlagshipExportCompleted(Box::new(report)));
+    assert!(!state.is_running_job);
+    assert_eq!(state.creator.vrm_verified, Some(true));
+    assert_eq!(state.creator.nedo_penetrations, Some(0));
+    assert_eq!(state.creator.turnaround_png_path.as_ref(), Some(&sheet_path));
+    assert_eq!(state.creator.last_export_dir.as_ref(), Some(&out_dir));
+    let banner = state.status_banner.as_deref().unwrap_or("");
+    assert!(banner.contains("VRM 1.0 VERIFIED") && banner.contains("NeDO 0 Penetrations"), "{banner}");
+    state.active_tab = WorkbenchTab::Turnaround;
+    state.right_inspector = RightInspectorTab::PhysicsLight;
+    let labels = frame(&ctx, &mut state, &backend, Vec2::new(1560., 960.), vec![]);
+    assert!(labels.iter().any(|(t, _)| t == "VRM 1.0 VERIFIED"));
+    assert!(labels.iter().any(|(t, _)| t == "NeDO 0 Penetrations"));
+    assert!(labels.iter().any(|(t, _)| t == "Zero-Blender"));
+    state.is_running_job = true;
+    state.handle_bg_message(BgMessage::FlagshipExportFailed("disk full".into()));
+    assert!(!state.is_running_job);
+    assert!(state.status_banner.as_deref().unwrap_or("").contains("disk full"));
 }

@@ -52,41 +52,28 @@ impl StudioState {
     pub fn request_load_fixture(&mut self, fixture_id: &str) {
         if self.code_dirty {
             self.confirm_prompt = Some(ConfirmPromptState {
-                title: "Discard Unsaved Script Changes?".to_string(),
-                body: format!(
-                    "You have unsaved edits in '{}'. Save before loading '{}'?",
-                    self.entry_file, fixture_id
-                ),
+                title: "Discard Unsaved Script Changes?".into(),
+                body: format!("You have unsaved edits in '{}'. Save before loading '{}'?", self.entry_file, fixture_id),
                 action: PendingAction::LoadFixture(fixture_id.to_string()),
             });
-        } else {
-            self.load_fixture(fixture_id);
-        }
+        } else { self.load_fixture(fixture_id); }
     }
 
     pub fn request_open_script(&mut self) {
         if self.code_dirty {
             self.confirm_prompt = Some(ConfirmPromptState {
-                title: "Discard Unsaved Script Changes?".to_string(),
-                body: format!(
-                    "Save edits to '{}' before opening another script?",
-                    self.entry_file
-                ),
+                title: "Discard Unsaved Script Changes?".into(),
+                body: format!("Save edits to '{}' before opening another script?", self.entry_file),
                 action: PendingAction::OpenScriptFile,
             });
-        } else {
-            self.open_script_dialog();
-        }
+        } else { self.open_script_dialog(); }
     }
 
     pub fn request_new_script(&mut self) {
         if self.code_dirty {
             self.confirm_prompt = Some(ConfirmPromptState {
-                title: "Discard Unsaved Script Changes?".to_string(),
-                body: format!(
-                    "Save edits to '{}' before creating a new script?",
-                    self.entry_file
-                ),
+                title: "Discard Unsaved Script Changes?".into(),
+                body: format!("Save edits to '{}' before creating a new script?", self.entry_file),
                 action: PendingAction::NewScript,
             });
         } else {
@@ -96,15 +83,10 @@ impl StudioState {
     }
 
     pub fn request_revert_fixture(&mut self) {
-        if self.selected_fixture_id.is_empty() {
-            return;
-        }
+        if self.selected_fixture_id.is_empty() { return; }
         self.confirm_prompt = Some(ConfirmPromptState {
-            title: "Revert Script to Fixture Baseline?".to_string(),
-            body: format!(
-                "Reload '{}' from the bundled gold fixture and discard edits?",
-                self.selected_fixture_id
-            ),
+            title: "Revert Script to Fixture Baseline?".into(),
+            body: format!("Reload '{}' from the bundled gold fixture and discard edits?", self.selected_fixture_id),
             action: PendingAction::RevertToFixture,
         });
     }
@@ -248,6 +230,13 @@ impl StudioState {
     }
 
     pub fn trigger_bake(&mut self, backend: &StudioBackend) {
+        if self.is_creator_source()
+            && self.creator.zero_blender_default
+            && (self.creator.export_vrm1 || self.creator.export_physics_packs)
+        {
+            crate::physics_lighting_panel::start_export(self, backend);
+            return;
+        }
         let req = self.build_enqueue_request();
         self.is_running_job = true;
         self.job_progress_pct = 2.0;
@@ -318,6 +307,45 @@ impl StudioState {
             BgMessage::CancelResult(msg) => {
                 self.is_running_job = false;
                 self.status_banner = Some(msg);
+            }
+            BgMessage::FlagshipExportCompleted(report) => {
+                self.is_running_job = false;
+                self.job_progress_pct = 100.0;
+                self.creator.export = None;
+                let preview = self.shared_scene.take().filter(|_| self.character_preview());
+                let camera = self.camera;
+                if report.out_dir.is_dir() && report.out_dir.join("canonical").join("asset.glb").is_file() {
+                    self.load_job_from_dir(&report.out_dir);
+                } else if report.canonical_glb_path.is_file() {
+                    if let Ok(scene) = t2a_gpu::load_glb_file(&report.canonical_glb_path) {
+                        self.camera = t2a_gpu::OrbitCamera::fit_bounds(&scene.bounds);
+                        self.shared_scene = Some(std::sync::Arc::new(scene));
+                        self.scene_revision = self.scene_revision.wrapping_add(1).max(1);
+                    }
+                }
+                if preview.is_some() {
+                    self.shared_scene = preview;
+                    self.camera = camera;
+                    self.creator.preview_revision = Some(self.scene_revision);
+                }
+                self.textures.remove("turnaround");
+                self.creator.turnaround_png_path = report.turnaround_sheet_path.clone();
+                self.creator.vrm_verified = report.vrm_valid;
+                self.creator.vrm_valid = report.vrm_valid.unwrap_or(false);
+                self.creator.nedo_penetrations = report.nedo_penetrations;
+                self.creator.last_export_dir = Some(report.out_dir.clone());
+                let vrm_tag = if report.vrm_valid == Some(true) { " · VRM 1.0 VERIFIED" } else { "" };
+                let nedo_tag = report.nedo_penetrations.map_or(String::new(), |n| format!(" · NeDO {n} Penetrations"));
+                self.status_banner = Some(format!(
+                    "Flagship exported ({} tris{vrm_tag}{nedo_tag}) -> {}",
+                    report.triangle_count,
+                    report.out_dir.display()
+                ));
+            }
+            BgMessage::FlagshipExportFailed(err) => {
+                self.is_running_job = false;
+                self.creator.export = None;
+                self.status_banner = Some(format!("Flagship export failed · {err}"));
             }
         }
     }

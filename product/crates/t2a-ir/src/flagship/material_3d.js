@@ -12,7 +12,7 @@ function buildFlagshipCategory(c) {
   const brick = spec.preset === "cutaway_brick", hull = spec.preset === "scifi_hull";
   const forest = spec.preset === "forest_floor", plaid = spec.preset === "anime_plaid";
   const substrate = plaid ? finish(c, palette.primary, "plaid") : hull ? finish(c, "#1a222e", "metal") :
-    finish(c, brick ? "#c4a484" : forest ? "#4d3025" : "#575244", "stone");
+    finish(c, brick ? "#c4a484" : forest ? "#4d3025" : "#302b25", brick || forest ? "stone" : "mortar");
   const square = loftClosed(c, [[0, -.12, 0, 1, 1], [0, 0, 0, 1, 1]], 4, {
     warp(p, a) {
       p.x = Math.sign(Math.sin(a + Math.PI / 4));
@@ -82,35 +82,117 @@ function buildFlagshipCategory(c) {
     }
     return;
   }
+  if (!forest) return runningBond(c, mid, top);
   const greens = ["#638536", "#9ca740", "#3d6b3e", "#707e37"].map(v => finish(c, v, "fabric"));
   const stone = ["#807976", "#948e7e", "#9a8c7c", "#736f69"].map(v => finish(c, v, "stone"));
-  const grid = forest ? 8 : 6, pitch = 2 / grid;
+  const grid = 8, pitch = 2 / grid;
   for (let i = 0; i < grid; i++) for (let j = 0; j < grid; j++) {
     const x = -1 + (i + .5) * pitch, z = -1 + (j + .5) * pitch, key = i + "_" + j;
-    const r = pitch * (forest ? .06 + rand() * .26 : .456), height = r * (.38 + rand() * .19);
+    const r = pitch * (.06 + rand() * .26), height = r * (.38 + rand() * .19);
     const rows = [[-.012, .89], [.013, .99], [height * .78, .92], [height, .79], [height * 1.07, .53]];
     const phase = rand() * 2 * Math.PI;
     const cobble = loftClosed(c, rows.map(([h, f]) => [x, h, z, r * f, r * f]), detailed ? 24 : 12, {
-      power: forest ? .83 : .5, warp(p, a, t) {
+      power: .83, warp(p, a, t) {
         p.y += .006 * t * Math.sin(3 * a + phase);
         p.x += r * .049 * Math.sin(5 * a + phase);
         p.z += r * .043 * Math.cos(4 * a + phase);
       }
     });
     put(c, mid, "Stone" + key, cobble, stone[Math.floor(rand() * stone.length)]);
-    if (forest) {
-      const leaf = loftRibbon(c, [[x - .089, .004, z - .068, .005, .003], [x - .03, .039, z - .016, .036, .005],
-        [x + .045, .051, z + .029, .031, .004], [x + .099, .014, z + .072, .003, .002]], [0, 0, 1]);
-      put(c, top, "Leaf" + key, leaf, finish(c, i % 2 ? "#aa5d23" : "#d39735", "fabric"));
-    }
+    const leaf = loftRibbon(c, [[x - .089, .004, z - .068, .005, .003], [x - .03, .039, z - .016, .036, .005],
+      [x + .045, .051, z + .029, .031, .004], [x + .099, .014, z + .072, .003, .002]], [0, 0, 1]);
+    put(c, top, "Leaf" + key, leaf, finish(c, i % 2 ? "#aa5d23" : "#d39735", "fabric"));
     const plants = detailed ? 12 : 4;
     for (let k = 0; k < plants; k++) {
       const a = phase + 2 * Math.PI * k / plants, dx = Math.cos(a), dz = Math.sin(a);
       const px = x + dx * pitch * .392, pz = z + dz * pitch * .392;
-      const h = (forest ? .08 : .046) + rand() * .058;
+      const h = .08 + rand() * .058;
       const tuft = loftRibbon(c, [[px, -.006, pz, .011, .006], [px + dx * .009, h * .62, pz + dz * .009, .01, .004],
         [px + dx * .018, h, pz + dz * .018, .001, .001]], [-dz, 0, dx], 6, 2);
       put(c, top, "Moss" + key + "_" + k, tuft, greens[Math.floor(rand() * greens.length)]);
     }
+  }
+}
+
+function runningBond(c, mid, top) {
+  const { detailed, rand } = c;
+  const rock = ["#616462", "#55585b", "#796e64", "#6b7373", "#53545b", "#887f71", "#454c50"]
+    .map(color => finish(c, color, "wet"));
+  const greens = ["#45602c", "#697e39", "#8c9947", "#374d29"].map(color => finish(c, color, "felt"));
+  const grit = ["#796b58", "#433d37"].map(color => finish(c, color, "stone"));
+  const courses = [-1, -.737, -.423, -.161, .159, .416, .732, 1];
+  const line = (j, x) => courses[j] + (j === 0 || j === courses.length - 1 ? 0 :
+    .016 * Math.sin(Math.PI * (2 * x + j * .63)) + .008 * Math.cos(Math.PI * (5 * x - j * .47)));
+  const clusters = new Map();
+  function tuft(g, material, label) {
+    if (!clusters.has(material)) clusters.set(material, { label, position: [], normal: [], uv: [], indices: [] });
+    const batch = clusters.get(material), base = batch.position.length / 3;
+    for (const attr of ["position", "normal", "uv"]) batch[attr].push(...g.attributes[attr].array);
+    for (const i of g.index.array) batch.indices.push(base + i);
+  }
+  function crevice(x, z, vertical) {
+    const grassy = rand() < .68, count = grassy ? 6 : 3;
+    const color = Math.floor(rand() * greens.length);
+    for (let k = 0; k < count; k++) {
+      const t = (k / count - .5) * (grassy ? .116 : .075), offset = (rand() - .5) * .017;
+      const px = x + (vertical ? offset : t), pz = z + (vertical ? t : offset);
+      const r = grassy ? .021 + .016 * rand() : .006 + .009 * rand();
+      const h = grassy ? r * (1.02 + rand() * .52) : r * .65;
+      const length = r * (.86 + .36 * rand()), width = r * (.61 + .4 * rand());
+      if (!detailed && k % 2) continue;
+      if (Math.max(Math.abs(px), Math.abs(pz)) + Math.max(length, width) * 1.12 >= 1) continue;
+      const shape = oval(c, [px, h * .58, pz], [vertical ? width : length, h, vertical ? length : width], detailed ? 9 : 7, {
+        warp(p, a) { p.y += h * (.08 * Math.sin(3 * a + k) + .065 * Math.cos(4 * a)); }
+      });
+      const material = grassy ? greens[(color + k % 2) % greens.length] : grit[k % 2];
+      tuft(shape, material, grassy ? "Moss" : "Pebble");
+    }
+  }
+  for (let j = 0; j + 1 < courses.length; j++) {
+    const count = [5, 4, 6, 5, 5, 4, 6][j], split = j % 2 === 1, pitch = 2 / count;
+    const center = -1 + (split ? 0 : pitch / 2);
+    const joints = Array.from({ length: count }, (_, i) => center + pitch * (i + .5 + (rand() - .5) * .39));
+    if (!split) joints[count - 1] = 1;
+    if (split) joints[count - 1] = -joints[0];
+    for (let i = 0; i < count; i++) {
+      const left = i ? joints[i - 1] : joints[count - 1] - 2, right = joints[i];
+      const x = (left + right) * .5, half = split && !i;
+      const z = (line(j, x) + line(j + 1, x)) / 2;
+      const key = j + "_" + i, phase = rand() * Math.PI * 2;
+      const w = (right - left) / 2 - .018, height = .054 + rand() * .042;
+      const sides = detailed ? 32 : 16, power = .36 + rand() * .25;
+      const rows = [[-.012, .93], [.013, 1], [height * .67, .975], [height * .9, .884],
+        [height, .719], [height * 1.045, .411]].map(([y, r]) => [x, y, z, w * r, r]);
+      const stone = rock[Math.floor(rand() * rock.length)];
+      for (const shift of half ? [0, 2] : [0]) {
+        const g = loftClosed(c, rows, sides, { power, warp(p, a, t, row) {
+          const u = (p.x - x) / row[3], v = (p.z - z) / row[4];
+          const side = half && (shift ? u > 0 : u < 0) ? 0 : u;
+          const cut = .048 * Math.sin(6 * v + 3 * side + phase) + .026 * Math.sin(8 * side - phase);
+          const px = x + side * row[3] * (1 + cut);
+          const low = line(j, px), high = line(j + 1, px);
+          p.x = px + shift;
+          p.z = (low + high) / 2 + (.5 * (high - low) - .018) * v * row[4] * (1 - cut);
+          p.y += t * (.007 * Math.sin(4 * side + phase + v) + .004 * Math.cos(5 * v - phase) + .006 * side);
+        } });
+        const { uv, position } = g.attributes;
+        for (let k = 0; k < uv.count; k++) {
+          uv.setXY(k, .5 + 1.32 * (position.getX(k) - shift - x), .5 + 1.88 * (position.getZ(k) - z));
+        }
+        put(c, mid, "Stone" + key + (shift ? "_Wrap" : ""), g, stone);
+      }
+      crevice(right, (line(j, right) + line(j + 1, right)) * .5, true);
+      for (const f of [.21, .57, .86]) {
+        const at = left + (right - left) * f, px = at < -1 ? at + 2 : at;
+        if (j) crevice(px, line(j, px), false);
+      }
+    }
+  }
+  for (const [mat, batch] of clusters) {
+    const g = new c.T.BufferGeometry();
+    for (const attr of ["position", "normal", "uv"]) {
+      g.setAttribute(attr, new c.T.Float32BufferAttribute(batch[attr], attr === "uv" ? 2 : 3));
+    }
+    put(c, top, batch.label + "_" + mat.color.getHexString(), g.setIndex(batch.indices), mat);
   }
 }

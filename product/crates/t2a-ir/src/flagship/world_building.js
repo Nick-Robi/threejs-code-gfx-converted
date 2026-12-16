@@ -9,13 +9,14 @@ function buildFlagshipCategory(c) {
   const roof = finish(c, palette.primary, "metal"), panels = finish(c, palette.secondary, "stone");
   const glass = finish(c, modern ? "#386277" : gothic ? "#544492" : "#ffcf8d", "paint");
   const glow = finish(c, cyber ? "#57ffec" : "#ffae61", "glow");
+  const warm = finish(c, "#ffb254", "glow"), timber = finish(c, "#723229", "matte");
   const floor = part(c, "Floor"), walls = part(c, "Facade"), eaves = part(c, "Roof");
   const door = part(c, "Door_Main", [-.87, .62, 2.33]), lights = part(c, "Lanterns");
   const box = (group, name, at, size, mat) => put(c, group, name, bevel(c, at, size, .1, 16), mat);
   const column = (group, name, x, z, rows, mat, n = 16) =>
     put(c, group, name, loftClosed(c, rows.map(([y, r]) => [x, y, z, r, r]), n), mat);
   const beam = (group, name, points, radius, mat, axis = [0, 0, 1]) =>
-    put(c, group, name, loftRibbon(c, points.map(v => [...v, radius, radius]), axis, 8), mat);
+    put(c, group, name, loftRibbon(c, points.map(v => [...v, radius, radius]), axis, 8, points.length > 10 ? 1 : detailed ? 4 : 2), mat);
   const bounce = [];
   function anchor(name, x, y, z, color, intensity) {
     const node = new T.Object3D();
@@ -31,6 +32,13 @@ function buildFlagshipCategory(c) {
   box(floor, "Terrace", [0, .56, 0], [9.12, .14, 6.68], panels);
   for (let i = 0; i < 4; i++) {
     box(floor, "Step" + i, [0, .078 * (i + 1), 4.35 - .32 * i], [4.2 - .13 * i, .156 * (i + 1), .72], stone);
+    if (cyber) {
+      const height = .156 * (i + 1), span = 4.24 - .13 * i;
+      for (let j = -2; j <= 2; j++) box(floor, "Tread" + i + "_" + j,
+        [j * span / 5, height, 4.49 - .32 * i], [span / 5 - .012, .045, .49], panels);
+      for (const d of [-1, 1]) box(floor, "Cheek" + d + i, [d * 2.21, height * .5, 4.36 - .32 * i],
+        [.28, height + .19, .71], dark);
+    }
     if (detailed) box(floor, "Nosing" + i, [0, .156 * (i + 1) - .035, 4.706 - .32 * i], [4.05 - .13 * i, .033, .025], bronze);
   }
   box(walls, "RearWall", [0, (level + .62) / 2, -2.23], [7.14, level - .62, .22], panels);
@@ -56,6 +64,15 @@ function buildFlagshipCategory(c) {
     }
     box(door, "Stile" + d, [.87 + d * .55, doorway * .5, .13], [.072, doorway - .4, .064], bronze);
     put(c, door, "Handle" + d, oval(c, [.87 + d * .22, 1.12, .16], [.074, .11, .085]), bronze);
+    if (cyber) {
+      const x = d * 2.53, z = 3.03;
+      column(lights, "StoneLamp" + d, x, z, [[.6, .26], [.73, .26], [.78, .17], [1.03, .15], [1.09, .27]], stone, 8);
+      column(lights, "Amber" + d, x, z, [[1.08, .18], [1.46, .18]], warm, 8);
+      column(lights, "LanternCap" + d, x, z, [[1.44, .29], [1.49, .32], [1.63, .11], [1.72, .042]], dark, 8);
+      for (const a of [-1, 1]) for (const b of [-1, 1]) box(lights, "Cage" + d + a + b,
+        [x + a * .135, 1.27, z + b * .135], [.028, .38, .028], bronze);
+      anchor("Stair" + d, x, 1.27, z, "#ffbb68", 2.1);
+    }
     const lampX = d * 1.48;
     column(lights, "Glass" + d, lampX, 2.78, [[level - 1, .113], [level - .85, .18], [level - .51, .18], [level - .42, .11]], glow);
     column(lights, "Hanger" + d, lampX, 2.78, [[level - .51, .215], [level - .4, .18], [level - .35, .028], [level, .027]], bronze);
@@ -68,20 +85,49 @@ function buildFlagshipCategory(c) {
     for (let i = 0; i < tiers; i++) {
       const at = level + i * 1.74, w = 4.93 - 1.26 * i, z = 3.65 - .91 * i;
       const profile = [[0, .97], [.14, 1], [.24, .96], [.36, .78], [.65, .57], [1.17, .35], [1.43, .25]];
-      const warp = (p, a, t) => { p.y += .5 * (1 - t) ** 3 * Math.sin(2 * a) ** 4; };
-      const rows = profile.map(([h, r]) => [0, at + h, 0, w * r, z * r]);
-      put(c, eaves, "SweptRoof" + i, loftClosed(c, smoothRows(rows, detailed ? 4 : 2), detailed ? 96 : 48, { power: .27, warp }), roof);
-      put(c, eaves, "Fascia" + i, loftClosed(c, [[0, at + .06, 0, w, z], [0, at + .145, 0, w * 1.01, z * 1.01]],
-        64, { power: .27, warp: (p, a) => { p.y += .43 * Math.sin(2 * a) ** 4; } }), cyber ? glow : bronze);
-      box(eaves, "Crown" + i, [0, at + 1.53, 0], [w * .73, .47, z * .58], frame);
-      for (const d of [-1, 1]) {
-        const n = detailed ? 12 : 5;
-        for (let j = -n; j <= n; j++) {
-          const f = j / n;
-          const path = profile.slice(1).map(([h, r], k) => [w * f * r * .85, at + h + .23 * (1 - (k + 1) / 6) ** 3 * f ** 6, d * z * r]);
-          beam(eaves, "TileRoll" + [i, d, j].join("_"), path, .042, dark, [1, 0, 0]);
+      const rows = smoothRows(profile.map(([h, r]) => [0, at + h, 0, w * r, z * r]), detailed ? 3 : 2);
+      const lift = (f, t) => .53 * (1 - t) ** 3 * f ** 4;
+      const edge = (face, f, row, t) => {
+        const [, y,, rx, rz] = row, d = face < 2 ? 1 : -1, r = (1 + f ** 18) ** (-1 / 18);
+        return [d * rx * r * (face % 2 ? 1 : f), y + lift(f, t), d * rz * r * (face % 2 ? -f : 1)];
+      };
+      const n = detailed ? 12 : 7;
+      put(c, eaves, "SweptRoof" + i, loftClosed(c, rows, 8 * n, {
+        warp(p, a, t, row) {
+          const u = 2 * a / Math.PI, side = Math.floor(u);
+          p.fromArray(edge(side, (u - side) * 2 - 1, row, t));
+        }
+      }), roof);
+      for (let face = 0; face < 4; face++) {
+        const key = i + "_" + face, axis = face % 2 ? [0, 0, 1] : [1, 0, 0];
+        const across = f => rows.slice(1).map((row, k) => edge(face, f, row, (k + 1) / (rows.length - 1)));
+        for (let j = 1 - n; j < n; j++) {
+          const path = across(j / n).map(([x, y, z], k) => {
+            const r = (.047 - .009 * i) * (1 - .52 * k / rows.length);
+            return [x, y + .014, z, r, r * (1 + .17 * (k % 3))];
+          });
+          put(c, eaves, "Kawara_" + key + "_" + j, loftClosed(c, path, 6, { across: axis }), dark);
+        }
+        const ridge = across(1);
+        put(c, eaves, "Sumimune_" + key, loftClosed(c, ridge.map(([x, y, z]) =>
+          [x, y + .05, z, .091, .12]), 10, { across: axis }), dark);
+        const cap = ridge[0];
+        put(c, eaves, "Onigawara_" + key, oval(c, [cap[0], cap[1] + .085, cap[2]], [.12, .16, .12], 10), bronze);
+        const band = (width, height) => Array.from({ length: 2 * n + 1 }, (_, j) =>
+          edge(face, j / n - 1, [0, at + height, 0, w * width, z * width], .028));
+        beam(eaves, "Fascia_" + key, band(.981, .027), .078, timber, [0, 1, 0]);
+        beam(eaves, "EaveLight_" + key, band(.99, -.039), .026, cyber ? glow : bronze, [0, 1, 0]);
+        if (!i) for (const f of [-.79, 0, .79]) {
+          const [x,, pz] = edge(face, f, [0, at, 0, 3.9, 2.69], 0);
+          for (let k = 0; k < 3; k++) {
+            const span = .42 + k * .29;
+            const size = (k + face) % 2 ? [.23, .13, span] : [span, .13, .23];
+            box(eaves, "Tokyo_" + key + "_" + f + k, [x, at - .32 + k * .125, pz], size, k === 1 ? frame : timber);
+          }
         }
       }
+      box(eaves, "Crown" + i, [0, at + 1.53, 0], [w * .73, .47, z * .58], frame);
+      box(eaves, "Cornice" + i, [0, at + 1.74, 0], [w * .77, .1, z * .62], bronze);
     }
     column(eaves, "Finial", 0, 0, [[level + 1.74 * tiers - .1, .24], [level + 1.74 * tiers + .14, .19],
       [level + 1.74 * tiers + .8, .033]], bronze);

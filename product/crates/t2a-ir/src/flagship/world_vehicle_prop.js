@@ -31,31 +31,60 @@ function buildFlagshipCategory(c) {
 }
 
 function grandTourer(c) {
-  const { detailed, paint, dark, glass, chrome, gold, red, light, panel, rod, tube, disc, ring } = c;
+  const { detailed, paint, dark, glass, chrome, gold, red, panel, rod, tube, disc, ring } = c;
   const body = part(c, "Monocoque");
   const profile = [[-2.27, .53, .65, .16], [-2.17, .515, .89, .26], [-1.83, .49, 1, .321],
     [-1.38, .49, 1.023, .348], [-.96, .453, .96, .318], [-.48, .409, .915, .294],
     [.08, .414, .91, .294], [.74, .427, .945, .283], [1.31, .45, 1, .34], [1.71, .411, .961, .284],
     [2.067, .335, .895, .204], [2.26, .289, .683, .127], [2.31, .281, .413, .071]];
   const sections = profile.map(([z, y, w, depth]) => [0, y, z, w, depth]);
-  const hull = loftClosed(c, smoothRows(sections, detailed ? 7 : 3), detailed ? 72 : 36, {
+  const belt = smoothRows(sections, detailed ? 6 : 3);
+  const lampX = z => .702 - .46 * (z - 1.86);
+  const surface = (x, z, row) => {
+    const ratio = Math.abs(x / row[3]), top = Math.sqrt(saturate(1 - ratio ** (2 / .58)));
+    const arch = Math.exp(-(((Math.abs(z) - 1.39) / .59) ** 2));
+    const recess = Math.exp(-(((Math.abs(x) - lampX(z)) / .14) ** 4 + ((z - 1.86) / .25) ** 4));
+    return row[1] + row[4] * top ** .58 + top * (.155 * Math.exp(-(((ratio - .78) / .2) ** 2)) * arch
+      - .055 * (1 - ratio) - .046 * recess);
+  };
+  const deck = (x, z) => {
+    const i = belt.findIndex(row => row[2] >= z), a = belt[i - 1], b = belt[i];
+    return surface(x, z, a.map((v, j) => v + (b[j] - v) * (z - a[2]) / (b[2] - a[2])));
+  };
+  const hull = loftClosed(c, belt, detailed ? 80 : 48, {
     across: [1, 0, 0], power: .58, warp(p, a, t, row) {
-      const ratio = Math.abs(p.x / row[3]), top = Math.max(0, -Math.cos(a));
-      const arch = Math.exp(-(((Math.abs(p.z) - 1.39) / .59) ** 2));
-      p.y += top * (.16 * Math.exp(-(((ratio - .78) / .2) ** 2)) * arch - .071 * t * (1 - ratio));
-      p.x *= 1 - .05 * Math.exp(-((p.z / .71) ** 2)) * Math.sin(2 * Math.PI * t) ** 2;
+      p.z = row[2];
+      p.y = Math.cos(a) < 0 ? surface(p.x, p.z, row) : row[1] - row[4] * Math.abs(Math.cos(a)) ** .58;
+      const arch = Math.exp(-(((Math.abs(p.z) - 1.393) / .448) ** 4));
+      p.x *= 1 + .075 * arch * ease((p.y - .51) / .24) * ease((Math.abs(p.x) - .66) / .23);
+      p.z -= .116 * ease((p.z - 2.04) * 4) * ease((.65 - Math.abs(p.x)) * 9) * ease((.46 - p.y) * 10);
     }
   });
   put(c, body, "Coachwork", hull, paint);
-  tube(body, "Greenhouse", [[0, .69, -1.55, .52, .083], [0, .805, -.96, .736, .22],
-    [0, .875, -.52, .745, .314], [0, .881, .03, .726, .303], [0, .749, .596, .754, .17],
-    [0, .657, .91, .67, .052]], glass, .74);
-  tube(body, "RoofSkin", [[0, 1.039, -1, .41, .032], [0, 1.165, -.56, .536, .054],
-    [0, 1.164, .015, .53, .049], [0, 1.09, .238, .428, .025]], paint, .55);
-  panel(body, "Splitter", [0, .179, 1.981], [1.79, .076, .595], dark);
-  panel(body, "Intake", [0, .307, 2.242], [1.21, .198, .13], dark, .54);
-  panel(body, "Diffuser", [0, .273, -2.125], [1.73, .19, .37], dark);
-  panel(body, "RearBar", [0, .566, -2.258], [1.53, .061, .085], red);
+  const carbon = finish(c, "#202431", "matte"), tint = finish(c, "#152735", "paint");
+  const slat = finish(c, "#455362", "metal"), led = finish(c, "#c6f8ff", "glow");
+  const cabin = [[.58, -.24, .816, 1.34], [.725, -.244, .798, 1.21], [.958, -.272, .71, .878],
+    [1.129, -.298, .604, .561], [1.174, -.31, .522, .402]];
+  const greenhouse = cabin.map(([h, z, w, r]) => [0, h, z, w, r]);
+  put(c, body, "Greenhouse", loftClosed(c, smoothRows(greenhouse, detailed ? 4 : 2), detailed ? 56 : 32, { power: .55 }), tint);
+  put(c, body, "RoofSkin", loftClosed(c, [[0, 1.108, -.299, .619, .595], [0, 1.15, -.307, .594, .518],
+    [0, 1.186, -.321, .507, .394], [0, 1.208, -.328, .299, .24]], 36, { power: .56 }), paint);
+  put(c, body, "Splitter", loftClosed(c, [[0, .121, 2.004, .944, .334], [0, .142, 2.004, .96, .357],
+    [0, .174, 2.004, .923, .335]], 32, { power: .36, warp(p) { p.z -= .136 * p.x ** 2; } }), carbon);
+  const throat = [[0, .272, 2.12, .59, .122], [0, .276, 2.238, .63, .122], [0, .28, 2.303, .654, .144]];
+  put(c, body, "Intake", loftClosed(c, throat, 32, { across: [1, 0, 0], shell: .027, power: .45,
+    warp(p) { p.x *= 1.24 - .9 * p.y; p.z -= .17 * p.x ** 2; }
+  }), carbon);
+  panel(body, "IntakeCore", [0, .28, 2.18], [1.184, .195, .125], dark);
+  for (let j = -2; j <= 2; j++) {
+    const path = [-1, -.5, 0, .5, 1].map(u => [.57 * u, .278 + j * .034, 2.257 - .023 * u * u, .006, .019]);
+    put(c, body, "IntakeSlat" + j, loftClosed(c, path, 8, { across: [0, 1, 0], power: .52 }), slat);
+  }
+  panel(body, "Diffuser", [0, .267, -2.125], [1.77, .18, .412], carbon);
+  panel(body, "RearValance", [0, .46, -2.217], [1.682, .399, .154], carbon);
+  panel(body, "RearBar", [0, .562, -2.297], [1.56, .043, .048], red);
+  const foil = [-1, -.7, 0, .7, 1].map(u => [u * .963, .979 + .068 * u ** 2, -2.117 + .14 * u ** 2, .029, .159]);
+  put(c, body, "GTWing", loftRibbon(c, foil, [0, 1, 0], 12), carbon);
   for (const d of [-1, 1]) {
     const tag = d > 0 ? "L" : "R";
     const door = part(c, "Door_" + tag, [d * .834, .532, .72]);
@@ -64,33 +93,62 @@ function grandTourer(c) {
     panel(door, "FlushPull" + tag, [d * .093, .051, -1.18], [.032, .037, .218], chrome);
     rod(door, "MirrorArm" + tag, [[0, .052, -.23], [d * .13, .232, -.302]], .038, dark);
     put(c, door, "Mirror" + tag, oval(c, [d * .181, .234, -.313], [.145, .065, .093]), paint);
-    rod(body, "RoofRail" + tag, [[d * .687, .756, -1.319], [d * .551, 1.113, -.68],
-      [d * .531, 1.132, .076], [d * .71, .68, .853]], .045, paint);
-    rod(body, "Sill" + tag, [[d * .91, .24, -.99], [d * .911, .184, 0], [d * .954, .247, .984]], .064, dark);
-    tube(body, "Headlamp" + tag, [[d * .78, .685, 1.589, .058, .038], [d * .737, .606, 1.87, .141, .049],
-      [d * .592, .477, 2.143, .094, .036]], dark, .68);
-    rod(body, "RunningLight" + tag, [[d * .796, .703, 1.678], [d * .802, .62, 1.875],
-      [d * .653, .499, 2.116], [d * .524, .493, 2.132]], .019, light);
-    tube(body, "Tailpipe" + tag, [[d * .58, .265, -2.35, .108, .067], [d * .58, .27, -2.15, .113, .074]], chrome);
-    if (detailed) {
-      for (let i = 0; i < 5; i++) {
-        panel(body, "Vane" + tag + i, [d * (.063 + .109 * i), .291, 2.308], [.026, .16, .046], chrome);
-        panel(body, "Strake" + tag + i, [d * (.1 + .112 * i), .183, -2.13], [.033, .132, .417], dark);
-      }
-      rod(body, "BonnetCrease" + tag, [[d * .49, .69, .839], [d * .421, .742, 1.329], [d * .317, .466, 2.104]], .017, gold);
+    for (const [name, f, thickness] of [["A", .82, .037], ["B", -.24, .024], ["C", -.85, .061]]) {
+      const width = (1 - Math.abs(f) ** (2 / .55)) ** (.55 / 2);
+      const path = cabin.map(([h, z, w, r]) => [d * w * width, h, z + r * f]);
+      rod(body, name + "Pillar_" + tag, path, thickness, name === "B" ? carbon : paint, [0, 0, 1]);
+    }
+    rod(body, "Sill" + tag, [[d * .91, .24, -.99], [d * .936, .161, 0], [d * .954, .247, .984]], .059, carbon);
+    tube(body, "AirScoop" + tag, [[d * .938, .447, -.995, .035, .093], [d * .961, .403, -.792, .046, .176],
+      [d * .943, .351, -.514, .029, .111], [d * .951, .248, -.077, .02, .018]], dark, .71);
+    rod(body, "ScoopEdge" + tag, [[d * .98, .591, -.803], [d * .963, .447, -.479],
+      [d * .949, .245, -.031]], .019, paint);
+    const lens = (z, offset, y) => {
+      const x = lampX(z) + offset;
+      return [d * x, deck(x, z) + y, z];
+    };
+    const stations = [[1.611, .021], [1.69, .091], [1.856, .153], [2.023, .147], [2.121, .121], [2.157, .047]];
+    for (const rim of [true, false]) {
+      const points = stations.map(([z, w]) => [0, rim ? -.018 : .005, z, w * (rim ? 1 : .87), rim ? .047 : .035]);
+      const g = loftClosed(c, smoothRows(points, detailed ? 3 : 2), 16, {
+        across: [1, 0, 0], power: .63, warp(p) {
+          p.x += d * lampX(p.z);
+          p.y += deck(Math.abs(p.x), p.z);
+        }
+      });
+      put(c, body, (rim ? "Headlamp" : "Lens") + tag, g, rim ? dark : glass);
+    }
+    for (const [i, line] of [[[1.719, .05], [1.861, .1], [2.023, .1], [2.108, .048], [2.115, -.089]],
+      [[1.916, -.064], [2.015, -.06], [2.057, -.085]]].entries()) {
+      const path = line.map(([z, x]) => lens(z, x, .043));
+      rod(body, "RunningLight" + tag + i, path, i ? .009 : .013, led, [0, 1, 0]);
+    }
+    rod(body, "WingMount" + tag, [[d * .569, .665, -1.906], [d * .587, .86, -2.023],
+      [d * .613, 1.018, -2.069]], .041, carbon);
+    panel(body, "Endplate" + tag, [d * .976, 1.042, -1.984], [.04, .144, .358], paint);
+    const exhaust = [[d * .59, .292, -2.383, .119, .067], [d * .59, .292, -2.194, .124, .077]];
+    put(c, body, "Tailpipe" + tag, loftClosed(c, exhaust, 24, { shell: .013, across: [1, 0, 0] }), chrome);
+    panel(body, "ExhaustCore" + tag, [d * .59, .292, -2.33], [.23, .119, .05], dark, .79);
+    for (let i = 0; i < 3; i++) {
+      panel(body, "Strake" + tag + i, [d * (.105 + .138 * i), .181, -2.129], [.032, .147, .455], carbon);
     }
     for (const front of [true, false]) {
       const code = (front ? "F" : "R") + tag, z = front ? 1.389 : -1.404;
-      const wheel = part(c, "Wheel_" + code, [d * .968, .376, z]);
-      disc(wheel, "Tyre" + code, [0, 0, 0], .376, .296, dark);
-      disc(wheel, "Rim" + code, [d * .136, 0, 0], .292, .058, chrome);
-      disc(wheel, "Rotor" + code, [d * .16, 0, 0], .241, .03, dark);
-      ring(wheel, "Lip" + code, [d * .163, 0, 0], .26, .016, gold, Math.PI / 2);
-      disc(wheel, "Hub" + code, [d * .175, 0, 0], .082, .065, gold);
-      for (let j = 0; j < (detailed ? 10 : 5); j++) {
-        const a = Math.PI * 2 * j / (detailed ? 10 : 5);
-        const point = (r, b) => [d * .181, Math.cos(b) * r, Math.sin(b) * r];
-        rod(wheel, "Spoke" + code + j, [point(.047, a), point(.147, a + .32), point(.267, a + .37)], .019, chrome);
+      const wheel = part(c, "Wheel_" + code, [d * .934, .376, z]);
+      const barrel = (name, rows, thickness, mat) => put(c, wheel, name + code,
+        loftClosed(c, rows.map(([x, r]) => [d * x, 0, 0, r, r]), detailed ? 48 : 28, { across: [0, 1, 0], shell: thickness }), mat);
+      barrel("Tyre", [[-.143, .337], [-.121, .366], [-.084, .376], [.084, .376], [.121, .366], [.143, .331]], .066, dark);
+      barrel("Rim", [[.028, .269], [.109, .281], [.143, .29], [.154, .288]], .021, slat);
+      disc(wheel, "Rotor" + code, [d * .085, 0, 0], .232, .032, slat);
+      panel(wheel, "Caliper" + code, [d * .104, 0, -.183], [.049, .183, .078], finish(c, "#ef4233", "paint"));
+      ring(wheel, "Lip" + code, [d * .154, 0, 0], .281, .012, chrome, Math.PI / 2);
+      disc(wheel, "Hub" + code, [d * .119, 0, 0], .059, .095, gold);
+      for (let j = 0; j < 5; j++) for (const sign of [-1, 1]) {
+        const a = Math.PI * 2 * j / 5;
+        const point = (x, r, b, w) => [d * x, Math.cos(b) * r, Math.sin(b) * r, .015, w];
+        const path = [point(.145, .042, a + sign * .16, .012), point(.139, .126, a + .11 + sign * .108, .017),
+          point(.158, .22, a + .13 + sign * .15, .012), point(.144, .275, a + .12 + sign * .16, .021)];
+        put(c, wheel, "Spoke" + code + j + "_" + sign, loftClosed(c, path, 8, { across: [1, 0, 0], power: .47 }), chrome);
       }
     }
   }

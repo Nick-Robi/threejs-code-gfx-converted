@@ -64,13 +64,31 @@ function irisMap(c) {
     const x = (i % size + .5) / size * 2 - 1, y = (Math.floor(i / size) + .5) / size * 2 - 1;
     const r = Math.hypot(x, y), angle = Math.atan2(y, x);
     const fibers = .09 * Math.sin(91 * angle + 4 * r) + .054 * Math.sin(206 * angle - 7 * r);
-    const glow = (.94 - .45 * y + fibers + .14 * Math.sin(18 * r)) * (1 - .46 * ease((y - .13) * 2));
-    const mask = ease((r - (c.anime ? .29 : .38)) * 26) * ease((.97 - r) * 9);
-    const spark = ease((.16 - Math.hypot(x + .34, y - .44)) * 26) + ease((.085 - Math.hypot(x - .48, y + .4)) * 33);
-    for (let k = 0; k < 3; k++) rgba[i * 4 + k] = 255 * saturate(.045 + color[k] * glow * mask + spark);
+    const upper = ease((y + .32) * 1.45), lower = ease((-y - .08) * 1.8);
+    const crescent = lower * ease((r - .43) * 8) * ease((.9 - r) * 12);
+    const glow = .9 - .62 * upper + .17 * lower + fibers * (c.anime ? .4 : 1);
+    const mask = ease((r - (c.anime ? .34 : .38)) * 26) * ease((.97 - r) * 9);
+    const spark = ease((.185 - Math.hypot(x + .34, y - .43)) * 30) + ease((.087 - Math.hypot(x - .49, y + .32)) * 39);
+    for (let k = 0; k < 3; k++) {
+      const light = color[k] * glow + (c.anime ? .42 : .15) * crescent * [1, .84, .62][k];
+      rgba[i * 4 + k] = 255 * saturate(.045 + .024 * k + light * mask + spark);
+    }
     rgba[i * 4 + 3] = 255;
   }
   return dataMap(c, rgba, size, "Iris", true);
+}
+
+function silkMap(c) {
+  const size = c.detailed ? 256 : 128, data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    const u = (i % size) / size * Math.PI * 2, v = Math.floor(i / size) / size;
+    const strand = .012 * Math.cos(19 * u + 3 * v) + .016 * Math.sin(9 * u + 6 * v);
+    const band = Math.abs(v - .71 - .009 * Math.sin(u * 3) - strand * .36);
+    const shine = c.anime ? .205 * ease((.037 - band) * 85) + .052 * ease((.075 - band) * 25) : .065 * ease((.13 - band) * 8);
+    const val = 255 * saturate(.74 + strand + shine);
+    data.set([val, val, val, 255], 4 * i);
+  }
+  return dataMap(c, data, size, "Silk", true);
 }
 
 function reliefMaps(c, type) {
@@ -79,21 +97,26 @@ function reliefMaps(c, type) {
   const height = new Float32Array(count), color = new Uint8Array(count * 4);
   const orm = new Uint8Array(count * 4), normal = new Uint8Array(count * 4);
   const metal = type === "metal", worn = c.spec.world_variant === "weathered";
+  const textile = ["fabric", "denim", "felt"].includes(type), felt = type === "felt";
   let seed = c.spec.seed ?? 1337;
   for (let i = 0; i < count; i++) {
     const x = i % n / n, y = Math.floor(i / n) / n;
     const a = x * tau, b = y * tau, u = Math.sin(a * 24), v = Math.cos(b * 24);
     const grain = ((seed = (Math.imul(seed, 22695477) + 1) >>> 0) / 4294967296 - .5);
     const veins = Math.sin(3 * a + 2 * b + 2 * Math.cos(4 * b)) * Math.cos(a - 5 * b);
-    const h = type === "stone" ? .37 * veins + grain * .55 + u * v * .11 :
+    const h = felt ? grain * .14 : type === "fabric" ? .055 * u * v + .05 * grain :
+      type === "wet" || type === "mortar" ? .18 * veins + .37 * grain :
+      type === "stone" ? .37 * veins + grain * .55 + u * v * .11 :
       type === "leather" ? grain * .5 - .25 * Math.abs(u * v) :
-      type === "denim" ? .24 * Math.sin(20 * (a + b)) + .18 * u * v + .2 * grain :
+      type === "denim" ? .075 * Math.sin(20 * (a + b)) + .05 * u * v + .085 * grain :
       metal ? .1 * grain + .09 * v : .22 * (u * v) + .17 * grain;
     height[i] = h;
     const plaid = type === "plaid" ? (.7 + .25 * (Math.sin(4 * a) > 0) - .25 * (Math.sin(4 * b) < 0)) : 1;
     const value = saturate((.91 + .26 * h - (worn ? .17 * (1 + veins) : 0)) * plaid);
     color.set([255 * value, 255 * value, 255 * value, 255], i * 4);
-    orm.set([238 + 22 * h, (metal ? 80 : type === "leather" ? 116 : 197) + 48 * h, metal ? 225 : 0, 255], i * 4);
+    const rough = textile || type === "mortar" ? 254 : type === "wet" ? 76 + 178 * ease((Math.hypot(x - .5, y - .5) - .22) * 4) :
+      (metal ? 80 : type === "leather" ? 201 : 197) + 44 * h;
+    orm.set([Math.min(255, 238 + 22 * h), rough, metal ? 225 : 0, 255], i * 4);
   }
   for (let i = 0; i < count; i++) {
     const x = i % n, row = i - x;
@@ -109,17 +132,19 @@ function reliefMaps(c, type) {
 }
 
 function finish(c, color, type = "matte") {
-  const key = type + color;
+  const key = type + ":" + color;
   if (c.materials.has(key)) return c.materials.get(key);
   const physical = type === "hair" || type === "paint";
   const surface = physical ? new c.T.MeshPhysicalMaterial() : new c.T.MeshStandardMaterial();
   surface.color.set(color);
-  surface.name = key;
-  surface.roughness = type === "skin" ? .65 : .75;
-  if (["fabric", "denim", "plaid", "stone", "leather", "metal"].includes(type)) {
+  surface.name = type + color;
+  surface.roughness = type === "skin" ? .71 : .75;
+  if (type === "skin") surface.vertexColors = true;
+  if (["fabric", "denim", "plaid", "stone", "leather", "metal", "felt", "wet", "mortar"].includes(type)) {
     Object.assign(surface, reliefMaps(c, type));
-    surface.roughness = surface.metalness = 1;
-    surface.normalScale.setScalar(.34);
+    surface.metalness = type === "metal" ? 1 : 0;
+    surface.roughness = ({ fabric: .8, denim: .83, felt: .88, mortar: .88, wet: .74 })[type] ?? 1;
+    surface.normalScale.setScalar(({ fabric: .16, denim: .19, felt: .1, leather: .14, wet: .24 })[type] ?? .34);
   }
   if (type === "iris") {
     surface.map = irisMap(c);
@@ -127,10 +152,11 @@ function finish(c, color, type = "matte") {
   }
   if (type === "hair") {
     surface.vertexColors = true;
-    surface.anisotropy = .65;
+    surface.map = silkMap(c);
+    surface.anisotropy = .18;
     surface.anisotropyRotation = Math.PI / 2;
-    surface.roughness = .38;
-    surface.sheen = .52;
+    surface.roughness = .52;
+    surface.sheen = .12;
     surface.sheenColor.set(c.palette.hair);
   }
   if (type === "paint") {
@@ -268,7 +294,7 @@ function loftClosed(c, rows, sides, options = {}) {
   return g;
 }
 
-function loftRibbon(c, rows, across = [1, 0, 0], sides = 8, steps = c.detailed ? 4 : 2, shell = 0) {
+function loftRibbon(c, rows, across = [1, 0, 0], sides = c.bones ? 6 : 8, steps = c.bones ? (c.detailed ? 2 : 1) : (c.detailed ? 4 : 2), shell = 0) {
   return loftClosed(c, smoothRows(rows, steps), sides, { across, shell });
 }
 
@@ -278,9 +304,19 @@ function applyAnimeFaceNormals(c, geometry, center, radii) {
   for (let i = 0; i < position.count; i++) {
     ellipsoid.fromBufferAttribute(position, i).divideScalar(c.unit).sub(center);
     ellipsoid.divide(radii).divide(radii).normalize();
-    v.fromBufferAttribute(normal, i).lerp(ellipsoid, c.shading.anime_face_normals).normalize();
+    v.fromBufferAttribute(normal, i).lerp(ellipsoid, 1 - (1 - c.shading.anime_face_normals) ** 2).normalize();
     normal.setXYZ(i, v.x, v.y, v.z);
   }
+}
+
+function outlineMat(c, color) {
+  const key = "ink:" + color;
+  if (!c.materials.has(key)) {
+    const ink = new c.T.MeshBasicMaterial({ color, side: c.T.FrontSide });
+    ink.name = key;
+    c.materials.set(key, ink);
+  }
+  return c.materials.get(key);
 }
 
 function addOutlineMesh(c, mesh, width) {
@@ -293,9 +329,14 @@ function addOutlineMesh(c, mesh, width) {
     point.fromBufferAttribute(position, i).addScaledVector(direction, offset);
     position.setXYZ(i, point.x, point.y, point.z);
   }
-  const color = new c.T.Color(c.palette.outline).lerp(mesh.material.color, .042);
-  const material = new c.T.MeshBasicMaterial({ color, side: c.T.BackSide });
-  material.name = "Ink_" + mesh.material.name;
+  const indices = g.index.array;
+  for (let i = 0; i < indices.length; i += 3) {
+    const b = indices[i + 1];
+    indices[i + 1] = indices[i + 2];
+    indices[i + 2] = b;
+  }
+  for (let i = 0; i < normal.array.length; i++) normal.array[i] *= -1;
+  const material = outlineMat(c, c.palette.outline);
   const hull = mesh.isSkinnedMesh ? new c.T.SkinnedMesh(g, material) : new c.T.Mesh(g, material);
   hull.name = mesh.name + "_Contour";
   hull.userData.t2aOutline = true;
@@ -303,6 +344,9 @@ function addOutlineMesh(c, mesh, width) {
 }
 
 function put(c, group, name, g, material, weights, ink = 0) {
+  if (material.vertexColors && !g.attributes.color) {
+    g.setAttribute("color", new c.T.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
+  }
   const mesh = weights ? new c.T.SkinnedMesh(g, material) : new c.T.Mesh(g, material);
   if (weights) c.skin(g, weights);
   mesh.name = name;
@@ -312,7 +356,7 @@ function put(c, group, name, g, material, weights, ink = 0) {
   return mesh;
 }
 
-function oval(c, center, radii, sides = c.detailed ? 20 : 12, options = {}) {
+function oval(c, center, radii, sides = c.bones ? (c.detailed ? 12 : 8) : (c.detailed ? 20 : 12), options = {}) {
   const rings = Math.max(6, Math.floor(sides * .55));
   const rows = Array.from({ length: rings + 1 }, (_, i) => {
     const a = (i / rings - .5) * 2.94;

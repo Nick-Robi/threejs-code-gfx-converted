@@ -66,7 +66,7 @@ function topology(mesh) {
       edges.set(key, state + direction);
     }
   }
-  assert.ok(mesh.userData.t2aOutline ? volume < 0 : volume > 0, label + " wrong signed volume");
+  assert.ok(volume > 0, label + " wrong signed volume");
   for (const state of edges.values()) if (state !== 3) assert.fail(label + " non-manifold edge " + state);
   return index.count / 3;
 }
@@ -88,16 +88,20 @@ function skin(mesh, skeleton) {
   }
 }
 
-function outlineShell(mesh) {
-  assert.equal(mesh.material.side, THREE.FrontSide, mesh.name + " glTF culling");
-  const source = mesh.parent.getObjectByName(mesh.name.replace(/_Contour$/, "")).geometry;
-  const g = mesh.geometry, a = source.index.array, b = g.index.array;
-  assert.equal(a.length, b.length);
-  for (let i = 0; i < b.length; i += 3) {
-    if (b[i] !== a[i] || b[i + 1] !== a[i + 2] || b[i + 2] !== a[i + 1]) assert.fail(mesh.name + " outline winding");
+function verifyOutlines(meshes) {
+  assert.deepEqual(meshes.filter(m => m.userData.t2aOutline || m.name.endsWith("_Contour")).map(m => m.name), []);
+  for (const material of new Set(meshes.map(m => m.material))) {
+    const toon = material.userData.vrmMtoon;
+    assert.equal(toon?.specVersion, "1.0", material.name);
+    assert.equal(toon.outlineWidthMode, "worldCoordinates");
+    assert.ok(toon.outlineWidthFactor > 0 && Number.isFinite(toon.outlineWidthFactor));
+    assert.ok(toon.shadingToonyFactor > .5 && toon.shadingToonyFactor <= 1);
+    assert.ok(Number.isFinite(toon.shadingShiftFactor));
+    for (const rgb of [toon.outlineColorFactor, toon.shadeColorFactor]) {
+      assert.equal(rgb.length, 3);
+      assert.ok(rgb.every(value => value >= 0 && value <= 1));
+    }
   }
-  const n = source.attributes.normal.array;
-  assert.ok(g.attributes.normal.array.every((v, i) => v === -n[i]), mesh.name + " outline normals");
 }
 
 function checkCharacter(root, spec, bones, meshes) {
@@ -120,16 +124,25 @@ function checkCharacter(root, spec, bones, meshes) {
     Accessory: "accessory", Outerwear: "outerwear", Headwear: "headwear" })) {
     assert.equal(!!root.getObjectByName("T2A_Part_" + zone), spec.wardrobe[field] !== "none", zone);
   }
+  const bounds = name => new THREE.Box3().setFromBufferAttribute(root.getObjectByName(name).geometry.attributes.position);
   if (spec.art_style === "anime") {
-    assert.ok(meshes.some(m => m.material.userData.vrmMtoon));
-    const shells = meshes.filter(m => m.userData.t2aOutline);
-    assert.ok(shells.length > 0);
-    for (const mesh of shells) outlineShell(mesh);
-    assert.equal(new Set(shells.map(m => m.material)).size, 1);
+    verifyOutlines(meshes);
+    const crease = root.getObjectByName("LipShadow");
+    assert.equal(root.getObjectByName("CupidBow").material.color.getHexString(), "c76f6d");
+    assert.equal(crease.material.color.getHexString(), "9c4e53");
+    const lip = crease.geometry.attributes.position;
+    assert.ok(Math.min(lip.getY(0), lip.getY(lip.count - 1)) > bounds("LipShadow").min.y + .0015);
+  } else if (spec.art_style === "realistic") {
+    for (const side of ["Left", "Right"]) {
+      assert.ok(bounds(side + "Brow").min.y > bounds(side + "UpperLash").max.y + .006);
+    }
+    assert.ok(bounds("Fringe_5").min.y > bounds("LeftIris").max.y);
+    const blush = root.getObjectByName("FaceSculpt").geometry.attributes.color;
+    for (let i = 0; i < blush.count; i++) assert.ok(blush.getY(i) >= .88);
   }
   if (spec.wardrobe.top !== "tactical_crop" && spec.wardrobe.outerwear !== "off_shoulder_jacket") {
     const shoulder = root.getObjectByName("LeftUpperArm").getWorldPosition(new THREE.Vector3());
-    const covers = meshes.filter(m => !m.userData.t2aOutline && /_(Body|Top|Outerwear)$/.test(m.parent.name));
+    const covers = meshes.filter(m => /_(Body|Top|Outerwear)$/.test(m.parent.name));
     for (const x of [-.051, -.026, 0]) {
       const origin = shoulder.clone().add(new THREE.Vector3(x, -.017, .3));
       const ray = new THREE.Raycaster(origin, new THREE.Vector3(0, 0, -1));
@@ -154,10 +167,17 @@ function checkCharacter(root, spec, bones, meshes) {
 function verifyFit(root) {
   const identity = new THREE.Matrix4();
   const surfaces = names => names.flatMap(name => root.getObjectByName("T2A_Part_" + name)?.children || [])
-    .filter(o => o.isMesh && !o.userData.t2aOutline);
+    .filter(o => o.isMesh);
   const body = surfaces(["Body", "Face"]);
   const garments = surfaces(["Headwear", "Top", "Outerwear", "Bottom", "Footwear", "Accessory"]);
   for (const m of [...body, ...garments]) m.geometry.boundsTree = new MeshBVH(m.geometry, { indirect: true });
+  if (root.getObjectByName("off_shoulder_jacket")) for (const side of ["L", "R"]) {
+    const drape = root.getObjectByName("DroppedShoulder_" + side);
+    assert.equal(drape.material.name, "fabric#292d42");
+    for (const name of ["Sleeve_" + side, "off_shoulder_jacket"]) {
+      assert.ok(drape.geometry.boundsTree.intersectsGeometry(root.getObjectByName(name).geometry, identity), name);
+    }
+  }
   for (const skin of body) for (const item of garments) {
     if (!skin.geometry.boundingBox.intersectsBox(item.geometry.boundingBox)) continue;
     assert.ok(!skin.geometry.boundsTree.intersectsGeometry(item.geometry, identity), item.name + " intersects " + skin.name);
@@ -181,7 +201,7 @@ function verifySeams(meshes, axis) {
   assert.deepEqual(low, high, "periodic " + axis + " boundary");
 }
 
-function contactGraph(meshes) {
+function contactGraph(meshes, preset) {
   const shapes = meshes.map(mesh => {
     const g = new THREE.BufferGeometry().setIndex(mesh.geometry.index);
     g.setAttribute("position", mesh.geometry.attributes.position.clone().applyMatrix4(mesh.matrixWorld));
@@ -189,6 +209,15 @@ function contactGraph(meshes) {
     return { name: mesh.name, box: g.boundingBox, g, tree: new MeshBVH(g, { indirect: true }) };
   });
   const identity = new THREE.Matrix4(), seen = new Set([shapes[0]]);
+  const shape = name => shapes.find(s => s.name === name);
+  if (preset === "gt_hypercar") for (const side of ["L", "R"]) {
+    for (const key of ["A", "B", "C"]) {
+      const pillar = shape(key + "Pillar_" + side);
+      assert.ok(pillar.box.max.y < 1.18 && pillar.tree.intersectsGeometry(shape("RoofSkin").g, identity), pillar.name);
+    }
+    const edge = shape("ScoopEdge" + side);
+    for (const key of ["AirScoop", "DoorSkin"]) assert.ok(edge.tree.intersectsGeometry(shape(key + side).g, identity), edge.name);
+  }
   for (const a of seen) for (const b of shapes) {
     if (seen.has(b) || !a.box.intersectsBox(b.box)) continue;
     if (a.tree.intersectsGeometry(b.g, identity)) seen.add(b);
@@ -200,19 +229,16 @@ function verify(spec, detailed) {
   const scene = factories[spec.category](THREE, spec, detailed);
   const root = scene.getObjectByName("T2A_Assembly");
   assert.ok(scene.isScene && root?.isGroup);
-  const parts = root.children.filter(o => o.name.startsWith("T2A_")), bones = [], meshes = [];
+  const parts = root.children.filter(o => o.name.startsWith("T2A_"));
+  const bones = root.getObjectsByProperty("isBone", true), meshes = root.getObjectsByProperty("isMesh", true);
   assert.ok(parts.length >= 2 && new Set(parts.map(o => o.name)).size === parts.length);
-  root.traverse(node => {
-    assert.ok(node.matrixWorld.elements.every(Number.isFinite));
-    if (node.isBone) bones.push(node);
-    if (node.isMesh) meshes.push(node);
-  });
+  root.traverse(node => assert.ok(node.matrixWorld.elements.every(Number.isFinite)));
   const materialCount = new Set(meshes.map(m => m.material)).size;
   const triangles = meshes.reduce((sum, m) => sum + topology(m), 0);
   assert.ok(meshes.some(m => m.material.normalMap && m.material.roughnessMap && m.material.aoMap));
   if (spec.category === "character") {
     assert.ok(materialCount <= 20, "material count " + materialCount);
-    const [min, max] = detailed ? [36000, 60000] : [16000, 28000];
+    const [min, max] = detailed ? [35000, 42000] : [15000, 18000];
     assert.ok(triangles >= min && triangles <= max, "character budget " + triangles);
     checkCharacter(root, spec, bones, meshes);
   }
@@ -230,9 +256,19 @@ function verify(spec, detailed) {
       assert.ok(root.getObjectByName("T2A_Part_" + name));
     }
   }
-  if (["vehicle", "prop"].includes(spec.category)) contactGraph(meshes);
+  if (["vehicle", "prop"].includes(spec.category)) contactGraph(meshes, spec.preset);
   if (spec.preset === "mossy_cobblestone") {
     assert.equal(root.getObjectByName("Substrate").material.roughness, .88);
+    const orm = root.getObjectByName("Stone0_0").material.roughnessMap.image.data;
+    for (let i = 1; i < orm.length; i += 4) assert.ok(orm[i] >= 220, "glazed stone");
+    for (const stone of meshes.filter(m => m.name.startsWith("Stone"))) {
+      assert.equal(stone.material.roughness, .46);
+      const { position, normal } = stone.geometry.attributes;
+      const crown = position.getY(position.count - 1);
+      for (let i = 0; i < position.count; i++) {
+        if (position.getY(i) >= crown - .002) assert.ok(normal.getY(i) > .97, stone.name);
+      }
+    }
     for (const token of ["_Wrap", "Moss", "Pebble"]) assert.ok(meshes.some(m => m.name.includes(token)));
   }
   if (spec.category === "material") {
@@ -270,16 +306,19 @@ for (const [category, presets] of Object.entries(cases)) for (const preset of pr
   compare({ category, art_style: "stylized", preset, seed: 132 }, preset);
 }
 
-test("ink rejects renderer-specific culling and outward winding", () => {
+test("anime uses MToon outlines on outward-facing meshes without contour geometry", () => {
   const scene = factories.character(THREE, { category: "character", art_style: "anime" }, false);
-  const ink = scene.getObjectByName("FaceSculpt_Contour");
-  outlineShell(ink);
-  ink.material.side = THREE.BackSide;
-  assert.throws(() => outlineShell(ink), /glTF culling/);
-  ink.material.side = THREE.FrontSide;
-  ink.geometry.setIndex(scene.getObjectByName("FaceSculpt").geometry.index);
-  assert.throws(() => outlineShell(ink), /outline winding/);
-  assert.throws(() => topology(ink), /wrong signed volume/);
+  const meshes = scene.getObjectsByProperty("isMesh", true);
+  verifyOutlines(meshes);
+  for (const mesh of meshes) topology(mesh);
+  const face = scene.getObjectByName("FaceSculpt");
+  face.userData.t2aOutline = true;
+  assert.throws(() => verifyOutlines(meshes), /FaceSculpt/);
+  delete face.userData.t2aOutline;
+  face.name += "_Contour";
+  assert.throws(() => verifyOutlines(meshes), /FaceSculpt_Contour/);
+  face.geometry.index.array.reverse();
+  assert.throws(() => topology(face), /wrong signed volume/);
 });
 
 test("topology and skin guards reject deliberate faults", () => {

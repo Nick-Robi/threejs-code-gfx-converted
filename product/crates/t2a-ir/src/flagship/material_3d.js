@@ -161,23 +161,33 @@ function runningBond(c, mid, top) {
       const key = j + "_" + i, phase = rand() * Math.PI * 2;
       const w = (right - left) / 2 - .018, height = .054 + rand() * .042;
       const sides = detailed ? 32 : 16, power = .36 + rand() * .25;
-      const rows = [[-.012, .93], [.013, 1], [height * .67, .975], [height * .9, .884],
-        [height, .719], [height * 1.045, .411]].map(([y, r]) => [x, y, z, w * r, r]);
+      const rows = [[-.012, .93], [.013, 1], [height * .65, .975], [height * .87, .89],
+        [height * .98, .72], [height * 1.033, .47], [height * 1.05, .22]].map(([y, r]) => [x, y, z, w * r, r]);
       const stone = rock[Math.floor(rand() * rock.length)];
       for (const shift of half ? [0, 2] : [0]) {
         const g = loftClosed(c, rows, sides, { power, warp(p, a, t, row) {
           const u = (p.x - x) / row[3], v = (p.z - z) / row[4];
           const side = half && (shift ? u > 0 : u < 0) ? 0 : u;
-          const cut = .048 * Math.sin(6 * v + 3 * side + phase) + .026 * Math.sin(8 * side - phase);
+          const relief = ease((row[4] - .22) / .72);
+          const cut = relief * (.048 * Math.sin(6 * v + 3 * side + phase) + .026 * Math.sin(8 * side - phase));
           const px = x + side * row[3] * (1 + cut);
           const low = line(j, px), high = line(j + 1, px);
           p.x = px + shift;
           p.z = (low + high) / 2 + (.5 * (high - low) - .018) * v * row[4] * (1 - cut);
-          p.y += t * (.007 * Math.sin(4 * side + phase + v) + .004 * Math.cos(5 * v - phase) + .006 * side);
+          p.y += t * relief * (.006 * Math.sin(4 * side + phase + v) + .003 * Math.cos(5 * v - phase));
+          p.y += ease(2 * t) * .006 * (px - x) / w;
         } });
-        const { uv, position } = g.attributes;
+        const { uv, position, normal } = g.attributes;
+        const depth = (line(j + 1, x) - line(j, x)) / 2 - .018;
+        const n = new c.T.Vector3(), dome = new c.T.Vector3();
         for (let k = 0; k < uv.count; k++) {
-          uv.setXY(k, .5 + 1.32 * (position.getX(k) - shift - x), .5 + 1.88 * (position.getZ(k) - z));
+          const dx = position.getX(k) - shift - x, dz = position.getZ(k) - z;
+          uv.setXY(k, .5 + 1.32 * dx, .5 + 1.88 * dz);
+          const blend = ease((position.getY(k) / height - .78) / .22);
+          if (!blend) continue;
+          dome.set((.28 * height * dx / w - .006) / w, 1, .28 * height * dz / (depth * depth)).normalize();
+          n.fromBufferAttribute(normal, k).lerp(dome, blend).normalize();
+          normal.setXYZ(k, n.x, n.y, n.z);
         }
         put(c, mid, "Stone" + key + (shift ? "_Wrap" : ""), g, stone);
       }

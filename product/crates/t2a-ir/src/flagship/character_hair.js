@@ -8,7 +8,8 @@ function buildHair(c) {
     [235, 56, 57], [248, 34, 34], [253, 12, 12]].map(([y, rx, rz]) => [...hd(0, y, -10), rx * h * (c.real ? 1.06 : 1), rz * h * (c.real ? 1.08 : 1)]);
   const scalp = loftClosed(c, smoothRows(crown, detailed ? 2 : 1), detailed ? 32 : 20, {
     warp(p, a, t) {
-      p.y -= h * (1 - t) ** 3 * 80 * (1 - Math.cos(a)) * .5;
+      const hairline = c.real ? 27 * ease((Math.cos(a) - .44) * 3) : 0;
+      p.y += h * (1 - t) ** 3 * (hairline - 40 * (1 - Math.cos(a)));
     }
   });
   function shade(g, along, tint) {
@@ -25,7 +26,7 @@ function buildHair(c) {
     g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   }
   shade(scalp, i => .72 * (1 - scalp.attributes.uv.getY(i)), 1.36);
-  put(c, group, "Scalp", scalp, material, "Head", .62);
+  put(c, group, "Scalp", scalp, material, "Head");
   group.userData.t2aHair = { style, root: palette.hair_root, tip: palette.hair, stiffness: c.physics.hair_stiffness,
     drag: c.physics.hair_drag, chains: c.assembly.userData.t2aPhysics.springBones.springs.filter(s => s.type === "hair").map(s => s.name) };
   function lock(label, chain, count, path, across, width, thick, detail = false) {
@@ -40,8 +41,7 @@ function buildHair(c) {
       return index === g.attributes.position.count - 1 ? 1 : 0;
     };
     shade(g, along, tint);
-    const silhouette = label.startsWith("Temple_") || label.startsWith("Fringe_") || label.startsWith("Cascade_") && label.endsWith("0");
-    put(c, group, label, g, material, (_, i) => blendBands(along(i), bands), silhouette ? .43 : 0);
+    put(c, group, label, g, material, (_, i) => blendBands(along(i), bands));
   }
   const layers = detailed ? 2 : 1;
   for (let layer = 0; layer < layers; layer++) {
@@ -67,9 +67,9 @@ function buildHair(c) {
     [-4, -16, 17], [14, 19, 11], [42, 31, 13], [68, 14, 4]];
   bangs.forEach(([x, offset, sweep], i) => {
     const side = Math.sign(x), rootX = 18 + .18 * x, length = spikes ? 39 : 0;
-    const edge = eyeY + Math.max(offset, Math.abs(x) < 20 ? 1 : 18) + length, z = 99 - .0054 * x * x;
+    const edge = eyeY + Math.max(offset, Math.abs(x) < 20 ? 1 : 18) + length + (c.real ? 8 : 0), z = 99 - .0054 * x * x;
     lock("Fringe_" + i, "Hair_Bangs", 3, [[rootX, 244, 9, .46], [x * .41 + 12, 227, 55, .98],
-      [x * .77 + 8, 187, z - 6, 1], [x + sweep, edge + 37, z + 5, .66],
+      [x * .77 + 8, c.real ? 202 : 187, z - 6, 1], [x + sweep, edge + (c.real ? 29 : 37), z + 5, .66],
       [x + side * (spikes ? 32 : -8), edge, z + (spikes ? 27 : 0), .024]], [1, 0, -.32 * side], 17, 6.5);
   });
   for (const { d, tag } of c.sides) {
@@ -91,7 +91,7 @@ function buildHair(c) {
       [101 * d, 177, 46, 1], [117 * d, 112, 49, .83], [137 * d, 86, 58, .18]], [1, 0, 0], 2, 1.3, true);
     if (!twin && !(pony && d > 0)) continue;
     const x = twin ? 98 * d : 0;
-    put(c, group, "HairTie_" + tag, oval(c, hd(x, 186, -76), [27 * h, 21 * h, 24 * h]), finish(c, palette.accent, "fabric"), "Head", .7);
+    put(c, group, "HairTie_" + tag, oval(c, hd(x, 186, -76), [27 * h, 21 * h, 24 * h]), finish(c, palette.accent, "fabric"), "Head");
     const locks = detailed ? 8 : 6;
     for (let i = 0; i < locks; i++) {
       const a = Math.PI * 2 * i / locks, u = Math.sin(a), v = Math.cos(a);

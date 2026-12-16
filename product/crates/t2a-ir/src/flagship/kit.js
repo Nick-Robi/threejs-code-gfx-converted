@@ -114,7 +114,7 @@ function reliefMaps(c, type) {
     const plaid = type === "plaid" ? (.7 + .25 * (Math.sin(4 * a) > 0) - .25 * (Math.sin(4 * b) < 0)) : 1;
     const value = saturate((.91 + .26 * h - (worn ? .17 * (1 + veins) : 0)) * plaid);
     color.set([255 * value, 255 * value, 255 * value, 255], i * 4);
-    const rough = textile || type === "mortar" ? 254 : type === "wet" ? 76 + 178 * ease((Math.hypot(x - .5, y - .5) - .22) * 4) :
+    const rough = textile || type === "mortar" ? 254 : type === "wet" ? 238 + 12 * veins + 9 * grain :
       (metal ? 80 : type === "leather" ? 201 : 197) + 44 * h;
     orm.set([Math.min(255, 238 + 22 * h), rough, metal ? 225 : 0, 255], i * 4);
   }
@@ -143,7 +143,7 @@ function finish(c, color, type = "matte") {
   if (["fabric", "denim", "plaid", "stone", "leather", "metal", "felt", "wet", "mortar"].includes(type)) {
     Object.assign(surface, reliefMaps(c, type));
     surface.metalness = type === "metal" ? 1 : 0;
-    surface.roughness = ({ fabric: .8, denim: .83, felt: .88, mortar: .88, wet: .74 })[type] ?? 1;
+    surface.roughness = ({ fabric: .8, denim: .83, felt: .88, mortar: .88, wet: .46 })[type] ?? 1;
     surface.normalScale.setScalar(({ fabric: .16, denim: .19, felt: .1, leather: .14, wet: .24 })[type] ?? .34);
   }
   if (type === "iris") {
@@ -309,41 +309,7 @@ function applyAnimeFaceNormals(c, geometry, center, radii) {
   }
 }
 
-function outlineMat(c, color) {
-  const key = "ink:" + color;
-  if (!c.materials.has(key)) {
-    const ink = new c.T.MeshBasicMaterial({ color, side: c.T.FrontSide });
-    ink.name = key;
-    c.materials.set(key, ink);
-  }
-  return c.materials.get(key);
-}
-
-function addOutlineMesh(c, mesh, width) {
-  if (!c.anime || !c.shading.outline_width || !width) return;
-  const g = mesh.geometry.clone(), { position, normal } = g.attributes;
-  const offset = Math.min(c.shading.outline_width, width * c.unit);
-  const point = new c.T.Vector3(), direction = new c.T.Vector3();
-  for (let i = 0; i < position.count; i++) {
-    direction.fromBufferAttribute(normal, g.userData.weld[i]);
-    point.fromBufferAttribute(position, i).addScaledVector(direction, offset);
-    position.setXYZ(i, point.x, point.y, point.z);
-  }
-  const indices = g.index.array;
-  for (let i = 0; i < indices.length; i += 3) {
-    const b = indices[i + 1];
-    indices[i + 1] = indices[i + 2];
-    indices[i + 2] = b;
-  }
-  for (let i = 0; i < normal.array.length; i++) normal.array[i] *= -1;
-  const material = outlineMat(c, c.palette.outline);
-  const hull = mesh.isSkinnedMesh ? new c.T.SkinnedMesh(g, material) : new c.T.Mesh(g, material);
-  hull.name = mesh.name + "_Contour";
-  hull.userData.t2aOutline = true;
-  mesh.parent.add(hull);
-}
-
-function put(c, group, name, g, material, weights, ink = 0) {
+function put(c, group, name, g, material, weights) {
   if (material.vertexColors && !g.attributes.color) {
     g.setAttribute("color", new c.T.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
   }
@@ -352,7 +318,6 @@ function put(c, group, name, g, material, weights, ink = 0) {
   mesh.name = name;
   mesh.castShadow = mesh.receiveShadow = true;
   group.add(mesh);
-  addOutlineMesh(c, mesh, ink);
   return mesh;
 }
 

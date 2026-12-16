@@ -145,7 +145,7 @@ function fingerAt(c, d, i, j) {
 
 function sculptBody(c) {
   const { y, width, hip, waist, chest, shoulder, body, skinMat, detailed } = c;
-  const skin = (name, g, weights, ink = 1) => put(c, body, name, g, skinMat, weights, ink);
+  const skin = (name, g, weights) => put(c, body, name, g, skinMat, weights);
   const count = detailed ? 24 : 16;
   c.trunk = [[878, 96 * hip, 68, -7], [917, 157 * hip, 98, -12], [956, 163 * hip, 102, -10],
     [1000, 148 * hip, 92, -2], [1042, 130 * waist, 86, 2], [1108, 111 * waist, 75, 7],
@@ -161,7 +161,7 @@ function sculptBody(c) {
     const front = h > 1120, soft = .27 * Math.exp(-(((h - (front ? 1257 : 939)) / 51) ** 2)) * saturate((front ? p.z : -p.z) / 88);
     return [...pairs.map(([name, w]) => [name, w * (1 - soft)]), [(front ? "Bust_" : "Glute_") + side, soft]];
   };
-  skin("Torso", loftClosed(c, smoothRows(c.torso(0, 1500), detailed ? 2 : 1), count), c.trunkWeight, 0);
+  skin("Torso", loftClosed(c, smoothRows(c.torso(0, 1500), detailed ? 2 : 1), count), c.trunkWeight);
   for (const arm of c.sides) {
     const { d, side, tag } = arm;
     const limb = name => side + name;
@@ -179,32 +179,32 @@ function sculptBody(c) {
       [528, 82, 39, 41, 10], [567, 83, 43, 48, 15], [603, 83, 45, 49, 13],
       [682, 85, 56, 62, 8], [790, 91, 73, 79, 1], [876, 90, 81, 89, -3], [941, 84, 75, 83, -5]]
       .map(([h, x, r, depth, z]) => [d * x * hip, y(h), z, r * hip, depth * width]);
-    skin(side + "Leg", loftClosed(c, smoothRows(arm.leg, detailed || c.real ? 2 : 1), count), arm.legWeight, c.w.bottom.endsWith("skirt") || c.w.bottom === "shorts" ? .92 : 0);
+    skin(side + "Leg", loftClosed(c, smoothRows(arm.leg, detailed || c.real ? 2 : 1), count), arm.legWeight);
     arm.arm = [[-50, 1355, -4, 34], [0, 1362, -2, 51], [48, 1366, -1, 48], [130, 1366, -4, 43],
       [222, 1366, -8, 34], [259, 1365, -10, 32], [275, 1364, -10, 33], [309, 1365, -8, 37],
       [353, 1365, -5, 39], [465, 1364, -1, 27], [516, 1364, 0, 22]]
       .map(([x, h, z, r]) => [d * (shoulder + x), y(h), z, Math.min(53, r * width), r * width * .92]);
-    skin(side + "Arm", loftRibbon(c, arm.arm, [0, 1, 0], detailed ? 16 : 10), arm.armWeight, c.w.top === "tactical_crop" ? .78 : 0);
+    skin(side + "Arm", loftRibbon(c, arm.arm, [0, 1, 0], detailed ? 16 : 10), arm.armWeight);
     const palm = [[502, 20, 23], [536, 19, 31], [567, 17, 39], [592, 13, 35], [600, 8, 29]]
       .map(([x, w, r]) => [d * (shoulder + x), y(1363), 0, w, r]);
-    skin(side + "Palm", loftRibbon(c, palm, [0, 1, 0], detailed ? 10 : 8), limb("Hand"), .55);
+    skin(side + "Palm", loftRibbon(c, palm, [0, 1, 0], detailed ? 10 : 8), limb("Hand"));
     for (const [i, name] of ["Thumb", "Index", "Middle", "Ring", "Little"].entries()) {
       const path = [0, 1, 2, 3].map((j) => [...fingerAt(c, d, i, j), [10, 8, 7, 4.4][j], [9, 8, 6, 4][j]]);
       const joints = i ? ["Proximal", "Intermediate", "Distal"] : ["Metacarpal", "Proximal", "Distal"];
       const bands = [[Math.abs(path[0][0]) - 8, limb("Hand")], ...joints.map((j, k) => [Math.abs(path[k][0]) + 7, side + name + j])];
-      skin(side + name + "Digit", loftRibbon(c, path, [0, 1, 0], detailed ? 8 : 6), p => blendBands(Math.abs(p.x), bands), .48);
+      skin(side + name + "Digit", loftRibbon(c, path, [0, 1, 0], detailed ? 8 : 6), p => blendBands(Math.abs(p.x), bands));
     }
     skin(side + "Instep", oval(c, [d * 81 * hip, y(57), 51], [38 * hip, y(22), 94], detailed ? 12 : 8),
-      p => blendBands(p.z, [[70, limb("Foot")], [135, limb("Toes")]]), 0);
+      p => blendBands(p.z, [[70, limb("Foot")], [135, limb("Toes")]]));
     if (detailed) skin(side + "Clavicle", loftRibbon(c, [[d * 16, y(1363), 58, 3, 4],
-      [d * 80, y(1374), 45, 6, 6], [d * shoulder * .86, y(1376), 7, 3, 3]], [0, 1, 0]), "UpperChest", 0);
+      [d * 80, y(1374), 45, 6, 6], [d * shoulder * .86, y(1376), 7, 3, 3]], [0, 1, 0]), "UpperChest");
   }
 }
 
 function sculptFace(c) {
   const { T, hd, h, real, body, skinMat, detailed, palette, eyeX, eyeY } = c;
   const features = part(c, "Face");
-  const ink = finish(c, palette.outline), lips = finish(c, real ? "#aa5352" : "#ba6463");
+  const ink = finish(c, palette.outline), lips = finish(c, real ? "#aa5352" : "#c76f6d");
   const sizes = (a, b, d) => [a * h, b * h, d * h];
   const rows = [[0, 61, 4, 6], [4, 56, 12, 14], [13, 43, 28, 28], [25, 23, 48, 50],
     [39, 11, 60, 65], [58, 2, 72, 77], [76, -3, 79, 84], [100, -6, 83, 89],
@@ -228,20 +228,27 @@ function sculptFace(c) {
   for (let i = 0; i < face.attributes.position.count; i++) {
     point.fromBufferAttribute(face.attributes.position, i).divideScalar(c.unit);
     const u = (Math.abs(point.x / h) - 46) / 21, v = ((point.y - c.chin) / h - eyeY + 24) / 14;
-    const tint = Math.exp(-u * u - v * v) * saturate(point.z / (48 * h));
-    blush.push(1 + .045 * tint, 1 - .28 * tint, 1 - .21 * tint);
+    const tint = (real ? .12 : .28) * Math.exp(-u * u - v * v) * saturate(point.z / (48 * h));
+    blush.push(1 + .16 * tint, 1 - tint, 1 - .75 * tint);
   }
   face.setAttribute("color", new T.Float32BufferAttribute(blush, 3));
-  put(c, body, "FaceSculpt", face, skinMat, jaw, .55);
+  put(c, body, "FaceSculpt", face, skinMat, jaw);
   function line(name, path, material, weight = "Head") {
     const rows = path.map(([x, y, z, radius, depth]) => [...hd(x, y, z), h * radius, h * (depth ?? radius)]);
     put(c, features, name, loftRibbon(c, rows, [0, 1, 0], detailed ? 6 : 4), material, weight);
   }
-  const mouthY = real ? 37 : 28, lipW = real ? 22 : 15;
-  line("CupidBow", [[-lipW, mouthY + 1, 71, .64], [-5, mouthY + 1, 75, real ? 2.4 : 1],
-    [0, mouthY, 75.8, .86], [5, mouthY + 1, 75, real ? 2.4 : 1], [lipW, mouthY + 1, 71, .64]], lips, jaw);
-  line("LipShadow", [[-lipW, mouthY, 72, .42], [0, mouthY - .4, 76.7, .68], [lipW, mouthY, 72, .42]], ink, jaw);
-  if (real) line("LowerLip", [[-18, 36, 73, .84], [0, 33, 75, 3.4], [18, 36, 73, .84]], lips, jaw);
+  if (real) {
+    line("CupidBow", [[-22, 38, 71, .64], [-5, 38, 75, 2.4], [0, 37, 75.8, .86], [5, 38, 75, 2.4], [22, 38, 71, .64]], lips, jaw);
+    line("LipShadow", [[-22, 37, 72, .42], [0, 36.6, 76.7, .68], [22, 37, 72, .42]], ink, jaw);
+    line("LowerLip", [[-18, 36, 73, .84], [0, 33, 75, 3.4], [18, 36, 73, .84]], lips, jaw);
+  } else {
+    const smile = Array.from({ length: 7 }, (_, i) => {
+      const t = (i - 3) / 3;
+      return [15 * t, 28 + 1.5 * t * t, 76.6 - 3.2 * t * t, .47 - .23 * t * t];
+    });
+    line("CupidBow", smile.map(([x, y, z, r]) => [x, y + r * 1.55, z - .72, 2 * r]), lips, jaw);
+    line("LipShadow", smile, finish(c, "#9c4e53"), jaw);
+  }
   for (const { d, side } of c.sides) {
     const ear = (name, xyz, size, mat) => put(c, features, side + name, oval(c, hd(...xyz), sizes(...size)), mat, "Head");
     ear("Auricle", [83 * d, eyeY - 11, 3], [14, 24, 10], skinMat);
@@ -278,8 +285,10 @@ function sculptFace(c) {
       if (upper) arc.push([...eyePoint(1.16, 2.3, 5.3), 1.6, .95], [...eyePoint(1.37, real ? 4 : 7.8, 5.6), .29, .45]);
       line(side + (upper ? "UpperLash" : "LowerLash"), arc, ink);
     }
-    line(side + "Brow", [[...eyePoint(-.91, height + 8, 5), 1.38], [...eyePoint(-.44, height + 11, 5), 1.95], [...eyePoint(.26, height + 13, 5), 1.75],
-      [...eyePoint(.97, height + 9, 4), .59]], real ? finish(c, palette.hair_root) : ink);
+    const brow = height + (real ? 5.5 : 0);
+    line(side + "Brow", [[...eyePoint(-.91, brow + 8, 5), real ? .96 : 1.38],
+      [...eyePoint(-.44, brow + 11, 5), real ? 1.48 : 1.95], [...eyePoint(.26, brow + 13, 5), real ? 1.3 : 1.75],
+      [...eyePoint(.97, brow + 9, 4), real ? .43 : .59]], real ? finish(c, palette.hair_root) : ink);
     if (detailed) line(side + "LidCrease", [[...eyePoint(-.82, height * .6 + 5, 4), .48],
       [...eyePoint(.1, height + 5, 4), .62], [...eyePoint(.87, height * .56 + 4, 4), .48]], lips);
   }

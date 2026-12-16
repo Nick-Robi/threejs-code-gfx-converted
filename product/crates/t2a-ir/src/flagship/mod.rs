@@ -159,7 +159,8 @@ impl Brief {
 
     fn customize(&self, s: &mut FlagshipSpec) {
         let tokens: Vec<_> = self.0.split_whitespace().collect();
-        let mut general = 0;
+        let p = &mut s.palette;
+        let mut general = [&mut p.primary, &mut p.secondary].into_iter();
         for (i, token) in tokens.iter().enumerate() {
             let next = tokens.get(i + 1).copied().unwrap_or("");
             let prev = i.checked_sub(1).map_or("", |n| tokens[n]);
@@ -200,7 +201,6 @@ impl Brief {
                 }
                 _ => continue,
             };
-            let p = &mut s.palette;
             match next {
                 "hair" | "haired" | "bob" | "locks" | "ponytail" => p.hair = color.into(),
                 "roots" => p.hair_root = color.into(),
@@ -208,14 +208,7 @@ impl Brief {
                 "skin" | "skinned" | "complexion" => p.skin = color.into(),
                 "trim" | "accents" | "accent" => p.accent = color.into(),
                 _ if matches!(*token, "blonde" | "blond" | "brunette") => p.hair = color.into(),
-                _ => {
-                    match general {
-                        0 => p.primary = color.into(),
-                        1 => p.secondary = color.into(),
-                        _ => p.accent = color.into(),
-                    }
-                    general += 1;
-                }
+                _ => *general.next().unwrap_or(&mut p.accent) = color.into(),
             }
         }
     }
@@ -226,14 +219,8 @@ pub fn interpret_flagship(prompt: &str) -> FlagshipSpec {
         |c: char| !c.is_ascii_alphanumeric() && c != '#' && c != '.',
         " ",
     );
-    let brief = Brief(format!(
-        " {} ",
-        words
-            .split_whitespace()
-            .map(|s| s.trim_matches('.'))
-            .collect::<Vec<_>>()
-            .join(" ")
-    ));
+    let tokens = words.split_whitespace().map(|s| s.trim_matches('.'));
+    let brief = Brief(format!(" {} ", tokens.collect::<Vec<_>>().join(" ")));
     let real = brief.has("realistic|photorealistic|realism|lifelike|naturalistic");
     let (category, preset) = brief.subject(real);
     let mut s = FlagshipSpec {
@@ -248,9 +235,16 @@ pub fn interpret_flagship(prompt: &str) -> FlagshipSpec {
         s.art_style = if real { "realistic" } else { "stylized" }.into();
         s.shading.outline_width = 0.;
         s.shading.anime_face_normals = 0.;
-        s.palette.primary = "#185066".into();
-        s.palette.secondary = "#202839".into();
-        s.palette.accent = "#f5b55c".into();
+    }
+    let colors = match preset {
+        "cyber_shrine" => Some(["#9f2b2d", "#243e59", "#e5b95b"]),
+        "mossy_cobblestone" => Some(["#5c666d", "#2c2722", "#66853c"]),
+        _ if s.art_style != "anime" => Some(["#185066", "#202839", "#f5b55c"]),
+        _ => None,
+    };
+    if let Some(colors) = colors {
+        let p = &mut s.palette;
+        [p.primary, p.secondary, p.accent] = colors.map(str::to_owned);
     }
     if real {
         s.height = 1.75;
@@ -351,6 +345,15 @@ mod tests {
                 d.concept.replace("DETAILED = false", "DETAILED = true"),
                 d.model
             );
+        }
+        for (prompt, colors) in [
+            ("cyber shrine", ["#9f2b2d", "#243e59", "#e5b95b"]),
+            ("mossy cobblestone", ["#5c666d", "#2c2722", "#66853c"]),
+            ("blue shrine red trim", ["#2764bd", "#243e59", "#ce2c3c"]),
+            ("red blue green cobbles", ["#ce2c3c", "#2764bd", "#248667"]),
+        ] {
+            let p = interpret_flagship(prompt).palette;
+            assert_eq!([p.primary, p.secondary, p.accent], colors);
         }
         let s =
             interpret_flagship("Realistic 182cm pilot with blue eyes, red hair and a leather vest");

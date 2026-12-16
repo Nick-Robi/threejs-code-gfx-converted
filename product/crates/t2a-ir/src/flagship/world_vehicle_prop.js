@@ -9,7 +9,7 @@ function buildFlagshipCategory(c) {
   c.red = finish(c, "#e32b35", "glow");
   c.panel = (group, name, at, size, mat, power = .28) => put(c, group, name, bevel(c, at, size, power, 16), mat);
   c.rod = (group, name, path, radius, mat, axis = [1, 0, 0]) =>
-    put(c, group, name, loftRibbon(c, path.map(v => [...v, radius, radius]), axis, c.detailed ? 12 : 8), mat);
+    put(c, group, name, loftRibbon(c, path.map(([x, y, z, r = radius]) => [x, y, z, r, r]), axis, c.detailed ? 12 : 8), mat);
   c.tube = (group, name, path, mat, power = 1, axis = [1, 0, 0]) => put(c, group, name,
     loftClosed(c, smoothRows(path, c.detailed ? 4 : 2), c.detailed ? 40 : 24, { across: axis, power }), mat);
   c.disc = (group, name, center, radius, depth, mat) => {
@@ -95,14 +95,19 @@ function grandTourer(c) {
     put(c, door, "Mirror" + tag, oval(c, [d * .181, .234, -.313], [.145, .065, .093]), paint);
     for (const [name, f, thickness] of [["A", .82, .037], ["B", -.24, .024], ["C", -.85, .061]]) {
       const width = (1 - Math.abs(f) ** (2 / .55)) ** (.55 / 2);
-      const path = cabin.map(([h, z, w, r]) => [d * w * width, h, z + r * f]);
+      const path = cabin.map(([h, z, w, r], i) => {
+        const x = w * width;
+        if (i === cabin.length - 1) return [d * (x - .018), h - .025, z + r * f, thickness * .5];
+        const inset = i === cabin.length - 2 ? thickness : 0;
+        return [d * (x - .32 * inset), h - .52 * inset, z + (r - .4 * inset) * f];
+      });
       rod(body, name + "Pillar_" + tag, path, thickness, name === "B" ? carbon : paint, [0, 0, 1]);
     }
     rod(body, "Sill" + tag, [[d * .91, .24, -.99], [d * .936, .161, 0], [d * .954, .247, .984]], .059, carbon);
     tube(body, "AirScoop" + tag, [[d * .938, .447, -.995, .035, .093], [d * .961, .403, -.792, .046, .176],
       [d * .943, .351, -.514, .029, .111], [d * .951, .248, -.077, .02, .018]], dark, .71);
-    rod(body, "ScoopEdge" + tag, [[d * .98, .591, -.803], [d * .963, .447, -.479],
-      [d * .949, .245, -.031]], .019, paint);
+    rod(body, "ScoopEdge" + tag, [[d * .962, .574, -.784], [d * .946, .447, -.479],
+      [d * .931, .254, -.089]], .016, paint);
     const lens = (z, offset, y) => {
       const x = lampX(z) + offset;
       return [d * x, deck(x, z) + y, z];

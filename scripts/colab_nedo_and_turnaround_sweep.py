@@ -58,7 +58,6 @@ def run_torch_nedo(rings: int, cols: int, steps: int, substeps: int):
     b_idx = torch.tensor(bend_pairs, dtype=torch.long, device=device)
     b_rest = torch.linalg.norm(x0[b_idx[:, 0]] - x0[b_idx[:, 1]], dim=1).clamp_min(1e-5)
 
-    # WHY(spec): Capsule colliders mirror T2A_Part_Body pelvis and thigh envelopes for zero-clipping cloth checks.
     capsules = [
         (torch.tensor([0.0, 0.94, 0.0], device=device), torch.tensor([0.0, 0.80, 0.0], device=device), 0.132),
         (torch.tensor([-0.088, 0.82, 0.0], device=device), torch.tensor([-0.095, 0.48, 0.01], device=device), 0.082),
@@ -71,13 +70,13 @@ def run_torch_nedo(rings: int, cols: int, steps: int, substeps: int):
     t0 = time.perf_counter()
 
     with torch.no_grad():
+        sway_vec = torch.zeros(3, device=device)
         for step in range(steps):
-            sway = 0.015 * math.sin(step * 0.25)
+            sway_vec = torch.tensor([0.015 * math.sin(step * 0.25), 0.0, 0.0], device=device)
             x_tilde = x + dt * v + (dt * dt) * (gravity + wind * (0.6 + 0.4 * math.sin(step * 0.18)))
             x_cur = x_tilde.clone()
-            x_cur[pin_mask] = x0[pin_mask] + torch.tensor([sway, 0.0, 0.0], device=device)
+            x_cur[pin_mask] = x0[pin_mask] + sway_vec
 
-            # WHY(perf): Iterative incremental-potential descent with interleaved penetration truncation matches NeDO.
             for _ in range(substeps):
                 diff = x_cur[e_idx[:, 0]] - x_cur[e_idx[:, 1]]
                 dist = torch.linalg.norm(diff, dim=1, keepdim=True).clamp_min(1e-6)
@@ -93,24 +92,27 @@ def run_torch_nedo(rings: int, cols: int, steps: int, substeps: int):
                 grad.index_add_(0, b_idx[:, 1], bcorr)
 
                 x_cur = x_cur + 0.25 * grad
-                x_cur[pin_mask] = x0[pin_mask] + torch.tensor([sway, 0.0, 0.0], device=device)
+                x_cur[pin_mask] = x0[pin_mask] + sway_vec
 
-                for a, b, rad in capsules:
-                    ab = b - a
-                    ab_len2 = torch.dot(ab, ab).clamp_min(1e-6)
-                    proj = torch.clamp(((x_cur - a) * ab).sum(dim=1, keepdim=True) / ab_len2, 0.0, 1.0)
-                    closest = a + proj * ab
-                    delta = x_cur - closest
-                    d = torch.linalg.norm(delta, dim=1, keepdim=True).clamp_min(1e-6)
-                    hit = d < rad
-                    push = torch.where(hit, closest + (delta / d) * (rad + 0.002), x_cur)
-                    x_cur = torch.where(pin_mask.unsqueeze(1), x_cur, push)
+                for _ in range(2):
+                    for a0, b0, rad in capsules:
+                        a, b = a0 + sway_vec, b0 + sway_vec
+                        ab = b - a
+                        ab_len2 = torch.dot(ab, ab).clamp_min(1e-6)
+                        proj = torch.clamp(((x_cur - a) * ab).sum(dim=1, keepdim=True) / ab_len2, 0.0, 1.0)
+                        closest = a + proj * ab
+                        delta = x_cur - closest
+                        d = torch.linalg.norm(delta, dim=1, keepdim=True).clamp_min(1e-6)
+                        hit = d < rad
+                        push = torch.where(hit, closest + (delta / d) * (rad + 0.002), x_cur)
+                        x_cur = torch.where(pin_mask.unsqueeze(1), x_cur, push)
 
             v = 0.96 * (x_cur - x) / dt
             x = x_cur
 
         penetrations = 0
-        for a, b, rad in capsules:
+        for a0, b0, rad in capsules:
+            a, b = a0 + sway_vec, b0 + sway_vec
             ab = b - a
             ab_len2 = torch.dot(ab, ab).clamp_min(1e-6)
             proj = torch.clamp(((x - a) * ab).sum(dim=1, keepdim=True) / ab_len2, 0.0, 1.0)

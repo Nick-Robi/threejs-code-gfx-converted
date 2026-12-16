@@ -305,7 +305,7 @@ pub fn render_sheet(
         }
     }
     let tri_count: usize = scene.primitives.iter().map(|v| v.indices.len() / 3).sum();
-    let bone_count = if character { 54 } else { 0 };
+    let bone_count = if character { 104 } else { 0 };
     if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
     t2a_runtime::flagship_pipeline::compose_calibrated_turnaround_for_spec(spec, &views_dir, path, tri_count, bone_count)?;
     let _ = std::fs::remove_dir_all(&views_dir);

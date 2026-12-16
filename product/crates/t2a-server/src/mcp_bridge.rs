@@ -136,7 +136,7 @@ impl From<BridgeError> for ApiError {
     }
 }
 
-struct PendingPairing { code: String, expires_at: Instant }
+struct PendingPairing { code: String, expires_at: Instant, attempts: u8 }
 
 struct BridgeInner {
     pending: Option<PendingPairing>,
@@ -177,7 +177,7 @@ impl McpBridge {
         let code = generate_uuid_v4();
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.permission = permission;
-        g.pending = Some(PendingPairing { code: code.clone(), expires_at: Instant::now() + ttl });
+        g.pending = Some(PendingPairing { code: code.clone(), expires_at: Instant::now() + ttl, attempts: 0 });
         PairingChallenge { code, expires_in_sec: ttl.as_secs(), permission }
     }
 
@@ -190,13 +190,15 @@ impl McpBridge {
         if g.used_nonces.contains(nonce) {
             return Err(BridgeError::InvalidNonce("replayed nonce".into()));
         }
-        let pending = g.pending.as_ref().ok_or(BridgeError::NoPendingCode)?;
+        let pending = g.pending.as_mut().ok_or(BridgeError::NoPendingCode)?;
         if Instant::now() >= pending.expires_at {
             g.pending = None;
             return Err(BridgeError::CodeExpired);
         }
         let expected = compute_role_proof(&pending.code, req.role, nonce);
         if !constant_time_eq(expected.as_bytes(), req.proof_hex.trim().to_ascii_lowercase().as_bytes()) {
+            pending.attempts = pending.attempts.saturating_add(1);
+            if pending.attempts >= 5 { g.pending = None; }
             return Err(BridgeError::InvalidProof);
         }
         let studio_proof_hex = compute_role_proof(&pending.code, req.role.counterpart(), nonce);
@@ -239,10 +241,9 @@ impl McpBridge {
         let _gate = self.command_gate.lock().await;
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let session = g.session.as_ref().ok_or(BridgeError::NotPaired)?;
-        if let Some(sid) = req.session_id.as_deref() {
-            if !constant_time_eq(session.session_id.as_bytes(), sid.as_bytes()) {
-                return Err(BridgeError::SessionMismatch);
-            }
+        let sid = req.session_id.as_deref().filter(|s| !s.trim().is_empty()).ok_or(BridgeError::SessionMismatch)?;
+        if !constant_time_eq(session.session_id.as_bytes(), sid.as_bytes()) {
+            return Err(BridgeError::SessionMismatch);
         }
         let action = req.action.trim().to_string();
         let is_readonly = req.readonly.unwrap_or(matches!(

@@ -207,19 +207,28 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
         ),
         tool_def(
             "t2a_translate_export",
-            "Validate and enqueue a Three.js/R3F/TSL source module for multi-engine 1:1 asset translation and export.",
+            "Validate and enqueue Three.js/R3F/TSL source code or run the Zero-Blender Flagship export pipeline (GLB, physics GLB, VRM 1.0, NeDO, physics packs, turnaround).",
             json!({
                 "type": "object",
                 "properties": {
                     "sourceCode": { "type": "string", "minLength": 1 },
                     "entryFile": { "type": "string", "default": "scene.js" },
+                    "prompt": { "type": "string" },
+                    "spec": { "type": "object" },
+                    "outDir": { "type": "string" },
+                    "detailed": { "type": "boolean", "default": true },
                     "targets": { "type": "array", "items": { "type": "string" } },
                     "textureResolution": { "type": "integer", "enum": [512, 1024, 2048, 4096] },
-                    "bakeAo": { "type": "boolean", "default": true },
-                    "runParityQa": { "type": "boolean", "default": true },
+                    "exportVrm": { "type": "boolean", "default": true },
+                    "exportPhysicsPacks": { "type": "boolean", "default": true },
+                    "exportRiggedGlb": { "type": "boolean", "default": true },
+                    "runNedoDrape": { "type": "boolean", "default": true },
+                    "renderTurnaround": { "type": "boolean", "default": true },
+                    "captureRes": { "type": "integer", "minimum": 256, "maximum": 2048 },
+                    "bakeAo": { "type": "boolean", "default": false },
+                    "runParityQa": { "type": "boolean", "default": false },
                     "dryRun": { "type": "boolean", "default": false }
-                },
-                "required": ["sourceCode"]
+                }
             }),
         ),
         tool_def(
@@ -251,23 +260,22 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
         ),
         tool_def(
             "t2a_studio_pair",
-            "Manage one-time UUIDv4 HMAC-SHA256 pairing, Inspect/Control permissions, and busy state for the local Studio bridge.",
+            "Manage one-time UUIDv4 mutual HMAC-SHA256 pairing, status, and disconnect for the local Studio bridge.",
             json!({
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["start", "pair", "status", "set_permission", "set_busy", "disconnect"] },
+                    "action": { "type": "string", "enum": ["start", "pair", "status", "disconnect"] },
                     "role": { "type": "string", "enum": ["bridge", "studio"], "default": "bridge" },
                     "code": { "type": "string" },
                     "nonce": { "type": "string" },
                     "proofHex": { "type": "string" },
-                    "permission": { "type": "string", "enum": ["inspect", "control"] },
-                    "busy": { "type": "boolean" }
+                    "permission": { "type": "string", "enum": ["inspect", "control"] }
                 },
                 "required": ["action"]
             }),
         ),
         tool_def(
-            "t2a_studio_control",
+            "t2a_studio_command",
             "Execute a serialized, permission-checked, undoable Studio bridge command (inspect, edit state, journal, or undo).",
             json!({
                 "type": "object",
@@ -277,7 +285,7 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
                     "payload": { "type": "object" },
                     "readonly": { "type": "boolean" }
                 },
-                "required": ["action"]
+                "required": ["sessionId", "action"]
             }),
         ),
         tool_def(

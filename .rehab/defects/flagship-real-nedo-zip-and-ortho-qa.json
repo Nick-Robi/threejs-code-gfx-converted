@@ -1,0 +1,24 @@
+{
+  "root_cause": "Flagship pipeline ran NeDO drape on a synthetic 7x16 proxy cylinder instead of the exported GLB garment mesh, aliased rigged_glb_path to canonical/asset.glb without T2A_physics, packaged asset-bundle.zip before writing VRM/physics/turnaround artifacts, rendered turnaround elevations with perspective projection, hardcoded 0 degenerate/non-manifold topology counts and nominal landmark ratios, and reported 105 bone hints instead of 104 skin joints.",
+  "prevention": "Extract actual garment mesh vertices/seams/pins and GLB-bone-positioned body colliders directly from canonical/asset.glb in flagship_glb_qa.rs, embed T2A_physics into canonical/asset_physics.glb, repackage manifest.json and deterministic asset-bundle.zip after all flagship artifacts finish, render true orthographic cardinals/heads with uniform elevation scale, compute real GLB topology stats and bone-derived landmarks excluding headwear, and enforce regression tests across all 6 engine targets.",
+  "scope": "Audited flagship_pipeline.rs, flagship_glb_qa.rs, and t2a-qa/src/turnaround.rs across character and non-character turnaround and export flows. Fixed all 6 pipeline/QA calibration faults.",
+  "found": 6,
+  "fixed": 6,
+  "paths": [
+    "product/crates/t2a-runtime/src/flagship_pipeline.rs",
+    "product/crates/t2a-runtime/src/flagship_glb_qa.rs",
+    "product/crates/t2a-runtime/src/lib.rs",
+    "product/crates/t2a-runtime/tests/flagship_pipeline.rs",
+    "product/crates/t2a-qa/src/turnaround.rs",
+    "product/crates/t2a-qa/tests/turnaround.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-runtime/tests/flagship_pipeline.rs",
+    "command": "cargo test --locked --offline -p t2a-qa --test turnaround; cargo test --locked --offline -p t2a-runtime --test flagship_pipeline",
+    "failure": "Pre-fix pipeline produced 119 synthetic cylinder particles, missing VRM/physics entries in asset-bundle.zip, aliased canonical_glb_path as rigged_glb_path, perspective elevation distortion, and 105 bone hints instead of 104 skin joints.",
+    "success": "Exit 0 across all 6 t2a-qa turnaround tests and all 5 t2a-runtime flagship_pipeline tests (real GLB garment >= 500 particles with 0 penetrations, asset_physics.glb with T2A_physics, complete ZIP/manifest, all 6 targets including Roblox <= 20k, and realistic_atelier eye bone match < 1 mm).",
+    "mutation": "Passing empty viewsDir, corrupt GLB topology, or mismatched garment collider fails turnaround and NeDO assertions cleanly with non-zero exit before restoring the passing suite.",
+    "sha256": "073a565f3c16af75d623330f1b225230d708d3a2e111fe726cfcebf0ce0b2c18"
+  }
+}

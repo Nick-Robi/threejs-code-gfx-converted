@@ -108,13 +108,8 @@ pub async fn post_mcp_pair(
             let res = state.mcp_bridge.pair(PairRequest { role: body.role.unwrap_or(BridgeRole::Bridge), nonce, proof_hex })?;
             Ok(Json(serde_json::to_value(res).unwrap_or(Value::Null)))
         }
-        "set_permission" => {
-            let perm = body.permission.ok_or_else(|| ApiError::bad_request("permission is required"))?;
-            Ok(Json(serde_json::to_value(state.mcp_bridge.set_permission(perm)).unwrap_or(Value::Null)))
-        }
-        "set_busy" => {
-            let busy = body.busy.ok_or_else(|| ApiError::bad_request("busy is required"))?;
-            Ok(Json(serde_json::to_value(state.mcp_bridge.set_studio_busy(busy)).unwrap_or(Value::Null)))
+        "set_permission" | "set_busy" => {
+            Err(ApiError::forbidden("permission and busy state are managed locally by Studio"))
         }
         other => Err(ApiError::bad_request(format!("unsupported pair action '{other}'"))),
     }

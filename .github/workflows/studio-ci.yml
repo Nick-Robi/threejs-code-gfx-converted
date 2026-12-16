@@ -46,6 +46,9 @@ jobs:
       - name: Run Python governance unit suites
         run: python -m unittest discover -s scripts -p "test_*.py" -v
 
+      - name: Test Unity worker
+        run: python -m unittest discover -s product/workers/unity/tests -v
+
       - name: Verify strict comment rules and comment-rule tests
         run: |
           node scripts/comment_rules.ts --strict scripts/comment_rules.ts scripts/test_comment_rules.mjs scripts/grading_rubric.py scripts/test_grading_rubric.py scripts/done_contract.py scripts/test_done_contract.py scripts/studio_orchestrator.py scripts/test_studio_orchestrator.py scripts/check_repository.py scripts/test_check_repository.py scripts/test_guard_protected_paths.py
@@ -125,3 +128,24 @@ jobs:
 
       - name: Test skin binding through geometry conditioning
         run: cargo test --locked -p t2a-geom --lib skin_binding
+
+      - name: Test VRM and physics exports
+        run: cargo test --locked -p t2a-export --test vrm_and_physics
+
+      - name: Test NeDO cloth solver
+        run: cargo test --locked -p t2a-geom --test nedo_solver
+
+      - name: Test calibrated turnaround sheets
+        run: cargo test --locked -p t2a-qa --test turnaround
+
+      - name: Test MCP server and pairing
+        run: cargo test --locked -p t2a-server --test mcp_server
+
+      - name: Test asset IR and preset routing
+        run: cargo test --locked -p t2a-ir
+
+      - name: Test flagship CLI
+        run: cargo test --locked -p t2a-cli --test flagship_cli
+
+      - name: Test Studio creator controls, quick preview and TCP pairing
+        run: cargo test --locked -p t2a-studio --lib --test creator_studio

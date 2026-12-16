@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::hash::{BuildHasher, RandomState};
 use std::time::{Duration, Instant};
 use egui::{Context, ScrollArea, Ui};
@@ -21,8 +22,31 @@ pub(crate) struct Bridge {
     expires: Option<Instant>,
     session: Option<String>,
     attempts: u8,
+    used_nonces: HashSet<String>,
     undo: Vec<(FlagshipSpec, FlagshipSpec)>,
     error: Option<String>,
+}
+
+fn hmac_sha256_hex(key: &[u8], msg: &[u8]) -> String {
+    let digest = |bytes: &[u8]| -> [u8; 32] {
+        let hex = t2a_ir::sha256_hex(bytes);
+        std::array::from_fn(|i| u8::from_str_radix(&hex[2*i..2*i+2], 16).expect("SHA-256 hex"))
+    };
+    let mut block = [0u8; 64];
+    if key.len() > 64 { block[..32].copy_from_slice(&digest(key)); }
+    else { block[..key.len()].copy_from_slice(key); }
+    let inner = digest(&[&block.map(|b| b ^ 0x36)[..], msg].concat());
+    t2a_ir::sha256_hex(&[&block.map(|b| b ^ 0x5c)[..], &inner].concat())
+}
+
+pub fn compute_bridge_proof(code: &str, role: &str, nonce: &str) -> String {
+    hmac_sha256_hex(code.as_bytes(), format!("three2asset/mcp/v1/{role}/{nonce}").as_bytes())
+}
+
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    if a.len() != b.len() { return false; }
+    let diff = a.bytes().zip(b.bytes()).fold(0u8, |diff, (x, y)| diff | (x ^ y));
+    std::hint::black_box(diff) == 0
 }
 
 fn token() -> String {
@@ -40,15 +64,25 @@ impl CreatorStudioState {
     }
 
     pub fn generate_pairing_code(&mut self) -> String {
+        self.generate_pairing_code_with_ttl(Duration::from_secs(300))
+    }
+
+    pub fn generate_pairing_code_with_ttl(&mut self, ttl: Duration) -> String {
+        let ttl = ttl.min(Duration::from_secs(300));
         let hex = token().to_ascii_uppercase();
         let code = format!("T2A-{}-{}", &hex[..4], &hex[4..8]);
         self.mcp_pairing_code = Some(code.clone());
         self.bridge.session = None;
         self.bridge.undo.clear();
         self.bridge.attempts = 0;
-        self.bridge.expires = Some(Instant::now() + Duration::from_secs(300));
-        self.audit("Pairing code", "Issued · 5 minutes");
+        self.bridge.expires = Some(Instant::now() + ttl);
+        self.audit("Pairing code", &format!("Issued · {}s", ttl.as_secs()));
         code
+    }
+
+    pub fn set_control_allowed(&mut self, allow: bool) {
+        self.mcp_control_allowed = self.mcp_enabled && allow;
+        self.audit("Permissions", if self.mcp_control_allowed { "Control allowed" } else { "Inspect only" });
     }
 
     pub fn set_bridge(&mut self, enabled: bool, backend: &StudioBackend, ctx: Context) {
@@ -103,14 +137,23 @@ impl CreatorStudioState {
             "status" => Ok(json!({"paired":self.bridge.session.is_some(),"pending":self.mcp_pairing_code.is_some()})),
             "pair" => {
                 let code = self.mcp_pairing_code.as_ref().ok_or("Generate a code in Studio")?;
-                if self.bridge.expires.is_none_or(|t| Instant::now() >= t) || args["code"].as_str() != Some(code) {
+                let nonce = args["nonce"].as_str().unwrap_or_default().trim();
+                let proof = args["proofHex"].as_str().unwrap_or_default().to_ascii_lowercase();
+                let expired = self.bridge.expires.is_none_or(|end| Instant::now() >= end);
+                if expired || args.get("code").is_some() || !(8..=128).contains(&nonce.len())
+                    || args.get("role").is_some_and(|role| role != "bridge")
+                    || self.bridge.used_nonces.contains(nonce) || proof.len() != 64
+                    || !constant_time_eq(&proof, &compute_bridge_proof(code, "bridge", nonce)) {
                     self.bridge.attempts += 1;
-                    if self.bridge.attempts >= 5 { self.mcp_pairing_code = None; }
-                    return Err("Invalid or expired pairing code");
+                    if expired || self.bridge.attempts >= 5 { self.mcp_pairing_code = None; self.bridge.expires = None; }
+                    return Err("Invalid or expired pairing proof");
                 }
+                let counter = compute_bridge_proof(code, "studio", nonce);
                 self.mcp_pairing_code = None;
+                self.bridge.expires = None;
+                self.bridge.used_nonces.insert(nonce.into());
                 self.bridge.session = Some(token());
-                Ok(json!({"paired":true,"sessionId":self.bridge.session,
+                Ok(json!({"paired":true,"sessionId":self.bridge.session,"studioProofHex":counter,
                     "permission":if self.mcp_control_allowed { "control" } else { "inspect" }}))
             }
             _ => Err("Manage pairing and permissions in Studio"),
@@ -126,7 +169,7 @@ fn dispatch(state: &mut StudioState, backend: &StudioBackend, req: &Value) -> Re
         Some("t2a_studio_command") => (),
         _ => return Err("Unknown Studio tool"),
     }
-    if c.bridge.session.is_none() || args["sessionId"].as_str() != c.bridge.session.as_deref() {
+    if !c.bridge.session.as_deref().zip(args["sessionId"].as_str()).is_some_and(|(id, got)| constant_time_eq(id, got)) {
         return Err("Valid sessionId required");
     }
     let action = args["action"].as_str().ok_or("Missing action")?;
@@ -218,6 +261,7 @@ pub fn show_bridge(ctx: &Context, state: &mut StudioState, backend: &StudioBacke
     let mut undo = false;
     let modal = egui::Modal::new(egui::Id::unique("studio_bridge")).frame(popover_frame(p)).show(ctx, |ui| {
         ui.set_width((ctx.content_rect().width() - 70.).clamp(240., 470.));
+        ui.set_max_height((ctx.content_rect().height() - 70.).clamp(170., 630.));
         ui.horizontal(|ui| {
             ui.heading("Studio MCP Bridge");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -232,14 +276,12 @@ pub fn show_bridge(ctx: &Context, state: &mut StudioState, backend: &StudioBacke
             }
             if let Some(error) = &c.bridge.error { ui.colored_label(p.fail, error); }
             ui.add_enabled_ui(c.mcp_enabled, |ui| {
-                let old = c.mcp_control_allowed;
+                let mut control = c.mcp_control_allowed;
                 ui.horizontal_wrapped(|ui| {
-                    ui.selectable_value(&mut c.mcp_control_allowed, false, "Inspect Only");
-                    ui.selectable_value(&mut c.mcp_control_allowed, true, "Allow Control");
+                    ui.selectable_value(&mut control, false, "Inspect Only");
+                    ui.selectable_value(&mut control, true, "Allow Control");
                 });
-                if old != c.mcp_control_allowed {
-                    c.audit("Permissions", if old { "Inspect only" } else { "Control allowed" });
-                }
+                if control != c.mcp_control_allowed { c.set_control_allowed(control); }
                 if primary_cta_button(ui, p, "Generate One-Time Pairing Code").clicked() { c.generate_pairing_code(); }
                 if let (Some(code), Some(end)) = (&c.mcp_pairing_code, c.bridge.expires) {
                     ui.horizontal_wrapped(|ui| {
@@ -257,7 +299,7 @@ pub fn show_bridge(ctx: &Context, state: &mut StudioState, backend: &StudioBacke
                 ctx.copy_text(config.to_string());
             }
             ui.monospace(config.to_string());
-            ui.weak("Use t2a_studio_pair with action pair and your code. Only share a code with a trusted local client.");
+            ui.weak("Use three2asset mcp with t2a_studio_pair (action pair). Send a fresh nonce and HMAC-SHA256 proofHex, then verify studioProofHex. Never send the code.");
             ui.separator();
             ui.horizontal_wrapped(|ui| {
                 ui.strong("Command & undo log");
@@ -285,24 +327,6 @@ pub fn show_bridge(ctx: &Context, state: &mut StudioState, backend: &StudioBacke
     }
 }
 
-pub(crate) fn draw_export_badges(ui: &mut Ui, state: &StudioState, character: bool) {
-    let p = palette_for(state.theme_grade);
-    if state.creator.zero_blender_default { badge_chip(ui, "Zero-Blender", p.accent_tint, p.accent, p.border); }
-    let vrm_state = state.creator.vrm_verified.or_else(|| state.creator.vrm_valid.then_some(true));
-    if character || vrm_state.is_some() {
-        match vrm_state {
-            Some(true) => badge_chip(ui, "VRM 1.0 VERIFIED", p.pass_bg, p.pass, p.pass_border),
-            Some(false) => badge_chip(ui, "VRM 1.0 FAILED", p.fail_bg, p.fail, p.fail_border),
-            None => badge_chip(ui, "VRM 1.0 unchecked", p.bg_card, p.ink_primary, p.border),
-        }
-    }
-    if let Some(pen) = state.creator.nedo_penetrations {
-        let (lbl, bg, fg, bd) = if pen == 0 { ("NeDO 0 Penetrations".into(), p.pass_bg, p.pass, p.pass_border) }
-            else { (format!("NeDO {pen} Penetrations"), p.fail_bg, p.fail, p.fail_border) };
-        badge_chip(ui, &lbl, bg, fg, bd);
-    }
-}
-
 pub fn show_turnaround(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
     let p = palette_for(state.theme_grade);
     ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -311,12 +335,12 @@ pub fn show_turnaround(ui: &mut Ui, state: &mut StudioState, backend: &StudioBac
         let character = s.category == "character" && state.is_creator_source();
         if character {
             ui.heading(format!("{:.1} cm   ·   {:.2} heads", s.height * 100., s.head_ratio));
-            ui.horizontal_wrapped(|ui| { for (name, cm) in landmarks(s) { ui.monospace(format!("{name} {cm:.1}")); } });
+            ui.horizontal_wrapped(|ui| { for (name, cm) in state.landmarks() { ui.monospace(format!("{name} {cm:.1}")); } });
         }
         if state.is_creator_source() { crate::wardrobe_panel::strip(ui, &s.palette, character); }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            draw_export_badges(ui, state, character);
+            crate::physics_lighting_panel::draw_export_badges(ui, state, character);
             let topology = state.shared_scene.as_ref().map_or("Topology pending".into(), |scene| {
                 format!("{} triangles", scene.primitives.iter().map(|v| v.indices.len() / 3).sum::<usize>())
             });
@@ -352,15 +376,4 @@ pub fn show_turnaround(ui: &mut Ui, state: &mut StudioState, backend: &StudioBac
             } else { ui.colored_label(p.fail, "Could not read this PNG."); }
         } else { ui.weak("Render a design or open a turnaround_sheet.png to inspect the calibrated views."); }
     });
-}
-
-pub(crate) fn landmarks(s: &FlagshipSpec) -> [(&'static str, f32); 9] {
-    let height = s.height * 100.;
-    let head = height / s.head_ratio;
-    let chin = height - head;
-    [
-        ("Crown", height), ("Eyeline", chin + head * if s.art_style == "realistic" { 0.432 } else { 0.335 }),
-        ("Chin", chin), ("Shoulder", chin * 138.8/142.3), ("Waist", chin * 110.8/142.3),
-        ("Hips", chin * 95.5/142.3), ("Knee", chin * 56.7/142.3), ("Ankle", chin * 12.3/142.3), ("Sole", 0.),
-    ]
 }

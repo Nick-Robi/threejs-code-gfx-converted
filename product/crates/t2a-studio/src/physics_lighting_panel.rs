@@ -10,7 +10,7 @@ use tokio::sync::oneshot;
 use crate::backend::StudioBackend;
 use crate::creator_pane::{heading, refresh};
 use crate::icons::IconKind;
-use crate::theme::{palette_for, primary_cta_button, secondary_icon_button};
+use crate::theme::{badge_chip, palette_for, primary_cta_button, secondary_icon_button};
 use crate::wardrobe_panel::{choices, slide};
 use crate::{CharacterPose, StudioState, WorkbenchTab};
 
@@ -144,6 +144,24 @@ fn motion(ui: &mut Ui, state: &mut StudioState) {
     ui.separator();
 }
 
+pub(crate) fn draw_export_badges(ui: &mut Ui, state: &StudioState, character: bool) {
+    let p = palette_for(state.theme_grade);
+    if state.creator.zero_blender_default { badge_chip(ui, "Zero-Blender", p.accent_tint, p.accent, p.border); }
+    let vrm_state = state.creator.vrm_verified.or_else(|| state.creator.vrm_valid.then_some(true));
+    if character || vrm_state.is_some() {
+        match vrm_state {
+            Some(true) => badge_chip(ui, "VRM 1.0 VERIFIED", p.pass_bg, p.pass, p.pass_border),
+            Some(false) => badge_chip(ui, "VRM 1.0 FAILED", p.fail_bg, p.fail, p.fail_border),
+            None => badge_chip(ui, "VRM 1.0 unchecked", p.bg_card, p.ink_primary, p.border),
+        }
+    }
+    if let Some(pen) = state.creator.nedo_penetrations {
+        let (lbl, bg, fg, bd) = if pen == 0 { ("NeDO 0 Penetrations".into(), p.pass_bg, p.pass, p.pass_border) }
+            else { (format!("NeDO {pen} Penetrations"), p.fail_bg, p.fail, p.fail_border) };
+        badge_chip(ui, &lbl, bg, fg, bd);
+    }
+}
+
 fn export_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
     let p = palette_for(state.theme_grade);
     ui.separator();
@@ -168,8 +186,6 @@ fn export_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
             }
         }
     });
-    let character = state.creator.spec.category == "character";
-    ui.horizontal_wrapped(|ui| { crate::turnaround_mcp_pane::draw_export_badges(ui, state, character); });
     if let Some(dir) = &state.creator.last_export_dir {
         let txt = dir.display().to_string();
         ui.add(egui::Label::new(egui::RichText::new(&txt).small().weak()).truncate()).on_hover_text(txt);
@@ -185,6 +201,7 @@ pub fn show(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
     let before = state.creator.spec.clone();
     let creator = state.is_creator_source();
     ui.spacing_mut().item_spacing = egui::vec2(5., 5.);
+    if creator { ui.horizontal_wrapped(|ui| draw_export_badges(ui, state, before.category == "character")); }
     ui.add_enabled_ui(!creator || state.can_generate(), |ui| {
         if creator && before.category == "character" { motion(ui, state); }
         heading(ui, state, IconKind::ThemeLight, "Lighting");
@@ -203,14 +220,16 @@ pub fn show(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
             }
         });
         slide(ui, "Rim strength", &mut state.render_params.rim_strength, 0.0..=3.);
+        let s = &mut state.creator.spec.shading;
         if creator && before.category == "character" {
-            let s = &mut state.creator.spec.shading;
             slide(ui, "Face normals", &mut s.anime_face_normals, 0.0..=1.);
-            let mut mm = s.outline_width * 1000.;
-            slide(ui, "Outline · mm", &mut mm, 0.0..=8.);
-            if mm != s.outline_width * 1000. { s.outline_width = mm / 1000.; }
-        } else {
-            slide(ui, "Outline", &mut state.render_params.outline_strength, 0.0..=2.);
+        }
+        let mut mm = state.render_params.outline_width_mm;
+        slide(ui, "Outline · mm", &mut mm, 0.0..=8.);
+        if mm != state.render_params.outline_width_mm {
+            state.render_params.outline_width_mm = mm;
+            state.render_params.outline_strength = 0.;
+            if creator { s.outline_width = mm / 1000.; }
         }
     });
     if creator {
@@ -261,53 +280,83 @@ pub fn render_sheet(
     let gpu = GpuContext::new_headless()?;
     let mut renderer = ViewportRenderer::new(gpu.device.clone(), gpu.queue.clone(), wgpu::TextureFormat::Rgba8Unorm);
     renderer.load_scene(scene);
-    let character = spec.category == "character";
     let dim = 640u32;
     params.show_grid = false;
     params.clear_color = [0.065, 0.085, 0.12, 1.];
     let views_dir = path.with_extension("views");
     std::fs::create_dir_all(&views_dir)?;
-    let mut save_cam = |name: &str, cam: &OrbitCamera| -> anyhow::Result<()> {
-        let px = renderer.render_offscreen_rgba8(&gpu, dim, dim, cam, &params)?;
+    for (name, cam) in sheet_cameras(scene, spec) {
+        let px = renderer.render_offscreen_rgba8(&gpu, dim, dim, &cam, &params)?;
         let img = RgbaImage::from_raw(dim, dim, px).ok_or_else(|| anyhow::anyhow!("Invalid render dimensions"))?;
         img.save(views_dir.join(name))?;
-        Ok(())
-    };
+    }
+    let tri_count: usize = scene.primitives.iter().map(|v| v.indices.len() / 3).sum();
+    let bone_count = scene.skin_joint_count;
+    if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
+    t2a_runtime::flagship_pipeline::compose_calibrated_turnaround_for_spec(spec, &views_dir, path, tri_count, bone_count)?;
+    let _ = std::fs::remove_dir_all(&views_dir);
+    Ok(())
+}
+
+fn sheet_cameras(scene: &LoadedGlbScene, spec: &t2a_ir::flagship::FlagshipSpec) -> Vec<(String, OrbitCamera)> {
+    let mut cameras = Vec::with_capacity(8);
+    let character = spec.category == "character";
     let size = scene.bounds.size();
     let full = if character { spec.height * 1.15 } else { glam::Vec3::from(size).length() * 1.08 };
     let mut cam = OrbitCamera::fit_bounds(&scene.bounds);
-    (cam.pitch, cam.fov_y_rad) = (0., 0.05);
-    cam.target = if character { [0., spec.height * 0.51, 0.] } else { scene.bounds.center() };
-    cam.distance = full / (2. * (cam.fov_y_rad / 2.).tan());
-    (cam.near, cam.far) = ((cam.distance - full * 2.).max(0.001), cam.distance + full * 2.);
+    cam.pitch = 0.;
+    cam.orthographic = true;
+    cam.ortho_half_height = full * 0.5;
+    if character { cam.target = [0., spec.height * 0.51, 0.]; }
     let cardinals = [(0, 0.0_f32), (1, std::f32::consts::PI), (2, -std::f32::consts::FRAC_PI_2), (3, std::f32::consts::FRAC_PI_2)];
     for (idx, yaw) in cardinals {
         cam.yaw = yaw;
-        save_cam(&format!("view_{idx:02}.png"), &cam)?;
+        cameras.push((format!("view_{idx:02}.png"), cam));
     }
     if character {
         let head_h = size[1].max(spec.height) / spec.head_ratio.clamp(4.0, 9.0);
         let span = head_h * 1.55;
         let c = scene.bounds.center();
         cam.target = [c[0], scene.bounds.max[1] - head_h * 0.65, c[2]];
-        cam.distance = span / (2. * (cam.fov_y_rad / 2.).tan());
-        (cam.near, cam.far) = ((cam.distance - span * 3.).max(0.001), cam.distance + span * 3.);
+        cam.ortho_half_height = span * 0.5;
         for (idx, yaw) in cardinals {
             cam.yaw = yaw;
-            save_cam(&format!("head_{idx:02}.png"), &cam)?;
+            cameras.push((format!("head_{idx:02}.png"), cam));
         }
     } else {
-        for (idx, yaw, pitch, fov_deg, dist_mul) in [(4, 0.0_f32, 1.42_f32, 24.0_f32, 1.0_f32), (6, 0.65, 0.34, 32.0, 1.0), (7, -2.40, 0.38, 32.0, 1.0), (8, 0.32, 0.28, 28.0, 0.56)] {
+        for (idx, yaw, pitch, fov_deg, dist_mul) in [(4, 0.0_f32, 1.42_f32, 24.0_f32, 1.0_f32), (6, 0.65, 0.34, 32.0, 1.0), (7, -2.40, 0.38, 32.0, 1.0), (8, 0.32, 0.28, 28.0, 0.38)] {
             let mut hcam = OrbitCamera { fov_y_rad: fov_deg.to_radians(), yaw, pitch, ..OrbitCamera::fit_bounds(&scene.bounds) };
             hcam.fit_to_bounds(&scene.bounds);
             hcam.distance = (hcam.distance * dist_mul).max(0.12);
-            save_cam(&format!("view_{idx:02}.png"), &hcam)?;
+            cameras.push((format!("view_{idx:02}.png"), hcam));
         }
     }
-    let tri_count: usize = scene.primitives.iter().map(|v| v.indices.len() / 3).sum();
-    let bone_count = if character { 104 } else { 0 };
-    if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
-    t2a_runtime::flagship_pipeline::compose_calibrated_turnaround_for_spec(spec, &views_dir, path, tri_count, bone_count)?;
-    let _ = std::fs::remove_dir_all(&views_dir);
-    Ok(())
+    cameras
+}
+
+#[test]
+fn sheet_uses_fixed_scale_cardinals_and_close_details() {
+    use t2a_ir::flagship::interpret_flagship;
+    let scene = LoadedGlbScene::default();
+    for prompt in ["Anime Vanguard Girl", "GT Hypercar"] {
+        let views = sheet_cameras(&scene, &interpret_flagship(prompt));
+        assert_eq!(views.len(), 8);
+        let character = prompt == "Anime Vanguard Girl";
+        for (i, (name, cam)) in views.iter().take(if character { 8 } else { 4 }).enumerate() {
+            let prefix = if i < 4 { "view" } else { "head" };
+            assert_eq!(*name, format!("{prefix}_{:02}.png", i % 4));
+            assert_eq!(cam.projection_matrix(1.).z_axis.w, 0.);
+            assert_eq!(cam.ortho_half_height, views[i / 4 * 4].1.ortho_half_height);
+            assert!(cam.ortho_half_height > 0.);
+        }
+        if character {
+            assert!(views[4].1.ortho_half_height < views[0].1.ortho_half_height);
+        } else {
+            let (name, cam) = &views[7];
+            assert_eq!(name, "view_08.png");
+            let mut fitted = *cam;
+            fitted.fit_to_bounds(&scene.bounds);
+            assert_eq!(cam.distance, fitted.distance * 0.38);
+        }
+    }
 }

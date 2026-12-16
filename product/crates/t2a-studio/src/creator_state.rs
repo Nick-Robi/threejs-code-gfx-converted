@@ -119,6 +119,27 @@ impl StudioState {
             && self.active_file_tab.is_none() && self.extra_files.is_empty()
     }
 
+    pub(crate) fn landmarks(&self) -> Vec<(&'static str, f32)> {
+        let s = &self.creator.spec;
+        if let Some(scene) = self.shared_scene.as_deref() {
+            let mut marks = vec![("Crown", scene.bounds.max[1] * 100.)];
+            for (label, joint) in [("Eyeline", "LeftEye"), ("Neck", "Neck"), ("Shoulder", "LeftUpperArm"),
+                ("Waist", "Spine"), ("Hips", "Hips"), ("Knee", "LeftLowerLeg"), ("Ankle", "LeftFoot")] {
+                if let Some(p) = scene.bone_world_positions.get(joint) { marks.push((label, p[1] * 100.)); }
+            }
+            marks.push(("Sole", scene.bounds.min[1] * 100.));
+            return marks;
+        }
+        let height = s.height * 100.;
+        let head = height / s.head_ratio;
+        let chin = height - head;
+        vec![
+            ("Crown", height), ("Eyeline", chin + head * if s.art_style == "realistic" { 0.432 } else { 0.335 }),
+            ("Chin", chin), ("Shoulder", chin * 138.8/142.3), ("Waist", chin * 110.8/142.3),
+            ("Hips", chin * 95.5/142.3), ("Knee", chin * 56.7/142.3), ("Ankle", chin * 12.3/142.3), ("Sole", 0.),
+        ]
+    }
+
     pub(crate) fn can_generate(&self) -> bool {
         (!self.code_dirty || self.is_creator_source()) && !self.is_running_job && self.creator.export.is_none()
     }
@@ -158,7 +179,8 @@ pub fn apply_flagship_to_workspace(state: &mut StudioState) -> bool {
         "character" if spec.art_style == "anime" => ShadingMode::MToonCel,
         _ => ShadingMode::PbrNeutral,
     };
-    state.render_params.outline_strength = (spec.shading.outline_width * 700.).min(2.);
+    state.render_params.outline_width_mm = (spec.shading.outline_width * 1000.).clamp(0., 8.);
+    state.render_params.outline_strength = 0.;
     if state.entry_file != file {
         state.creator.preview_revision = None;
     }
@@ -299,4 +321,19 @@ pub(crate) fn deform(scene: &LoadedGlbScene, m: Motion) -> Vec<Vec<MeshVertex>> 
         }
         vertices
     }).collect()
+}
+
+#[test]
+fn landmarks_follow_the_loaded_joints() {
+    let mut state = StudioState::new(None);
+    assert_eq!(state.landmarks().len(), 9);
+    let mut scene = LoadedGlbScene::default();
+    let bones = ["LeftEye", "Neck", "LeftUpperArm", "Spine", "Hips", "LeftLowerLeg", "LeftFoot"];
+    for (i, name) in bones.iter().enumerate() {
+        scene.bone_world_positions.insert((*name).into(), [0., (7 - i) as f32 * 0.125, 0.]);
+    }
+    state.shared_scene = Some(scene.into());
+    let marks = state.landmarks();
+    assert_eq!(&marks[1..8], &[("Eyeline", 87.5), ("Neck", 75.), ("Shoulder", 62.5),
+        ("Waist", 50.), ("Hips", 37.5), ("Knee", 25.), ("Ankle", 12.5)]);
 }

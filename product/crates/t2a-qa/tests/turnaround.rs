@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-
 use image::{Rgb, RgbImage, Rgba, RgbaImage};
 use t2a_qa::turnaround::{
     compose_silhouette_diff, compose_turnaround_from_14_views, compose_turnaround_sheet,
@@ -27,6 +26,18 @@ fn is_close(a: [u8; 3], b: [u8; 3], tol: u8) -> bool {
     a[0].abs_diff(b[0]) <= tol && a[1].abs_diff(b[1]) <= tol && a[2].abs_diff(b[2]) <= tol
 }
 
+fn measure_tile_fg_bounds(sheet: &RgbImage, tx: u32, ty: u32, tw: u32, th: u32, fg: [u8; 3]) -> (u32, u32, u32, u32, usize) {
+    let (mut min_x, mut min_y, mut max_x, mut max_y, mut count) = (u32::MAX, u32::MAX, 0u32, 0u32, 0usize);
+    for y in (ty + 1)..(ty + th - 1) {
+        for x in (tx + 2)..(tx + tw - 2) {
+            if is_close(sheet.get_pixel(x, y).0, fg, 28) {
+                min_x = min_x.min(x); min_y = min_y.min(y); max_x = max_x.max(x); max_y = max_y.max(y); count += 1;
+            }
+        }
+    }
+    (min_x, min_y, max_x, max_y, count)
+}
+
 #[test]
 fn turnaround_sheet_composites_calibrated_png_with_rulers_skeleton_and_swatches() {
     let views = TurnaroundViews {
@@ -44,19 +55,11 @@ fn turnaround_sheet_composites_calibrated_png_with_rulers_skeleton_and_swatches(
         bones: vec![(0, 1), (1, 2), (2, 3), (2, 4)],
     };
     let cfg = TurnaroundSheetConfig {
-        metadata: TurnaroundMetadata {
-            title: "Anime Hero VRM Calibration".into(), height_cm: 168.0, head_ratio: 6.55,
-            triangle_count: 11_420, bone_count: 54, degenerate_faces: 0, non_manifold_edges: 0,
-        },
+        metadata: TurnaroundMetadata { title: "Anime Hero VRM Calibration".into(), height_cm: 168.0, head_ratio: 6.55, triangle_count: 11_420, bone_count: 54, degenerate_faces: 0, non_manifold_edges: 0 },
         head_tile_size: 160, body_tile_width: 160, body_tile_height: 300,
         landmarks: default_anatomical_landmarks(), front_skeleton: Some(skeleton.clone()), side_skeleton: Some(skeleton),
-        palette: vec![
-            PaletteSwatch { name: "Hair Navy".into(), rgb: [28, 42, 74] },
-            PaletteSwatch { name: "Coat Teal".into(), rgb: [20, 126, 128] },
-            PaletteSwatch { name: "Accent Gold".into(), rgb: [219, 164, 66] },
-        ],
+        palette: vec![PaletteSwatch { name: "Hair Navy".into(), rgb: [28, 42, 74] }, PaletteSwatch { name: "Coat Teal".into(), rgb: [20, 126, 128] }, PaletteSwatch { name: "Accent Gold".into(), rgb: [219, 164, 66] }],
     };
-
     let png_bytes = compose_turnaround_sheet_png(&views, &cfg).expect("png encoding");
     assert!(png_bytes.len() > 2048);
     assert_eq!(&png_bytes[0..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -88,7 +91,6 @@ fn padded_character_aligns_crown_sole_and_populates_head_cells() {
     for y in 154..=358 { for x in 200..=312 { rgba.put_pixel(x, y, Rgba([fg[0], fg[1], fg[2], 255])); } }
     assert_eq!(detect_foreground_bounds(&rgba), Some((200, 154, 312, 358)));
     assert_eq!(detect_foreground_bounds(&RgbaImage::from_pixel(32, 32, Rgba([15, 20, 30, 255]))), None);
-
     let char_img = padded_sprite_rgb(512, 512, bg, fg, [200, 154, 312, 358]);
     let mut map = BTreeMap::new();
     for kind in [ParityCameraViewKind::OrthoFront, ParityCameraViewKind::OrthoLeft, ParityCameraViewKind::OrthoRight, ParityCameraViewKind::OrthoBack] {
@@ -100,58 +102,68 @@ fn padded_character_aligns_crown_sole_and_populates_head_cells() {
     let head_tile_y = 76 + 20 + 22 + 18;
     let body_tile_y = (76 + 20) + (22 + 18 + cfg.head_tile_size) + 22 + 22 + 18;
     let sole_y = body_tile_y + cfg.body_tile_height - 1;
-
     for col in 0..4u32 {
         let tx = grid_x + col * (tile_w + 12);
-        let mut head_fg = 0usize;
-        for y in (head_tile_y + 2)..(head_tile_y + cfg.head_tile_size - 2) {
-            for x in (tx + 2)..(tx + tile_w - 2) {
-                if is_close(sheet.get_pixel(x, y).0, fg, 28) { head_fg += 1; }
-            }
-        }
+        let (_, _, _, _, head_fg) = measure_tile_fg_bounds(&sheet, tx, head_tile_y, tile_w, cfg.head_tile_size, fg);
         assert!(head_fg > 1500, "head cell {col} missing foreground pixels ({head_fg})");
-        let (mut min_y, mut max_y) = (u32::MAX, 0u32);
-        for y in (body_tile_y + 1)..sole_y {
-            for x in (tx + 2)..(tx + tile_w - 2) {
-                if is_close(sheet.get_pixel(x, y).0, fg, 28) { min_y = min_y.min(y); max_y = max_y.max(y); }
-            }
-        }
+        let (_, min_y, _, max_y, _) = measure_tile_fg_bounds(&sheet, tx, body_tile_y, tile_w, cfg.body_tile_height, fg);
         assert!(min_y.abs_diff(body_tile_y) <= 3, "col {col} crown misaligned: {min_y} vs {body_tile_y}");
         assert!(max_y.abs_diff(sole_y) <= 3, "col {col} sole misaligned: {max_y} vs {sole_y}");
     }
 }
 
 #[test]
-fn non_character_sheet_populates_all_eight_cells_from_14_views() {
+fn character_full_body_shares_uniform_vertical_scale_across_cardinals() {
+    let (bg, fg) = ([14, 18, 26], [220, 92, 130]);
+    let tall = padded_sprite_rgb(512, 512, bg, fg, [200, 100, 312, 412]);
+    let shorter = padded_sprite_rgb(512, 512, bg, fg, [210, 160, 302, 412]);
+    let mut map = BTreeMap::new();
+    map.insert(ParityCameraViewKind::OrthoFront, tall.clone());
+    map.insert(ParityCameraViewKind::OrthoLeft, shorter);
+    map.insert(ParityCameraViewKind::OrthoRight, tall.clone());
+    map.insert(ParityCameraViewKind::OrthoBack, tall);
+    let cfg = TurnaroundSheetConfig::default();
+    let sheet = compose_turnaround_from_14_views(&map, &cfg);
+    let (tile_w, grid_x) = (cfg.head_tile_size.max(cfg.body_tile_width), 20 + 112 + 12);
+    let body_tile_y = (76 + 20) + (22 + 18 + cfg.head_tile_size) + 22 + 22 + 18;
+    let (_, f_min_y, _, f_max_y, _) = measure_tile_fg_bounds(&sheet, grid_x, body_tile_y, tile_w, cfg.body_tile_height, fg);
+    let (_, l_min_y, _, l_max_y, _) = measure_tile_fg_bounds(&sheet, grid_x + tile_w + 12, body_tile_y, tile_w, cfg.body_tile_height, fg);
+    let (f_h, l_h) = (f_max_y - f_min_y + 1, l_max_y - l_min_y + 1);
+    assert!(f_max_y.abs_diff(l_max_y) <= 3, "shared sole datum broken: {f_max_y} vs {l_max_y}");
+    assert!(l_h < (f_h * 88) / 100, "shorter cardinal view was independently rescaled: {l_h} vs {f_h}");
+}
+
+#[test]
+fn non_character_sheet_populates_all_eight_cells_and_preserves_uniform_elevation_scale() {
     let (bg, fg) = ([20, 24, 34], [235, 165, 52]);
     let mut map = BTreeMap::new();
-    for kind in [
-        ParityCameraViewKind::OrthoFront, ParityCameraViewKind::OrthoLeft, ParityCameraViewKind::OrthoRight,
-        ParityCameraViewKind::OrthoBack, ParityCameraViewKind::OrthoTop, ParityCameraViewKind::Persp000,
-        ParityCameraViewKind::Persp045, ParityCameraViewKind::Persp090,
-    ] {
-        map.insert(kind, padded_sprite_rgb(256, 256, bg, fg, [76, 108, 180, 148]));
+    let narrow_front = padded_sprite_rgb(256, 256, bg, fg, [114, 108, 142, 148]);
+    let wide_side = padded_sprite_rgb(256, 256, bg, fg, [32, 108, 224, 148]);
+    map.insert(ParityCameraViewKind::OrthoFront, narrow_front.clone());
+    map.insert(ParityCameraViewKind::OrthoBack, narrow_front);
+    map.insert(ParityCameraViewKind::OrthoLeft, wide_side.clone());
+    map.insert(ParityCameraViewKind::OrthoRight, wide_side.clone());
+    for kind in [ParityCameraViewKind::OrthoTop, ParityCameraViewKind::Persp000, ParityCameraViewKind::Persp045, ParityCameraViewKind::Persp090] {
+        map.insert(kind, wide_side.clone());
     }
     let mut cfg = TurnaroundSheetConfig::default();
     cfg.metadata.title = "gt hypercar (vehicle / stylized)".into();
     cfg.metadata.bone_count = 0;
     let sheet = compose_turnaround_from_14_views(&map, &cfg);
-
     let (tile_w, grid_x) = (cfg.head_tile_size.max(cfg.body_tile_width), 20 + 112 + 12);
     let top_tile_y = 76 + 20 + 22 + 18;
     let bot_tile_y = (76 + 20) + (22 + 18 + cfg.head_tile_size) + 22 + 22 + 18;
     for (row_name, tile_y, tile_h) in [("top", top_tile_y, cfg.head_tile_size), ("bottom", bot_tile_y, cfg.body_tile_height)] {
         for col in 0..4u32 {
             let tx = grid_x + col * (tile_w + 12);
-            let mut fg_px = 0usize;
-            for y in (tile_y + 2)..(tile_y + tile_h - 2) {
-                for x in (tx + 2)..(tx + tile_w - 2) {
-                    if is_close(sheet.get_pixel(x, y).0, fg, 28) { fg_px += 1; }
-                }
-            }
+            let (_, _, _, _, fg_px) = measure_tile_fg_bounds(&sheet, tx, tile_y, tile_w, tile_h, fg);
             assert!(fg_px > 500, "{row_name} cell {col} blank ({fg_px} fg px)");
         }
     }
+    let (f_min_x, _, f_max_x, _, _) = measure_tile_fg_bounds(&sheet, grid_x, bot_tile_y, tile_w, cfg.body_tile_height, fg);
+    let (l_min_x, _, l_max_x, _, _) = measure_tile_fg_bounds(&sheet, grid_x + tile_w + 12, bot_tile_y, tile_w, cfg.body_tile_height, fg);
+    let (f_w, l_w) = (f_max_x - f_min_x + 1, l_max_x - l_min_x + 1);
+    assert!(l_w >= f_w * 4, "non-character elevations failed uniform scale (tight_crop rescaled front): front={f_w} left={l_w}");
 }
 
 #[test]

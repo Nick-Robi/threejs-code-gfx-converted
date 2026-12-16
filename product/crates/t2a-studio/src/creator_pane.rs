@@ -154,8 +154,8 @@ pub fn show(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
         ui.separator();
         heading(ui, state, IconKind::CloudCompute, "Generator");
         ui.horizontal_wrapped(|ui| {
-            for (engine, name) in [(LocalFlagship, "Local Instant"), (Gpt63Astra, "GPT-6.3 Astra"),
-                (McpLive, "MCP Live"), (ColabG4, "Colab G4 Burst")] {
+            for (engine, name) in [(LocalFlagship, "Local Presets"), (Gpt63Astra, "GPT-6.3 Astra"),
+                (McpLive, "MCP Bridge"), (ColabG4, "Colab Burst")] {
                 ui.selectable_value(&mut state.creator.generator_backend, engine, name);
             }
         });
@@ -166,7 +166,7 @@ pub fn show(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
         let engine = state.creator.generator_backend;
         let action = match engine {
             LocalFlagship => "Generate & Preview", Gpt63Astra => "Open Astra Dialog",
-            McpLive => "Pair MCP client", ColabG4 => "Configure G4 batch",
+            McpLive => "Open MCP Bridge", ColabG4 => "Configure Colab Batch",
         };
         if !state.can_generate() && state.code_dirty && !state.is_creator_source() {
             ui.colored_label(p.warn, "Save your script before replacing it.");
@@ -179,7 +179,6 @@ pub fn show(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
                 Gpt63Astra => astra(state),
                 McpLive => state.creator.mcp_open = true,
                 ColabG4 => {
-                    state.colab_modal.gpu_tier = "G4".into();
                     state.colab_modal.regenerate_preview();
                     state.colab_modal.open = true;
                 }
@@ -188,7 +187,8 @@ pub fn show(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
         if state.creator.preview.is_some() || state.creator.pending.is_some() {
             ui.horizontal(|ui| { ui.spinner(); ui.weak("Updating preview…"); });
         }
-        if engine == ColabG4 { ui.weak("Colab batches use the Gold Fixtures library."); }
+        if engine == LocalFlagship { ui.weak("Parametric router across 17 curated archetypes"); }
+        if engine == ColabG4 { ui.weak("Batch & cloth offload (T4/L4/G4)"); }
         if engine != Gpt63Astra && ui.button("Edit Prompt in Astra Dialog").clicked() { astra(state); }
         ui.separator();
         heading(ui, state, IconKind::Library, "Archetypes");
@@ -237,9 +237,12 @@ function texture(tex) {
   }
   return ids.get(tex);
 }
-const geometry = [], bounds = new THREE.Box3();
+const geometry = [], bounds = new THREE.Box3(), bones = [], skins = new Set();
+scene.updateMatrixWorld(true);
 scene.traverseVisible(obj => {
+  if (obj.isBone) bones.push({name:obj.name, parent:obj.parent?.isBone ? obj.parent.name : null, mat:obj.matrixWorld.elements});
   if (!obj.isMesh) return;
+  if (obj.isSkinnedMesh) skins.add(obj.skeleton);
   const g = obj.geometry.clone().applyMatrix4(obj.matrixWorld), m = obj.material;
   const a = g.attributes, count = a.position.count;
   const v = new Float32Array(16 * count), ix = new Uint32Array(g.index.array);
@@ -261,21 +264,36 @@ scene.traverseVisible(obj => {
   while (parent && !parent.name.startsWith("T2A_Part_")) parent = parent.parent;
   const part = parent?.name.slice(9) || "";
   parts.push({name:part+"/"+obj.name+"/"+m.name, count, indices:ix.length, color:[...m.color.toArray(),1],
-    metal:m.metalness||0, rough:m.roughness??1, glow:m.emissive?.toArray()||[0,0,0],
+    mtoon:m.userData?.vrmMtoon || null, metal:m.metalness||0, rough:m.roughness??1, glow:m.emissive?.toArray()||[0,0,0],
     map:texture(m.map), normal:texture(m.normalMap), orm:texture(m.roughnessMap), unlit:!!m.isMeshBasicMaterial});
   geometry.push(Buffer.from(v.buffer),Buffer.from(ix.buffer));
 });
-const header = {parts,textures,bounds:{min:bounds.min.toArray(),max:bounds.max.toArray()}};
+const joints = new Set([...skins].flatMap(skin => skin.bones)).size;
+const header = {parts,textures,bones,joints,bounds:{min:bounds.min.toArray(),max:bounds.max.toArray()}};
 process.stdout.write(Buffer.concat([Buffer.from(JSON.stringify(header)+"\n"),...data,...geometry]));
 "#;
 
 #[derive(serde::Deserialize)]
 struct Header {
+    bones: Vec<Bone>, joints: usize,
     parts: Vec<Part>, textures: Vec<[u32; 2]>, bounds: t2a_types::Box3Bounds,
 }
 
 #[derive(serde::Deserialize)]
+struct Bone {
+    name: String, parent: Option<String>, mat: [f32; 16],
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Mtoon {
+    shade_color_factor: [f32; 3], shading_toony_factor: f32, shading_shift_factor: f32,
+    outline_color_factor: [f32; 3], outline_width_factor: f32,
+}
+
+#[derive(serde::Deserialize)]
 struct Part {
+    mtoon: Option<Mtoon>,
     name: String, count: usize, indices: usize, color: [f32; 4],
     metal: f32, rough: f32, glow: [f32; 3], unlit: bool,
     map: Option<usize>, normal: Option<usize>, orm: Option<usize>,
@@ -311,6 +329,12 @@ pub async fn preview_scene(spec: &FlagshipSpec, detailed: bool) -> anyhow::Resul
     }
     let tex = |id: Option<usize>| id.and_then(|i| textures.get(i)).cloned();
     let mut scene = LoadedGlbScene { bounds: head.bounds, primitives: vec![], materials: vec![] };
+    // WHY(invariant): Match the GLB ground pivot from `compute_pivot_normalization` for meshes and joints alike.
+    let mut pivot = glam::Vec3::from(scene.bounds.center());
+    pivot.y = scene.bounds.min[1];
+    let align = |p: [f32; 3]| (glam::Vec3::from(p) - pivot).to_array();
+    scene.bounds.min = align(scene.bounds.min);
+    scene.bounds.max = align(scene.bounds.max);
     let mut material_ids = std::collections::HashMap::new();
     for part in head.parts {
         let mut key = part.name.split('/').next().unwrap_or_default().to_owned();
@@ -318,16 +342,38 @@ pub async fn preview_scene(spec: &FlagshipSpec, detailed: bool) -> anyhow::Resul
         key.push('/');
         key.push_str(part.name.rsplit('/').next().unwrap_or_default());
         let id = *material_ids.entry(key.clone()).or_insert(scene.materials.len());
+        let mut vertices = unpack::<MeshVertex>(&mut data, part.count)?;
+        for v in &mut vertices { v.position = align(v.position); }
         scene.primitives.push(LoadedPrimitive {
-            vertices: unpack::<MeshVertex>(&mut data, part.count)?,
+            vertices,
             indices: unpack(&mut data, part.indices)?, material_index: id,
         });
         if id != scene.materials.len() { continue; }
-        scene.materials.push(LoadedMaterial {
+        let mut material = LoadedMaterial {
             name: key, base_color_factor: part.color, roughness_factor: part.rough, metallic_factor: part.metal,
             emissive_factor: part.glow, unlit: part.unlit, base_color_tex: tex(part.map),
             normal_tex: tex(part.normal), orm_tex: tex(part.orm), ..Default::default()
-        });
+        };
+        if let Some(m) = part.mtoon {
+            material.shade_color = Some(m.shade_color_factor);
+            material.shading_toony = m.shading_toony_factor;
+            material.shading_shift = m.shading_shift_factor;
+            material.outline_width_m = m.outline_width_factor;
+            material.outline_color = m.outline_color_factor;
+        }
+        scene.materials.push(material);
+    }
+    scene.skin_joint_count = head.joints;
+    for bone in head.bones {
+        let world = glam::Mat4::from_cols_array(&bone.mat);
+        let position = align(world.w_axis.truncate().to_array());
+        if let Some(parent) = bone.parent {
+            let start = *scene.bone_world_positions.get(&parent)
+                .ok_or_else(|| anyhow::anyhow!("Missing parent joint {parent}"))?;
+            scene.bone_edges.push((start, position));
+        }
+        scene.bone_world_bases.insert(bone.name.clone(), glam::Mat3::from_mat4(world));
+        scene.bone_world_positions.insert(bone.name, position);
     }
     Ok(scene)
 }

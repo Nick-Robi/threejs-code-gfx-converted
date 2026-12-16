@@ -5,12 +5,12 @@ use t2a_types::{ParityCameraViewKind, T2aError, T2aResult};
 use crate::font::{draw_rect_outline, draw_text, fill_rect, measure_text_width, GLYPH_H};
 use crate::metrics::{compute_silhouette_iou_masks, extract_foreground_mask_rgba};
 
-const BG_CANVAS: [u8; 3] = [18, 22, 30]; const BG_HEADER: [u8; 3] = [12, 16, 23];
-const BG_PANEL: [u8; 3] = [26, 32, 43]; const BG_RULER: [u8; 3] = [20, 25, 35];
-const BORDER: [u8; 3] = [56, 68, 88]; const GUIDE_LINE: [u8; 3] = [68, 92, 126];
-const GUIDE_SOLE: [u8; 3] = [110, 146, 196]; const TICK_COLOR: [u8; 3] = [148, 163, 184];
-const TEXT_PRIMARY: [u8; 3] = [241, 245, 249]; const TEXT_MUTED: [u8; 3] = [148, 163, 184];
-const STATUS_OK: [u8; 3] = [34, 197, 94]; const STATUS_WARN: [u8; 3] = [239, 68, 68];
+const BG_CANVAS: [u8; 3] = [16, 20, 28]; const BG_HEADER: [u8; 3] = [11, 15, 22];
+const BG_PANEL: [u8; 3] = [24, 30, 41]; const BG_RULER: [u8; 3] = [18, 24, 34];
+const BORDER: [u8; 3] = [64, 78, 102]; const GUIDE_LINE: [u8; 3] = [74, 100, 138];
+const GUIDE_SOLE: [u8; 3] = [125, 168, 224]; const TICK_COLOR: [u8; 3] = [214, 224, 238];
+const TEXT_PRIMARY: [u8; 3] = [248, 250, 252]; const TEXT_MUTED: [u8; 3] = [203, 213, 225];
+const STATUS_OK: [u8; 3] = [52, 211, 153]; const STATUS_WARN: [u8; 3] = [248, 113, 113];
 const BONE_COLOR: [u8; 3] = [56, 189, 248]; const JOINT_CORE: [u8; 3] = [250, 204, 21];
 const JOINT_RING: [u8; 3] = [15, 23, 42]; const DIFF_BOTH: [u8; 3] = [230, 236, 244];
 const DIFF_CYAN: [u8; 3] = [0, 224, 240]; const DIFF_RED: [u8; 3] = [240, 56, 68];
@@ -103,7 +103,7 @@ pub struct SilhouetteDiffResult {
     pub union_pixels: u64, pub ref_only_pixels: u64, pub test_only_pixels: u64,
 }
 #[derive(Clone, Copy)]
-struct RowLayout { grid_x: u32, sec_y: u32, tile_w: u32, tile_h: u32, span_w: u32, align_crown_sole: bool, tight_crop: bool }
+struct RowLayout { grid_x: u32, sec_y: u32, tile_w: u32, tile_h: u32, span_w: u32, align_crown_sole: bool }
 
 #[inline]
 fn max_channel_diff(a: [u8; 3], b: [u8; 3]) -> u8 { a[0].abs_diff(b[0]).max(a[1].abs_diff(b[1])).max(a[2].abs_diff(b[2])) }
@@ -162,15 +162,6 @@ pub fn crop_head_region_with_ratio(body: &RgbImage, head_ratio: f64) -> RgbImage
     imageops::crop_imm(body, cx.saturating_sub(side / 2).min(w.saturating_sub(side)), min_y.saturating_sub(pad).min(h.saturating_sub(side)), side, side).to_image()
 }
 
-fn crop_tight_margin(src: &RgbImage, margin_frac: f32) -> RgbImage {
-    let (w, h) = src.dimensions();
-    if w == 0 || h == 0 { return RgbImage::from_pixel(1, 1, Rgb(BG_PANEL)); }
-    let Some((min_x, min_y, max_x, max_y)) = detect_foreground_bounds_rgb(src) else { return src.clone(); };
-    let (mx, my) = ((((max_x - min_x + 1) as f32) * margin_frac).round().max(2.0) as u32, (((max_y - min_y + 1) as f32) * margin_frac).round().max(2.0) as u32);
-    let (x0, y0, x1, y1) = (min_x.saturating_sub(mx), min_y.saturating_sub(my), (max_x + mx).min(w - 1), (max_y + my).min(h - 1));
-    imageops::crop_imm(src, x0, y0, (x1 - x0 + 1).max(1), (y1 - y0 + 1).max(1)).to_image()
-}
-
 fn crop_macro_detail(src: &RgbImage) -> RgbImage {
     let (w, h) = src.dimensions();
     if w == 0 || h == 0 { return RgbImage::from_pixel(1, 1, Rgb(BG_PANEL)); }
@@ -196,7 +187,7 @@ pub fn compose_turnaround_sheet(views: &TurnaroundViews, cfg: &TurnaroundSheetCo
     draw_header_bar(&mut canvas, &cfg.metadata, sheet_w);
     let (grid_x, head_y, is_char) = (OUTER_PAD + RULER_W + VIEW_GAP, HEADER_H + OUTER_PAD, cfg.metadata.bone_count > 0);
     let head_mm = if cfg.metadata.head_ratio > 0.1 { (cfg.metadata.height_cm * 10.0) / cfg.metadata.head_ratio } else { 257.0 };
-    let top_l = RowLayout { grid_x, sec_y: head_y, tile_w, tile_h: head_h, span_w, align_crown_sole: false, tight_crop: !is_char };
+    let top_l = RowLayout { grid_x, sec_y: head_y, tile_w, tile_h: head_h, span_w, align_crown_sole: false };
     let top_imgs = views.resolved_top_views(cfg);
     let top_refs = [top_imgs[0].as_ref(), top_imgs[1].as_ref(), top_imgs[2].as_ref(), top_imgs[3].as_ref()];
     let top_heading = if is_char { format!("HEAD 4-VIEW ORTHOGRAPHIC CALIBRATION ({:.0} mm)", head_mm.round()) } else { "HERO 3/4, ISOMETRIC & TOP-DOWN CALIBRATION".into() };
@@ -205,7 +196,7 @@ pub fn compose_turnaround_sheet(views: &TurnaroundViews, cfg: &TurnaroundSheetCo
         else { vec![(1.0, "100%".into(), false), (0.5, "50%".into(), false), (0.0, "0%".into(), false)] };
     draw_calibrated_row(&mut canvas, &top_heading, top_labels, top_refs, top_l, &top_ticks);
     let body_y = head_y + head_row_h + ROW_GAP;
-    let bot_l = RowLayout { grid_x, sec_y: body_y, tile_w, tile_h: body_h, span_w, align_crown_sole: is_char, tight_crop: !is_char };
+    let bot_l = RowLayout { grid_x, sec_y: body_y, tile_w, tile_h: body_h, span_w, align_crown_sole: is_char };
     let bot_refs = [views.body_front.as_ref(), views.body_left.as_ref(), views.body_right.as_ref(), views.body_back.as_ref()];
     let bot_heading = if is_char { format!("FULL-BODY 4-VIEW ORTHOGRAPHIC CALIBRATION ({:.1} cm)", cfg.metadata.height_cm) } else { "ORTHOGRAPHIC ELEVATIONS (FRONT / LEFT / RIGHT / BACK)".into() };
     let bot_ticks: Vec<(f64, String, bool)> = if is_char {
@@ -268,16 +259,27 @@ fn infer_asset_category(title: &str) -> &'static str {
 fn draw_header_bar(canvas: &mut RgbImage, m: &TurnaroundMetadata, sheet_w: u32) {
     fill_rect(canvas, 0, 0, sheet_w, HEADER_H, BG_HEADER);
     fill_rect(canvas, 0, (HEADER_H - 2) as i32, sheet_w, 2, BORDER);
-    draw_text(canvas, OUTER_PAD as i32, 12, &m.title, TEXT_PRIMARY, 2);
-    let metrics = if m.bone_count > 0 { format!("Height: {:.1} cm | Head Ratio: {:.2}H | Tris: {} | Bones: {}", m.height_cm, m.head_ratio, m.triangle_count, m.bone_count) }
-        else { format!("Category: {} | Tris: {} | Bones: 0 | Zero-Blender", infer_asset_category(&m.title), m.triangle_count) };
-    draw_text(canvas, OUTER_PAD as i32, 42, &metrics, TEXT_MUTED, 1);
+    draw_text(canvas, OUTER_PAD as i32, 11, &m.title, TEXT_PRIMARY, 2);
     let topo = format!("Topology: {} deg / {} non-manifold", m.degenerate_faces, m.non_manifold_edges);
-    let (badge_w, accent) = (measure_text_width(&topo, 1) + 18, if m.degenerate_faces == 0 && m.non_manifold_edges == 0 { STATUS_OK } else { STATUS_WARN });
-    let badge_x = sheet_w.saturating_sub(OUTER_PAD + badge_w) as i32;
-    fill_rect(canvas, badge_x, 34, badge_w, 20, BG_PANEL);
-    draw_rect_outline(canvas, badge_x, 34, badge_w, 20, 1, accent);
-    draw_text(canvas, badge_x + 9, 41, &topo, accent, 1);
+    let (badge_w, accent) = (measure_text_width(&topo, 1) + 20, if m.degenerate_faces == 0 && m.non_manifold_edges == 0 { STATUS_OK } else { STATUS_WARN });
+    let badge_x = sheet_w.saturating_sub(OUTER_PAD + badge_w);
+    let raw_metrics = if m.bone_count > 0 { format!("Height: {:.1} cm  |  Head Ratio: {:.2}H  |  Tris: {}  |  Bones: {}", m.height_cm, m.head_ratio, m.triangle_count, m.bone_count) }
+        else { format!("Category: {}  |  Tris: {}  |  Bones: 0  |  Zero-Blender", infer_asset_category(&m.title), m.triangle_count) };
+    let max_chars = (badge_x.saturating_sub(OUTER_PAD + 16) / 6) as usize;
+    let metrics: String = raw_metrics.chars().take(max_chars.max(12)).collect();
+    draw_text(canvas, OUTER_PAD as i32, 44, &metrics, TEXT_MUTED, 1);
+    fill_rect(canvas, badge_x as i32, 37, badge_w, 22, BG_PANEL);
+    draw_rect_outline(canvas, badge_x as i32, 37, badge_w, 22, 1, accent);
+    draw_text(canvas, badge_x as i32 + 10, 44, &topo, accent, 1);
+}
+
+fn shared_vertical_span(imgs: &[Option<&RgbImage>; 4]) -> Option<(f64, f64)> {
+    // WHY(invariant): Shared normalized Y bounds in `draw_view_panel` enforce one uniform scale across all 4 cardinal views.
+    imgs.iter().flatten().filter_map(|im| {
+        let (_, min_y, _, max_y) = detect_foreground_bounds_rgb(im)?;
+        let h = f64::from(im.height().max(1));
+        Some((f64::from(min_y) / h, f64::from(max_y + 1) / h))
+    }).fold(None, |acc, (y0, y1)| Some(match acc { Some((lo, hi)) => (lo.min(y0), hi.max(y1)), None => (y0, y1) }))
 }
 
 fn draw_calibrated_row(canvas: &mut RgbImage, heading: &str, labels: [&str; 4], imgs: [Option<&RgbImage>; 4], l: RowLayout, ticks: &[(f64, String, bool)]) {
@@ -285,9 +287,9 @@ fn draw_calibrated_row(canvas: &mut RgbImage, heading: &str, labels: [&str; 4], 
     let tile_y = l.sec_y + SECTION_LABEL_H + VIEW_LABEL_H;
     fill_rect(canvas, OUTER_PAD as i32, tile_y as i32, RULER_W, l.tile_h, BG_RULER);
     draw_rect_outline(canvas, OUTER_PAD as i32, tile_y as i32, RULER_W, l.tile_h, 1, BORDER);
+    let shared_y = l.align_crown_sole.then(|| shared_vertical_span(&imgs)).flatten();
     for (i, (label, img)) in labels.iter().zip(imgs.iter()).enumerate() {
-        let cropped = img.filter(|_| l.tight_crop).map(|im| crop_tight_margin(im, 0.08));
-        draw_view_panel(canvas, l.grid_x + (i as u32) * (l.tile_w + VIEW_GAP), l, label, cropped.as_ref().or(*img));
+        draw_view_panel(canvas, l.grid_x + (i as u32) * (l.tile_w + VIEW_GAP), l, label, *img, shared_y);
     }
     let mut ordered: Vec<&(f64, String, bool)> = ticks.iter().collect();
     ordered.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -295,27 +297,31 @@ fn draw_calibrated_row(canvas: &mut RgbImage, heading: &str, labels: [&str; 4], 
     for (frac, label, is_sole) in ordered {
         let y = (tile_y as f64 + (1.0 - frac.clamp(0.0, 1.0)) * (l.tile_h.saturating_sub(1) as f64)).round() as u32;
         draw_dashed_hline(canvas, l.grid_x, y, l.span_w, if *is_sole { GUIDE_SOLE } else { GUIDE_LINE });
-        fill_rect(canvas, (OUTER_PAD + RULER_W - 10) as i32, y as i32, 10, 1, TICK_COLOR);
+        fill_rect(canvas, (OUTER_PAD + RULER_W - 10) as i32, y as i32, 10, 1, if *is_sole { GUIDE_SOLE } else { TICK_COLOR });
         let ty = (y as i32 - (GLYPH_H as i32 / 2)).max(next_y).clamp(tile_y as i32 + 2, max_ty);
-        draw_text(canvas, (OUTER_PAD + 4) as i32, ty, label, TICK_COLOR, 1);
-        next_y = ty + GLYPH_H as i32 + 2;
+        draw_text(canvas, (OUTER_PAD + 5) as i32, ty, label, if *is_sole { GUIDE_SOLE } else { TICK_COLOR }, 1);
+        next_y = ty + GLYPH_H as i32 + 4;
     }
 }
 
-fn draw_view_panel(canvas: &mut RgbImage, x: u32, l: RowLayout, label: &str, src: Option<&RgbImage>) {
+fn draw_view_panel(canvas: &mut RgbImage, x: u32, l: RowLayout, label: &str, src: Option<&RgbImage>, shared_y: Option<(f64, f64)>) {
     let (label_y, w, h) = (l.sec_y + SECTION_LABEL_H, l.tile_w, l.tile_h);
     draw_text(canvas, x as i32 + (w.saturating_sub(measure_text_width(label, 1)) / 2) as i32, (label_y + 4) as i32, label, TEXT_MUTED, 1);
     let tile_y = label_y + VIEW_LABEL_H;
     fill_rect(canvas, x as i32, tile_y as i32, w, h, src.map_or(BG_PANEL, sample_corner_bg_rgb));
     if let Some(img) = src {
         let (inner_w, inner_h) = (w.saturating_sub(2).max(1), h.saturating_sub(2).max(1));
-        if let Some((min_x, min_y, max_x, max_y)) = l.align_crown_sole.then(|| detect_foreground_bounds_rgb(img)).flatten() {
-            let (sw, fg_h) = (img.width(), (max_y - min_y + 1).max(1));
+        if let Some((y0_f, y1_f)) = shared_y {
+            let (sw, sh) = (img.width().max(1), img.height().max(1));
+            let u_min_y = ((y0_f * f64::from(sh)).floor() as u32).min(sh - 1);
+            let u_max_y = ((y1_f * f64::from(sh)).ceil() as u32).clamp(u_min_y + 1, sh);
+            let fg_h = (u_max_y - u_min_y).max(1);
             let scale = f64::from(inner_h) / f64::from(fg_h);
             let crop_w = ((f64::from(inner_w) / scale).round().max(1.0) as u32).min(sw).max(1);
-            let crop_x = ((min_x + max_x) / 2).saturating_sub(crop_w / 2).min(sw.saturating_sub(crop_w));
+            let cx = detect_foreground_bounds_rgb(img).map_or(sw / 2, |(min_x, _, max_x, _)| (min_x + max_x) / 2);
+            let crop_x = cx.saturating_sub(crop_w / 2).min(sw.saturating_sub(crop_w));
             let dst_w = ((f64::from(crop_w) * scale).round() as u32).clamp(1, inner_w);
-            let scaled = imageops::resize(&imageops::crop_imm(img, crop_x, min_y, crop_w, fg_h).to_image(), dst_w, inner_h, FilterType::Lanczos3);
+            let scaled = imageops::resize(&imageops::crop_imm(img, crop_x, u_min_y, crop_w, fg_h).to_image(), dst_w, inner_h, FilterType::Lanczos3);
             imageops::overlay(canvas, &scaled, i64::from(x + 1 + (inner_w - dst_w) / 2), i64::from(tile_y + 1));
         } else {
             let fitted = resize_contain(img, inner_w, inner_h);

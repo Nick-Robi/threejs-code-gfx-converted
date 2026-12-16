@@ -55,10 +55,9 @@ function buildAsset(THREE, spec, detailed) {
     return obj;
   }
 
-  function surface(name, mat, rows, flip = false, parent = assembly, copies = 1) {
+  function surface(name, mat, rows, flip = false, parent = assembly, copies = 1, backing = null) {
     const pos = [], uv = [], indices = [];
-    for (let i = 0; i < copies; i++) {
-      const grid = typeof rows === "function" ? rows(i) : rows;
+    function patch(grid, i, tile = 0, reverse = false) {
       const cols = grid[0].length;
       const distances = points => {
         let length = 0;
@@ -73,12 +72,25 @@ function buildAsset(THREE, spec, detailed) {
       grid.forEach((row, j) => row.forEach((p, k) => {
         const d = pos.length / 3, b = d - cols, a = b - 1, c = d - 1;
         pos.push(...p);
-        uv.push((i * u[cols - 1] + u[k]) / extent, v[j] / extent);
+        const x = (i * u[cols - 1] + u[k]) / extent, y = v[j] / extent;
+        if (backing) uv.push((x + tile % 3) / 3, (y + Math.floor(tile / 3)) / 2);
+        else uv.push(x, y);
         if (j && k) {
-          if (flip) indices.push(a, c, b, b, c, d);
+          if (flip !== reverse) indices.push(a, c, b, b, c, d);
           else indices.push(a, b, c, b, d, c);
         }
       }));
+    }
+    for (let i = 0; i < copies; i++) {
+      const front = typeof rows === "function" ? rows(i) : rows;
+      patch(front, i);
+      if (!backing) continue;
+      const back = front.map(row => row.map(p => p.map((x, axis) => x + backing[axis])));
+      patch(back, i, 1, true);
+      const border = grid => [grid.map(row => row[0]), grid[grid.length - 1],
+        grid.map(row => row[row.length - 1]).reverse(), grid[0].slice().reverse()];
+      const inner = border(back);
+      border(front).forEach((edge, j) => patch([edge, inner[j]], i, 2 + j));
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
@@ -137,12 +149,14 @@ function buildAsset(THREE, spec, detailed) {
   }
   surface("Belly", graphite, stations.map(z => span.map(a => pan(z, a))));
 
-  function fascia(name, mat, end, courses, depth) {
-    surface(name, mat, courses.map(([left, right, y, tilt = 0]) => samples(20, t => {
+  function fascia(name, mat, end, courses, depth, seat = -0.008) {
+    const spanX = courses[0][1] - courses[0][0];
+    const segments = Math.max(2, Math.ceil(Math.abs(spanX) * 15));
+    surface(name, mat, courses.map(([left, right, y, tilt = 0]) => samples(segments, t => {
       const p = wrap(mix(left, right, t), y + t * tilt, end * 2.22);
       p[2] += end * depth;
       return p;
-    })), end * (courses[0][1] - courses[0][0]) > 0);
+    })), end * spanX > 0, assembly, 1, [0, 0, end * (seat - depth)]);
   }
   for (const end of sides) {
     const z = end * 2.22;
@@ -163,7 +177,7 @@ function buildAsset(THREE, spec, detailed) {
   }
   fascia("Mouth", graphite, -1, [[-0.34, 0.34, 0.385], [-0.487, 0.487, 0.184]], 0.009);
   fascia("TailCove", graphite, 1, [[-0.856, 0.856, 0.672], [-0.796, 0.796, 0.52]], 0.009);
-  fascia("LightBridge", stop, 1, [[-0.826, 0.826, 0.636], [-0.82, 0.82, 0.614]], 0.019);
+  fascia("LightBridge", stop, 1, [[-0.826, 0.826, 0.636], [-0.82, 0.82, 0.614]], 0.019, 0.004);
   fascia("Venturi", graphite, 1, [[-0.743, 0.743, 0.379], [-0.814, 0.814, 0.152]], 0.012);
   if (detailed) {
     for (let i = -2; i <= 2; i++) {
@@ -172,7 +186,7 @@ function buildAsset(THREE, spec, detailed) {
     }
     for (let i = 0; i < 4; i++) {
       const w = 0.442 - i * 0.033, y = 0.227 + 0.041 * i;
-      fascia("Grille_" + i, rubber, -1, [[-w, w, y], [-w, w, y - 0.014]], 0.02);
+      fascia("Grille_" + i, rubber, -1, [[-w, w, y], [-w, w, y - 0.014]], 0.02, 0.004);
     }
     surface("Ducktail", paint, [[2.065, 0], [2.19, 0.037], [2.24, 0.043], [2.232, -0.011]]
       .map(([z, lift]) => samples(28, t => crown(z, 1.82 * t - 0.91, lift))), true);
@@ -180,22 +194,22 @@ function buildAsset(THREE, spec, detailed) {
       const z = 1.539 + i * 0.096;
       return [[0, 0.003], [0.019, 0.022], [0.064, 0.009]].map(([dz, h]) =>
         samples(16, t => crown(z + dz - 0.068 * Math.sin(t * Math.PI), (2 * t - 1) * (0.42 + i * 0.015), h)));
-    }, true, assembly, 5);
+    }, true, assembly, 5, [0, -0.03, 0]);
     fascia("NoseInlay", accent, -1, [[-0.044, 0.044, 0.456], [-0.012, 0.012, 0.415]], 0.007);
-    fascia("TailInlay", accent, 1, [[-0.059, 0.059, 0.595], [-0.012, 0.012, 0.543]], 0.017);
+    fascia("TailInlay", accent, 1, [[-0.059, 0.059, 0.595], [-0.012, 0.012, 0.543]], 0.017, 0.003);
   }
   for (const s of sides) {
     const tag = s < 0 ? "L" : "R";
     fascia("Duct_" + tag, graphite, -1, [[s * 0.446, s * 0.827, 0.393, 0.047], [s * 0.547, s * 0.776, 0.211]], 0.011);
-    function blade(name, mat, rows, h) {
+    function blade(name, mat, rows, h, seat = -0.009) {
       surface(name + "_" + tag, mat, rows.map(([z, a, b]) =>
-        samples(12, t => crown(z, s * mix(a, b, t), h))), s > 0);
+        samples(12, t => crown(z, s * mix(a, b, t), h))), s > 0, assembly, 1, [0, seat - h, 0]);
     }
     blade("LampWell", graphite, [[-2.212, 0.446, 0.778], [-2.124, 0.534, 0.93], [-1.846, 0.845, 0.93]], 0.009);
-    blade("Daylight", ice, [[-2.194, 0.474, 0.789], [-2.159, 0.521, 0.84]], 0.017);
+    blade("Daylight", ice, [[-2.194, 0.474, 0.789], [-2.159, 0.521, 0.84]], 0.017, 0.002);
     if (!detailed) continue;
-    blade("Saber", ice, [[-2.166, 0.825, 0.857], [-2.103, 0.878, 0.911], [-1.859, 0.889, 0.904]], 0.019);
-    blade("Return", ice, [[-2.097, 0.625, 0.823], [-2.065, 0.658, 0.834]], 0.018);
+    blade("Saber", ice, [[-2.166, 0.825, 0.857], [-2.103, 0.878, 0.911], [-1.859, 0.889, 0.904]], 0.019, 0.003);
+    blade("Return", ice, [[-2.097, 0.625, 0.823], [-2.065, 0.658, 0.834]], 0.018, 0.004);
     blade("HoodVent", graphite, [[-1.706, 0.315, 0.451], [-1.569, 0.327, 0.452], [-1.35, 0.454, 0.481]], 0.006);
     const outlet = [[0.124, -0.029], [0.123, 0.031], [0.121, 0.039],
       [0.11, 0.041], [0.107, 0.035], [0.106, 0.007]];
@@ -206,10 +220,10 @@ function buildAsset(THREE, spec, detailed) {
     })));
     for (let i = 0; i < 3; i++) {
       const x = s * (0.489 + i * 0.103);
-      fascia("FinLight_" + tag + i, stop, 1, [[x, x + s * 0.04, 0.606], [x - s * 0.066, x - s * 0.043, 0.542]], 0.02);
+      fascia("FinLight_" + tag + i, stop, 1, [[x, x + s * 0.04, 0.606], [x - s * 0.066, x - s * 0.043, 0.542]], 0.02, 0.004);
       const y = 0.261 + i * 0.056;
       fascia("Vane_" + tag + i, alloy, -1, [[s * (0.544 - i * 0.024), s * 0.773, y, 0.019],
-        [s * (0.543 - i * 0.024), s * 0.771, y - 0.012, 0.019]], 0.022);
+        [s * (0.543 - i * 0.024), s * 0.771, y - 0.012, 0.019]], 0.022, 0.005);
     }
     surface("Sill_" + tag, graphite, [-0.919, -0.72, 0.38, 0.77, 0.92].map((z, i) =>
       [[0.8, 0.18], [0.943, i === 3 ? 0.235 : 0.19], [0.959, 0.133], [0.736, 0.121]].map(([x, y]) => [x * s, y, z])), s > 0);
@@ -265,11 +279,13 @@ function buildAsset(THREE, spec, detailed) {
       [s * (0.34 + w * 0.834), h, h * 0.29 - 0.003]), 0.012);
   }
   if (detailed) {
-    mesh("Steering", rubber, new THREE.TorusGeometry(0.145, 0.02, 8, 28).rotateX(-0.41))
-      .position.set(-0.335, 0.831, -0.365);
-    mesh("Column", graphite, new THREE.CylinderGeometry(0.046, 0.062, 0.224, 12).rotateX(1.19))
-      .position.set(-0.335, 0.797, -0.449);
-    bead("Yoke", alloy, [[-0.478, 0.847, -0.369], [-0.335, 0.823, -0.359], [-0.192, 0.847, -0.369]], 0.015);
+    const hub = new THREE.Vector3(-0.335, 0.916, -0.236);
+    const socket = new THREE.Vector3(hub.x, 0.765, -0.55);
+    const rake = Math.atan2(hub.y - socket.y, hub.z - socket.z);
+    mesh("Steering", rubber, new THREE.TorusGeometry(0.145, 0.02, 8, 28).rotateX(-rake)).position.copy(hub);
+    mesh("Column", graphite, new THREE.CylinderGeometry(0.046, 0.062, hub.distanceTo(socket), 12)
+      .rotateX(Math.PI / 2 - rake)).position.lerpVectors(socket, hub, 0.5);
+    bead("Yoke", alloy, [-0.145, 0, 0.145].map(x => [hub.x + x, hub.y, hub.z]), 0.015);
     mesh("Dashboard", graphite, new THREE.BoxGeometry(1.286, 0.116, 0.205))
       .position.set(0, 0.741, -0.587);
   }
@@ -305,11 +321,11 @@ function buildAsset(THREE, spec, detailed) {
     turn("Rim", alloy, [[-0.125, 0.259], [0.119, 0.26], [0.125, 0.254],
       [0.122, 0.245], [0.109, 0.24], [-0.125, 0.24], [-0.125, 0.259]], steps);
     function disk(name, mat, r, depth, x) {
-      mesh(name + "_" + tag, mat, new THREE.CylinderGeometry(r, r, depth, steps)
+      mesh(name + "_" + tag, mat, new THREE.CylinderGeometry(r, r, depth * width, steps)
         .rotateZ(Math.PI / 2), group).position.x = s * x * width;
     }
     disk("Brake", graphite, 0.228, 0.038, 0.032);
-    disk("Hub", alloy, 0.061, 0.06, 0.08);
+    disk("Hub", alloy, 0.061, 0.066, 0.08);
     disk("Lock", accent, 0.038, 0.017, 0.113);
     function spokes(name, profile) {
       surface(name + "_" + tag, alloy, i => profile.map(([r, x, offset, half]) =>
@@ -321,8 +337,8 @@ function buildAsset(THREE, spec, detailed) {
     if (!detailed) return;
     spokes("Fork", [[0.119, 0.093, 0.044, 0.081], [0.171, 0.11, -0.101, 0.071],
       [0.234, 0.111, -0.273, 0.046], [0.247, 0.119, -0.282, 0.063]]);
-    turn("Pinstripe", accent, [[0.126, 0.256], [0.127, 0.25]], steps);
-    turn("Rotor", rubber, [[0.056, 0.213], [0.056, 0.111]], steps);
+    turn("Pinstripe", accent, [[0.119, 0.256], [0.128, 0.256], [0.128, 0.25], [0.119, 0.25], [0.119, 0.256]], steps);
+    turn("Rotor", rubber, [[0.045, 0.213], [0.056, 0.213], [0.056, 0.111], [0.045, 0.111], [0.045, 0.213]], steps);
     disk("Center", graphite, 0.021, 0.007, 0.123);
   }
   for (const end of sides) for (const s of sides) wheel(s, end);

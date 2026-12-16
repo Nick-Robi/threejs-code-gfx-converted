@@ -1,0 +1,20 @@
+{
+  "root_cause": "Accessory and clothing profiles were fitted independently. At small scale or across different builds the gaiter and boot, zip end caps, pin layers, bottle lid and shoulder trim presented nearly parallel faces within one millimetre.",
+  "prevention": "Taper the boot inside the gaiter, shorten the zipper ends, recess the pin wings, raise the thermos cap and route the harness clear of the jacket. Check sampled triangle contacts in both directions at three heights and builds, plus both standalone props.",
+  "scope": "Repository search for garment names and the shared character generator located one wardrobe template. Count of five distinct failing pairs across 69 of 162 alternate character cases. Blender reported 87 groups with repetitions. Earlier out/prompt-to-playable/pass1 explorer, pilot and prop captures also show 18 overlap groups and four pocket edge faults already repaired by A. Those historical faults are excluded from the five.",
+  "found": 5,
+  "fixed": 5,
+  "paths": [
+    "product/crates/t2a-ir/src/design/wardrobe.js",
+    "product/sandbox-js/tests/contact_character.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/contact_character.test.mjs",
+    "command": "node --test product/sandbox-js/tests/contact_character.test.mjs",
+    "failure": "Before repair the Node test exited 1 with ten failures, including LeftGaiter_leather against LeftBoot_leather and FlightJacket_twill against FlightJacket_brass.",
+    "success": "Exit 0 for 16 Node tests. Both levels passed Blender for the two default characters, two standalone props and 162 character variants.",
+    "mutation": "Restoring the original boot rows at 142 and 169 mm in memory failed four concept cases with the left gaiter against the boot, exit 1. Unmodified tests then exited 0.",
+    "sha256": "70ceefa274d23eb4e120d6ed7d7715151f1158cf7251ce6e0bd85e46574de3eb"
+  }
+}

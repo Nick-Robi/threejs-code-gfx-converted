@@ -1,0 +1,20 @@
+{
+  "root_cause": "Offset trim sheets lacked backing and sidewalls. Wheel centers used axle width while disk thickness did not. The steering rim crossed the body because the rim and column were positioned separately.",
+  "prevention": "Close each trim grid against a recessed backing, close rotor and stripe profiles, scale disk depth with the axle and derive steering placement from hub and socket. Check oriented closed solids and actual support intersections per island, plus steering clearance and column contacts.",
+  "scope": "Searched repository templates and wheel consumers for the named trim, coachwork and wheel roots. Only the vehicle builder generates them. Count by level from the original contact probe includes 5 concept and 23 model detached islands plus one model overlap group. We additionally checked both sides and all wheels, including 4 concept and 18 model islands classified as enclosed by the original probe.",
+  "found": 29,
+  "fixed": 29,
+  "paths": [
+    "product/crates/t2a-ir/src/design/vehicle.js",
+    "product/sandbox-js/tests/contact_vehicle.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/contact_vehicle.test.mjs",
+    "command": "node --test product/sandbox-js/tests/contact_vehicle.test.mjs",
+    "failure": "Original vehicle failed all three contact tests with exit 1. Blender exited 1 for each level with 5 and 24 problem groups respectively.",
+    "success": "Exit 0 for all three contact tests, all eleven locked vehicle tests and both Blender probes. No detached, enclosed, coplanar or shared edge groups remained.",
+    "mutation": "A positive 5 mm fascia seat detached both ducts and the mouth. Returning the steering hub to its original center independently failed the Coachwork clearance assertion. Both in-memory runs exited 1 and the original test passed again with exit 0.",
+    "sha256": "c95594cf2f7b590a374ca142e77a014e3a3ba9c3b3ed028f8ef7712c5e7139cd"
+  }
+}

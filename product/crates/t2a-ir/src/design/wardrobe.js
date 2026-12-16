@@ -37,7 +37,7 @@ function fitHat(model) {
   pin.bead("ink", 0, 74, 151, 19, 21, 6);
   if (detailed) pin.cord("ivory", acrossCenter([[0, 86, 156], [12, 71, 157]]), 3.2, [0, 0, 1]);
   for (const sign of [-1, 1]) {
-    const wing = [[14, 73, 150, 10], [38, 78, 143, 12], [63, 91, 138, 4]];
+    const wing = [[14, 73, 146, 10], [38, 78, 143, 12], [63, 91, 138, 4]];
     pin.sweep("brass", wing.map(([x, y, z, r]) => [sign * x * w, y, z, r, 5]), 0.6, 8, [0, 1, 0]);
     if (detailed) {
       hat.bead("brass", sign * 109 * w, 15, 25, 7, 11, 12);
@@ -70,7 +70,7 @@ function shoulderStraps(model, group) {
   const d = character ? model.depth : 1, w = character ? model.width : 1;
   const harness = component(model, "Harness", "Chest", group);
   const worn = [
-    [91, 363, 0, 33], [102, 405, -27, 33], [124, 451, -55, 32],
+    [91, 363, 0, 33], [102, 405, -20, 33], [124, 451, -48, 32],
     [132, 474, -94, 32], [135, 477, -130, 32], [134, 467, -168, 32],
     [123, 431, -199, 31], [109, 372, -231, 30], [99, 310, -246, 28],
     [104, 255, -237, 26], [121, 201, -216, 21], [148, 155, -188, 17],
@@ -165,7 +165,7 @@ function fitBackpack(model) {
     const bottle = component(model, "Thermos", "Chest", group);
     const flask = [[200, 28], [227, 37], [304, 37], [314, 34], [326, 23]];
     bottle.sweep("brass", flask.map(([y, r]) => [179, y, 88, r, r]), 1, 16);
-    bottle.sweep("ink", [[179, 321, 88, 28, 28], [179, 351, 88, 28, 28], [179, 355, 88, 24, 24]]);
+    bottle.sweep("ink", [[179, 321, 88, 28, 28], [179, 357, 88, 28, 28], [179, 362, 88, 24, 24]]);
     paddedPanel(web, "leather", -168, 248, 90, 73, 65, 108);
     body.cord("ivory", [[-58, 372, 211], [0, 358, 217], [58, 372, 211]], 4, [0, 1, 0]);
     for (let j = 0; j < 5; j++) paddedPanel(pocket, "trim", (j - 2) * 44, 98, 227, 32, 24, 11);
@@ -197,7 +197,7 @@ function dressTorso(model) {
   body.cord("twill", zip, 12, [1, 0, 0], 5);
   if (detailed) {
     const belt = component(model, "UtilityBelt", "Hips");
-    body.cord("brass", zip.map(([x, y, z]) => [x, y, z + 5]), 2, [1, 0, 0]);
+    body.cord("brass", zip.map(([x, y, z], i) => [x, y + (i === 0 ? 4 : i === zip.length - 1 ? -4 : 0), z + 5]), 2, [1, 0, 0]);
     paddedPanel(body, "leather", 0, 1385, 128 * d, 17, 47, 14);
     for (const sign of [-1, 1]) {
       const seam = rows.slice(0, 13).map(([, y, z, a, c]) => [sign * a * 0.69, y, z + 0.854 * c]);
@@ -285,7 +285,7 @@ function dressLimbs(model, { sign, side, reach }) {
     blendJoint(side + "Foot", side + "LowerLeg", (y - 101) / 80));
   const sole = [[0, 67, 138, 53], [8, 76, 144, 53], [29, 77, 146, 53], [43, 74, 142, 53]];
   const toe = [[33, 73, 142, 53], [56, 73, 139, 53], [81, 70, 127, 48], [99, 66, 99, 27],
-    [124, 62, 82, 8], [142, 63, 75, 1], [169, 64, 69, -1]];
+    [124, 62, 82, 8], [142, 58, 73, 1], [169, 56, 65, -1]];
   const last = rows => rows.map(([y, a, b, z]) => [x + sign * z * 0.12, y, z, a * w, b]);
   const curve = (p, u, v) => { p.x += sign * v * 10; p.y += Math.max(v - 0.65, 0) ** 2 * 85; };
   boot.sweep("ink", last(sole), 0.64, 24, null, curve);

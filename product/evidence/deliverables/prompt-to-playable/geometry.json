@@ -1,0 +1,356 @@
+{
+  "checkpoint": "C1-C3",
+  "verdict": "PASS",
+  "base_sha": "3c3e3a9790b59abf8c10f94543973804a1f5dc8e",
+  "branch": "feat/prompt-to-playable",
+  "working_directory": "G:\\T3Projects\\threejs-code-gfx-converted",
+  "scope": "Trusted procedural starter geometry at rest. Engine imports, rendered appearance, skin deformation and final grading belong to integration. CI integration is owned by the coordinator.",
+  "modified_files": [
+    "product/crates/t2a-ir/src/design/vehicle.js",
+    "product/crates/t2a-ir/src/design/wardrobe.js",
+    "product/sandbox-js/tests/contact_character.test.mjs",
+    "product/sandbox-js/tests/contact_vehicle.test.mjs",
+    "product/sandbox-js/tests/contact_environment.test.mjs",
+    ".rehab/defects/design-character.json",
+    ".rehab/defects/design-vehicle.json",
+    ".rehab/defects/design-environment.json",
+    "product/evidence/deliverables/prompt-to-playable/geometry.json"
+  ],
+  "tools": {
+    "node": "24.22.3",
+    "blender": "5.3.1",
+    "python": "3.12.10"
+  },
+  "probe": {
+    "method": "Ignored copies of inspect-builder.mjs and inspect-builder.py under out/prompt-to-playable. Read SPEC from pass1, run trusted local templates for both levels, transform all vertices to world space and hash the corresponding LF module formatted as in t2a-ir. Original inspector files unchanged.",
+    "checks": "Weld positions within 0.00001 m. Reject edges with more than two faces or inconsistent orientation, coplanar groups within 0.001 m and floating islands at 0.002 m. Also report enclosed islands. Blender batches return 1 on any finding.",
+    "prepare_command": "@'\nfrom pathlib import Path\nd=Path('out/prompt-to-playable')\njs=(d/'inspect-builder.mjs').read_text()\njs=js.replace('const target = process.argv[2];','''import {createHash} from \"node:crypto\";\nconst [target,level,variant=\"default\",style,build,height,accessory]=process.argv.slice(2);\nconst key = [variant, level, target,style,build,height,accessory].filter(Boolean).join(\"-\");\n''').replace('const output=[];',r'''if(style) Object.assign(spec, {style,build,height:+height,accessory});\nconst output=[];\nconst src = 'import * as THREE from \"three\";\\nconst SPEC = '+ JSON.stringify(spec)+';\\nconst DETAILED = '+(level===\"model\")+';\\n\\n'+code.replaceAll(\"\\r\\n\",\"\\n\").trimEnd()+\"\\n\\nexport function createScene() {\\n  return buildAsset(THREE, SPEC, DETAILED);\\n}\\n\";\nconsole.log(key,createHash(\"sha256\").update(src).digest(\"hex\"));''').replace('spec,true','spec,level===\"model\"').replace('playable/\"+target+\"-geo','playable/c123-v4-\"+key+\"-geo')\n(d/'c123-v4-inspect-builder.mjs').write_text(js)\npy=(d/'inspect-builder.py').read_text()\npy=py.replace('playable/\"+name','playable/c123-v4-\"+name').replace('for item in floats:', 'if enclosed:print(\"ENCLOSED\",[i[\"object\"] for i in enclosed])\\n    for item in floats:')\n(d/'c123-v4-inspect-builder.py').write_text(py)\nfor name in ['explorer','pilot','prop','room']:\n for level in ['concept','model']:\n  prefix='c3-9c34e5-archived-' if name=='room' else 'c1-84f0de-pass1-'\n  (d/f'c123-v4-pass1-{level}-{name}-geo.json').write_bytes((d/f'{prefix}{level}-{name}-geo.json').read_bytes())\n'@ | python -IB -",
+    "prepare_exit": 0,
+    "historical_inputs": "First-pass explorer, pilot, prop and room geometry from the previous local pass1 captures. Only JSON mesh data was copied. The fresh working-source measurements use newly generated geometry.",
+    "historical_command": "blender -b --factory-startup --python-exit-code 1 -P out/prompt-to-playable/c123-v4-inspect-builder.py -- pass1-concept-explorer pass1-model-explorer pass1-concept-pilot pass1-model-pilot pass1-concept-prop pass1-model-prop pass1-concept-room pass1-model-room",
+    "historical_exit": 1,
+    "historical_fields": [
+      "level_and_case",
+      "triangles",
+      "coplanar_groups",
+      "detached",
+      "bad_edges"
+    ],
+    "historical": [
+      [
+        "pass1-concept-explorer",
+        8524,
+        2,
+        0,
+        0
+      ],
+      [
+        "pass1-model-explorer",
+        27336,
+        9,
+        0,
+        2
+      ],
+      [
+        "pass1-concept-pilot",
+        6864,
+        3,
+        0,
+        0
+      ],
+      [
+        "pass1-model-pilot",
+        21928,
+        3,
+        0,
+        0
+      ],
+      [
+        "pass1-concept-prop",
+        2212,
+        0,
+        0,
+        0
+      ],
+      [
+        "pass1-model-prop",
+        7096,
+        1,
+        0,
+        2
+      ],
+      [
+        "pass1-concept-room",
+        2916,
+        2,
+        1,
+        4
+      ],
+      [
+        "pass1-model-room",
+        27404,
+        13,
+        0,
+        4
+      ]
+    ],
+    "vehicle_before_command": "foreach ($level in 'concept','model') { node out/prompt-to-playable/c123-v4-inspect-builder.mjs vehicle $level before; blender -b --factory-startup --python-exit-code 1 -P out/prompt-to-playable/c123-v4-inspect-builder.py -- \"before-$level-vehicle\"; Write-Output \"exit $LASTEXITCODE\" }",
+    "vehicle_before_node_exit": [
+      0,
+      0
+    ],
+    "vehicle_before_blender_exit": [
+      1,
+      1
+    ],
+    "vehicle_before": "Both reconstructed source hashes match authoring.json. Five concept and 23 model islands detached. Four concept and 18 model islands classified as enclosed. Coachwork and Steering overlapped in the model.",
+    "vehicle_after_command": "foreach ($level in 'concept','model') { node out/prompt-to-playable/c123-v4-inspect-builder.mjs vehicle $level; if ($LASTEXITCODE) {exit 1}; blender -b --factory-startup --python-exit-code 1 -P out/prompt-to-playable/c123-v4-inspect-builder.py -- \"default-$level-vehicle\"; Write-Output \"exit $LASTEXITCODE\" }",
+    "vehicle_after_node_exit": [
+      0,
+      0
+    ],
+    "vehicle_after_blender_exit": [
+      0,
+      0
+    ],
+    "matrix_command": "foreach ($level in 'concept','model') {\n  $keys=@()\n  foreach ($name in 'explorer','pilot','prop','room') { node out/prompt-to-playable/c123-v4-inspect-builder.mjs $name $level; if ($LASTEXITCODE) {exit 1}; $keys+=\"default-$level-$name\" }\n  node out/prompt-to-playable/c123-v4-inspect-builder.mjs prop $level alt hat regular 1.8 hat; if ($LASTEXITCODE) {exit 1}; $keys+=\"alt-$level-prop-hat-regular-1.8-hat\"\n  blender -b --factory-startup --python-exit-code 1 -P out/prompt-to-playable/c123-v4-inspect-builder.py -- $keys; Write-Output \"exit $LASTEXITCODE\"\n  foreach ($style in 'explorer','pilot','character') {\n    $keys=@()\n    foreach ($build in 'slim','regular','broad') { foreach ($height in '1.3','1.8','2.3') { foreach ($acc in 'hat','backpack','none') {\n      node out/prompt-to-playable/c123-v4-inspect-builder.mjs explorer $level alt $style $build $height $acc | Out-Null; if ($LASTEXITCODE) { exit 1 }; $keys+=\"alt-$level-explorer-$style-$build-$height-$acc\"\n    } } }\n    blender -b --factory-startup --python-exit-code 1 -P out/prompt-to-playable/c123-v4-inspect-builder.py -- $keys; Write-Output \"exit $LASTEXITCODE\"\n  }\n}",
+    "matrix": "Run once before and once after wardrobe repairs. Per level check explorer, pilot, prop, room and standalone hat. Cross three styles, three builds, heights of 1.3, 1.8 and 2.3 m, and three accessory choices. The alternate fixture name explorer supplies the palette and seed. The style argument overrides its role.",
+    "matrix_batches": "For each of concept and model in turn, defaults and hat followed by 27 variants each for explorer, pilot and character.",
+    "matrix_before_blender_exit": [
+      0,
+      1,
+      1,
+      1,
+      0,
+      1,
+      1,
+      1
+    ],
+    "matrix_after_blender_exit": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "matrix_node_invocations_per_run": 172,
+    "matrix_node_failures": 0,
+    "matrix_before_failing_variants": 69,
+    "matrix_before_overlap_groups": {
+      "LeftGaiter_leather / LeftBoot_leather": 27,
+      "FlightJacket_twill / FlightJacket_brass": 27,
+      "WingPin_brass / WingPin_ink": 9,
+      "Rucksack_trim / Thermos_ink": 9,
+      "Harness_trim / FlightJacket_shell": 15
+    },
+    "after": {
+      "cases": 174,
+      "overlap_groups": 0,
+      "detached_islands": 0,
+      "enclosed_islands": 0,
+      "bad_edges": 0
+    }
+  },
+  "samples": [
+    {
+      "case": "default-concept-explorer",
+      "source_sha256": "d719e0284471002bed7f7d380065029fc5304774e9fa0301390d67f959cfccaf",
+      "triangles": 8572,
+      "overlap_groups": 0,
+      "detached_islands": 0,
+      "contact_exit": 0
+    },
+    {
+      "case": "default-concept-pilot",
+      "source_sha256": "b469b7f63e4ba7d7fbaba9bdd2b3053dd1d32193464b44e3c249f6b695b0fa63",
+      "triangles": 6864,
+      "overlap_groups": 0,
+      "detached_islands": 0,
+      "contact_exit": 0
+    },
+    {
+      "case": "default-concept-prop",
+      "source_sha256": "ea3d6627e69dc609baf3bb59643b9c866ca664f59b5a62877dcc4379d146aeb9",
+      "triangles": 2296,
+      "overlap_groups": 0,
+      "detached_islands": 0,
+      "contact_exit": 0
+    },
+    {
+      "case": "default-concept-room",
+      "source_sha256": "94583d2ef09d3b78bf454a9172156f7c63afa81286ec2b1a36fa99fc608061d0",
+      "triangles": 3060,
+      "overlap_groups": 0,
+      "detached_islands": 0,
+      "contact_exit": 0
+    },
+    {
+      "case": "alt-concept-prop-hat-regular-1.8-hat",
+      "source_sha256": "8cd567ed25dd8ff8b4ddd6d28a8ad169b484a04a1a86ad7acc28e1736780cc9f",
+      "triangles": 648,
+      "overlap_groups": 0,
+      "detached_islands": 0,
+      "contact_exit": 0
+    },
+    {
+      "case": "default-model-explorer",
+      "source_sha256": "862cfefcac0e34c41aa88ba0861b3ec1d4108f204d848357238807829d6ff58e",
+      "triangles": 31824,
+      "overlap_groups": 0,
+      "detached_islands": 0,
+      "contact_exit": 0
+    },
+    {
+      "case": "default-model-pilot",
+      "source_sha256": "afd0070027dc222ab02e977c98ec0fdb72734e4cee75417cfedbb91eb7ea6d6a",
+      "triangles": 26824,
+      "overlap_groups": 0,
+      "detached_islands": 0,
+      "contact_exit": 0
+    },
+    {
+      "case": "default-model-prop",
+      "source_sha256": "99c469f784992b23d8b15b5478bdd27e2cc72b5cb61fc2ac6d8f103d812d474a",
+      "triangles": 7592,
+      "overlap_groups": 0,
+      "detached_islands": 0,
+      "contact_exit": 0
+    },
+    {
+      "case": "default-model-room",
+      "source_sha256": "cf0dc58998018884bddb171993c3f83cd31d33050a2ce1e325728c8894bb5bfc",
+      "triangles": 18652,
+      "overlap_groups": 0,
+      "detached_islands": 0,
+      "contact_exit": 0
+    },
+    {
+      "case": "alt-model-prop-hat-regular-1.8-hat",
+      "source_sha256": "2a81aade8692110cd7edc7f0a9b3f36599d8d909041afcb37648c7dce1bf42e2",
+      "triangles": 2208,
+      "overlap_groups": 0,
+      "detached_islands": 0,
+      "contact_exit": 0
+    },
+    {
+      "case": "default-concept-vehicle",
+      "source_sha256": "829e8023a82466ea373c073f5a32c4fbe8011b6c8dd1434249c923eaa3996d27",
+      "triangles": 12608,
+      "overlap_groups": 0,
+      "detached_islands": 0,
+      "contact_exit": 0
+    },
+    {
+      "case": "default-model-vehicle",
+      "source_sha256": "2649fc9add57d2db7bea19803928d9b22169bc5d20b74847f8c9898cf8be1834",
+      "triangles": 42752,
+      "overlap_groups": 0,
+      "detached_islands": 0,
+      "contact_exit": 0
+    }
+  ],
+  "repairs": {
+    "C1": "Five wardrobe profile conflicts were exposed by alternate builds or heights. Recessed wing roots, tapered boot tops, staggered the bottle lid and zipper caps, and adjusted harness routing. Character.js stayed unchanged. The shared wardrobe changes both character and prop source hashes.",
+    "C2": "Trim grids now have backing and side walls. Closed wheel accents meet the rim and brake. Disk depth follows wheel width. The steering column spans the hub and dashboard socket with the wheel normal aligned to its axis. Assembly and wheel pivots preserved.",
+    "C3": "Current room source already passed. Both room hashes match authoring.json. Added tests covering contact, shared sash edges, panel faces and brick placement."
+  },
+  "negative_controls": [
+    {
+      "command": "node --test product/sandbox-js/tests/contact_vehicle.test.mjs",
+      "when": "Before changes, with the inherited contact test",
+      "exit_code": 1,
+      "observed": "All three tests failed on detached or open parts and steering clearance."
+    },
+    {
+      "command": "node --test product/sandbox-js/tests/contact_character.test.mjs",
+      "when": "Before changes",
+      "exit_code": 1,
+      "observed": "Ten tests failed on gaiter and jacket overlap."
+    },
+    {
+      "command": "Push-Location product/sandbox-js/tests; (Get-Content -Raw contact_character.test.mjs).Replace('encodeURIComponent(source +', 'encodeURIComponent(source.replace(\"[142, 58, 73, 1], [169, 56, 65, -1]\", \"[142, 63, 75, 1], [169, 64, 69, -1]\") +') | node --input-type=module; $code = $LASTEXITCODE; Pop-Location; exit $code",
+      "exit_code": 1,
+      "observed": "Four gaiter and boot overlap failures",
+      "restored_exit": 0
+    },
+    {
+      "command": "Push-Location product/sandbox-js/tests; (Get-Content -Raw contact_vehicle.test.mjs).Replace('encodeURIComponent(source +', 'encodeURIComponent(source.replace(\"seat = -0.008\", \"seat = 0.005\") +') | node --input-type=module; $code = $LASTEXITCODE; Pop-Location; exit $code",
+      "exit_code": 1,
+      "observed": "Both levels detached the fascia",
+      "restored_exit": 0
+    },
+    {
+      "command": "Push-Location product/sandbox-js/tests; (Get-Content -Raw contact_environment.test.mjs).Replace('encodeURIComponent(source +', 'encodeURIComponent(source.replace(\"box(.567, .505, -.04\", \"box(.567, .507, -.04\") +') | node --input-type=module; $code = $LASTEXITCODE; Pop-Location; exit $code",
+      "exit_code": 1,
+      "observed": "Both levels detached ToolChest",
+      "restored_exit": 0
+    },
+    {
+      "command": "Push-Location product/sandbox-js/tests; (Get-Content -Raw contact_vehicle.test.mjs).Replace('encodeURIComponent(source +', 'encodeURIComponent(source.replace(\"0.916, -0.236\", \"0.831, -0.365\") +') | node --input-type=module; $code = $LASTEXITCODE; Pop-Location; exit $code",
+      "exit_code": 1,
+      "observed": "Coachwork clearance failed",
+      "restored_exit": 0
+    }
+  ],
+  "checks_run": [
+    {
+      "command": "node --test product/sandbox-js/tests/contact_character.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node --test product/sandbox-js/tests/contact_vehicle.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node --test product/sandbox-js/tests/contact_environment.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node --test product/sandbox-js/tests/*.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --locked --offline -p t2a-ir",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB scripts/check_repository.py",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/test_verify_changes.py",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/test_defects.py",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/verify_changes.py --fix",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/verify_changes.py --audit-defects",
+      "exit_code": 0
+    },
+    {
+      "command": "node scripts/comment_rules.ts --strict product/crates/t2a-ir/src/design/vehicle.js product/crates/t2a-ir/src/design/wardrobe.js product/sandbox-js/tests/contact_character.test.mjs product/sandbox-js/tests/contact_vehicle.test.mjs product/sandbox-js/tests/contact_environment.test.mjs .rehab/defects/design-character.json .rehab/defects/design-vehicle.json .rehab/defects/design-environment.json product/evidence/deliverables/prompt-to-playable/geometry.json",
+      "exit_code": 0
+    }
+  ],
+  "passed": {
+    "sandbox": 79,
+    "ir": 24,
+    "ir_design": 10,
+    "contact_character": 16,
+    "contact_environment": 5,
+    "contact_vehicle": 3
+  },
+  "limitations": [
+    "Only the sampled heights and the named starter specifications were measured. No claim about continuous parameters or custom designs.",
+    "The shared working tree included unrelated concurrent changes during repository gates. No edits to locked tests, Git state or other lanes."
+  ]
+}

@@ -260,12 +260,13 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
         ),
         tool_def(
             "t2a_studio_pair",
-            "Complete mutual HMAC-SHA256 pairing, query status, or disconnect from the local Studio bridge using nonce + proofHex, then verify studioProofHex locally.",
+            "Pair with Studio using nonce + proofHex and verify studioProofHex locally, query public status, or disconnect using the active sessionId.",
             json!({
                 "type": "object",
                 "properties": {
                     "action": { "type": "string", "enum": ["pair", "status", "disconnect"] },
                     "role": { "type": "string", "enum": ["bridge", "studio"], "default": "bridge" },
+                    "sessionId": { "type": "string", "description": "Active sessionId required for action='disconnect'." },
                     "nonce": { "type": "string", "minLength": 8, "maxLength": 128, "description": "Fresh per-attempt nonce bound into HMAC-SHA256 proofHex and studioProofHex." },
                     "proofHex": { "type": "string", "description": "64-char hex HMAC-SHA256(secret, 'three2asset/mcp/v1/' + role + '/' + nonce); verify returned studioProofHex locally." }
                 },
@@ -287,7 +288,7 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
         ),
         tool_def(
             "t2a_run_nedo_cloth",
-            "Run the pure-Rust NeDO XPBD cloth drape solver for a character spec or fabric preset, returning penetration count, timing, and TinyNeDO WebGPU payload.",
+            "Simulate NeDO XPBD cloth on the detailed character garment and return measured intersections, stretch, timing, and the TinyNeDO WebGPU payload.",
             json!({
                 "type": "object",
                 "properties": {
@@ -321,7 +322,7 @@ pub fn read_mcp_resource(uri: &str) -> Option<Value> {
         "- Keep editable parameters on one line `const SPEC = {...};` and switch fidelity via `const DETAILED = false|true;`.",
         "- Place geometry inside `T2A_Assembly`, name swappable/moving groups `T2A_Part_*` with origins on pivots, metres, Y-up.", "",
         "## Engine Hard Gates",
-        "- Never run `gltfpack` on `.vrm` files.",
+        "- Keep `.vrm` avatars uncompressed; never run meshopt packing on VRM exports.",
         "- Unity `glTFast 6.2`: forbid `-cz`, `-ce khr`, `-tw`.",
         "- Godot 4 and Unreal 5 Interchange: pass `-noq`.",
         "- Roblox: `<= 20,000` triangles per MeshPart with unpacked `SurfaceAppearance` maps.", "",

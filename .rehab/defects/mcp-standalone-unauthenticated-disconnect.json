@@ -1,0 +1,24 @@
+{
+  "root_cause": "Standalone HTTP POST /api/mcp/disconnect, HTTP POST /api/mcp/pair disconnect, and MCP t2a_studio_pair disconnect called unauthenticated McpBridge::disconnect without verifying sessionId, while MCP TCP forwarding stripped sessionId when forwarding t2a_studio_pair disconnect to native Studio.",
+  "prevention": "Enforce constant-time sessionId verification via McpBridge::disconnect_session on all HTTP and MCP disconnect endpoints, allow authenticated disconnect in Inspect and Control modes via execute_command, declare sessionId in the t2a_studio_pair schema, and forward sessionId over Studio TCP.",
+  "scope": "Audited all remote disconnect handlers across mcp_bridge.rs, mcp_protocol.rs, mcp_stdio.rs, and server.rs.",
+  "found": 5,
+  "fixed": 5,
+  "paths": [
+    "product/crates/t2a-server/src/mcp_bridge.rs",
+    "product/crates/t2a-server/src/mcp_protocol.rs",
+    "product/crates/t2a-server/src/mcp_stdio.rs",
+    "product/crates/t2a-server/src/server.rs",
+    "product/crates/t2a-server/tests/mcp_server.rs",
+    "product/crates/t2a-cli/tests/flagship_cli.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-server/tests/mcp_server.rs",
+    "command": "cargo test --locked --offline -p t2a-server --test mcp_server",
+    "failure": "Unauthenticated HTTP and MCP disconnect returned 200/ok and cleared an active Control session, Inspect-mode command disconnect returned PermissionDenied, and TCP forwarding dropped sessionId.",
+    "success": "Exit 0 (8/8 tests); missing or wrong sessionId is rejected with HTTP 401 or MCP isError while preserving Control state, and valid sessionId disconnects cleanly across HTTP, standalone MCP, and forwarded TCP.",
+    "mutation": "Allowing empty HTTP disconnect returned 200 instead of 401 and stripping sessionId on TCP forwarding failed the forwarded disconnect test.",
+    "sha256": "995a6296eb98b2861d074b8ceee4a5816e28460552a98d1a5b6e1cbec40baff3"
+  }
+}

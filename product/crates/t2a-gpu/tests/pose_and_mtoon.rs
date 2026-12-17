@@ -25,11 +25,9 @@ fn build_sphere_scene(vcol: [f32; 4], mat: LoadedMaterial) -> LoadedGlbScene {
             let (sin_t, cos_t) = (u * TAU).sin_cos();
             let (nx, ny, nz) = (sin_p * cos_t, cos_p, sin_p * sin_t);
             vertices.push(MeshVertex {
-                position: [nx * radius, ny * radius, nz * radius],
-                normal: [nx, ny, nz],
+                position: [nx * radius, ny * radius, nz * radius], normal: [nx, ny, nz],
                 tangent: [-sin_t, 0.0, cos_t, 1.0],
-                uv: [u, v],
-                color: vcol,
+                uv: [u, v], color: vcol,
             });
         }
     }
@@ -152,12 +150,9 @@ fn mtoon_red_hair_and_iris_preserve_hue_without_gray_collapse() {
     };
     let mut flat_iris = LoadedGlbScene {
         primitives: vec![LoadedPrimitive {
-            vertices: vec![
-                MeshVertex { position: [-0.4, -0.4, 0.0], normal: [0.0, 0.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0], uv: [0.0, 0.0], color: [1.0; 4] },
-                MeshVertex { position: [0.4, -0.4, 0.0], normal: [0.0, 0.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0], uv: [1.0, 0.0], color: [1.0; 4] },
-                MeshVertex { position: [0.4, 0.4, 0.0], normal: [0.0, 0.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0], uv: [1.0, 1.0], color: [1.0; 4] },
-                MeshVertex { position: [-0.4, 0.4, 0.0], normal: [0.0, 0.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0], uv: [0.0, 1.0], color: [1.0; 4] },
-            ],
+            vertices: [[-0.4,-0.4,0.], [0.4,-0.4,0.], [0.4,0.4,0.], [-0.4,0.4,0.]].map(|p| MeshVertex {
+                uv: [if p[0] > 0. { 1. } else { 0. }, if p[1] > 0. { 1. } else { 0. }], ..mesh_landmark(p)
+            }).to_vec(),
             indices: vec![0, 1, 2, 0, 2, 3],
             material_index: 0,
         }],
@@ -184,36 +179,22 @@ fn mtoon_red_hair_and_iris_preserve_hue_without_gray_collapse() {
 
 fn humanoid_rest_pose() -> ScenePose {
     let joints: [(&str, Option<&str>, [f32; 3]); 24] = [
-        ("Hips", None, [0.0, 0.955, -0.005]),
-        ("Spine", Some("Hips"), [0.0, 1.080, 0.005]),
-        ("Chest", Some("Spine"), [0.0, 1.200, -0.008]),
-        ("UpperChest", Some("Chest"), [0.0, 1.320, -0.012]),
-        ("Neck", Some("UpperChest"), [0.0, 1.388, -0.008]),
-        ("Head", Some("Neck"), [0.0, 1.462, 0.0]),
-        ("LeftShoulder", Some("UpperChest"), [0.050, 1.380, -0.007]),
-        ("LeftUpperArm", Some("LeftShoulder"), [0.162, 1.365, 0.0]),
-        ("LeftLowerArm", Some("LeftUpperArm"), [0.427, 1.365, -0.011]),
-        ("LeftHand", Some("LeftLowerArm"), [0.675, 1.364, 0.0]),
-        ("RightShoulder", Some("UpperChest"), [-0.050, 1.380, -0.007]),
-        ("RightUpperArm", Some("RightShoulder"), [-0.162, 1.365, 0.0]),
-        ("RightLowerArm", Some("RightUpperArm"), [-0.427, 1.365, -0.011]),
-        ("RightHand", Some("RightLowerArm"), [-0.675, 1.364, 0.0]),
-        ("LeftUpperLeg", Some("Hips"), [0.091, 0.930, -0.003]),
-        ("LeftLowerLeg", Some("LeftUpperLeg"), [0.083, 0.567, 0.014]),
-        ("LeftFoot", Some("LeftLowerLeg"), [0.081, 0.123, -0.008]),
-        ("RightUpperLeg", Some("Hips"), [-0.091, 0.930, -0.003]),
-        ("RightLowerLeg", Some("RightUpperLeg"), [-0.083, 0.567, 0.014]),
-        ("RightFoot", Some("RightLowerLeg"), [-0.081, 0.123, -0.008]),
-        ("Hair_Back_0", Some("Head"), [0.0, 1.610, -0.084]),
-        ("Hair_Back_1", Some("Hair_Back_0"), [0.0, 1.534, -0.095]),
-        ("Bust_L", Some("Chest"), [0.062, 1.250, 0.073]),
-        ("Bust_R", Some("Chest"), [-0.062, 1.250, 0.073]),
+        ("Hips", None, [0.0, 0.955, -0.005]), ("Spine", Some("Hips"), [0.0, 1.080, 0.005]),
+        ("Chest", Some("Spine"), [0.0, 1.200, -0.008]), ("UpperChest", Some("Chest"), [0.0, 1.320, -0.012]),
+        ("Neck", Some("UpperChest"), [0.0, 1.388, -0.008]), ("Head", Some("Neck"), [0.0, 1.462, 0.0]),
+        ("LeftShoulder", Some("UpperChest"), [0.050, 1.380, -0.007]), ("LeftUpperArm", Some("LeftShoulder"), [0.162, 1.365, 0.0]),
+        ("LeftLowerArm", Some("LeftUpperArm"), [0.427, 1.365, -0.011]), ("LeftHand", Some("LeftLowerArm"), [0.675, 1.364, 0.0]),
+        ("RightShoulder", Some("UpperChest"), [-0.050, 1.380, -0.007]), ("RightUpperArm", Some("RightShoulder"), [-0.162, 1.365, 0.0]),
+        ("RightLowerArm", Some("RightUpperArm"), [-0.427, 1.365, -0.011]), ("RightHand", Some("RightLowerArm"), [-0.675, 1.364, 0.0]),
+        ("LeftUpperLeg", Some("Hips"), [0.091, 0.930, -0.003]), ("LeftLowerLeg", Some("LeftUpperLeg"), [0.083, 0.567, 0.014]),
+        ("LeftFoot", Some("LeftLowerLeg"), [0.081, 0.123, -0.008]), ("RightUpperLeg", Some("Hips"), [-0.091, 0.930, -0.003]),
+        ("RightLowerLeg", Some("RightUpperLeg"), [-0.083, 0.567, 0.014]), ("RightFoot", Some("RightLowerLeg"), [-0.081, 0.123, -0.008]),
+        ("Hair_Back_0", Some("Head"), [0.0, 1.610, -0.084]), ("Hair_Back_1", Some("Hair_Back_0"), [0.0, 1.534, -0.095]),
+        ("Bust_L", Some("Chest"), [0.062, 1.250, 0.073]), ("Bust_R", Some("Chest"), [-0.062, 1.250, 0.073]),
     ];
     let mut pose = ScenePose { skin_joint_count: joints.len(), ..Default::default() };
     for (name, parent, pos) in joints {
-        if let Some(p) = parent {
-            pose.bone_edges.push((pose.bone_world_positions[p], pos));
-        }
+        if let Some(p) = parent { pose.bone_edges.push((pose.bone_world_positions[p], pos)); }
         pose.bone_world_positions.insert(name.into(), pos);
         pose.bone_world_bases.insert(name.into(), Mat3::IDENTITY);
     }
@@ -323,9 +304,9 @@ fn animated_pose_drives_bones_and_colliders_in_lockstep() {
             one.jiggle_zones.clear();
             one.colliders.retain(|c| c.name == col);
             let wire = build_physics_overlay_for_pose(pose, &one);
-            let ctr = wire.iter().map(|v| Vec3::from(v.position)).sum::<Vec3>() / wire.len() as f32;
+            let ctr = (wire.iter().map(|v| Vec3::from(v.position).as_dvec3()).sum::<glam::DVec3>() / wire.len() as f64).as_vec3();
             let err = ctr.distance(marker(2));
-            assert!(err < 1e-5 && ctr.distance(center(pose, col)) < 1e-5, "{mode:?} {col} drift {err}");
+            assert!(err < 1e-6 && ctr.distance(center(pose, col)) < 1e-6, "{mode:?} {col} drift {err}");
             let dc = ctr - center(&scene, col);
             let de = marker(1) - Vec3::from(scene.bone_world_positions[end]);
             println!("{mode:?} {col} end_dy={:.5} col_dy={:.5} end_dz={:.5} col_dz={:.5} err_mm={:.5}", de.y, dc.y, de.z, dc.z, err * 1000.);
@@ -356,5 +337,38 @@ fn animated_pose_drives_bones_and_colliders_in_lockstep() {
     for pair in images.windows(2) {
         let diff = pair[0].as_chunks::<4>().0.iter().zip(pair[1].as_chunks::<4>().0.iter()).filter(|(x, y)| x != y).count();
         assert!(diff > 300, "pose overlay did not move");
+    }
+}
+
+#[test]
+fn glb_skin_uses_joint_palette_and_inherited_arm_motion() {
+    use gltf::binary::{Glb, Header};
+    let json = br#"{
+      "asset":{"version":"2.0"},"scenes":[{"nodes":[0,3]}],
+      "nodes":[{"name":"Spine","children":[1]},{"name":"LeftUpperArm","translation":[0.16,1.36,0],"children":[2]},
+               {"name":"Grip","translation":[0.2,0,0]},{"mesh":0,"skin":0}],
+      "skins":[{"joints":[2,0,1]}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2}}]}],
+      "buffers":[{"byteLength":96}],"bufferViews":[{"buffer":0,"byteLength":96}],
+      "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0.4,1.36,0],"max":[0.5,1.4,0.1]},
+        {"bufferView":0,"byteOffset":36,"componentType":5121,"count":3,"type":"VEC4"},
+        {"bufferView":0,"byteOffset":48,"componentType":5126,"count":3,"type":"VEC4"}]
+    }"#;
+    let mut bytes = bytemuck::cast_slice(&[0.4f32,1.36,0., 0.5,1.36,0., 0.4,1.4,0.1]).to_vec();
+    bytes.extend([1,0,0,0, 0,0,0,0, 0,1,0,0]);
+    bytes.extend_from_slice(bytemuck::cast_slice(&[1f32,0.,0.,0., 1.,0.,0.,0., 0.25,0.5,0.,0.]));
+    let header = Header { magic: *b"glTF", version: 2, length: 0 };
+    let glb = Glb { header, json: json.as_slice().into(), bin: Some(bytes.into()) }.to_vec().unwrap();
+    let scene = t2a_gpu::load_glb_bytes(&glb).unwrap();
+    assert_eq!(scene.primitive_skins[&0].joint_names, ["Grip","Spine","LeftUpperArm"]);
+    let (pose, meshes) = scene.deform_scene(&scene, PoseMotionParams::default());
+    let rot = Mat3::from_rotation_z(-0.8);
+    for (i, weight) in [0., 1., 1./3.].into_iter().enumerate() {
+        let (v, out) = (&scene.primitives[0].vertices[i], &meshes[0][i]);
+        let p = Vec3::from(v.position);
+        let arm = Vec3::from(pose.bone_world_positions["LeftUpperArm"]) + rot * (p - Vec3::new(0.16,1.36,0.));
+        let direction = |x: Vec3| x.lerp(rot * x, weight).normalize();
+        assert!(p.lerp(arm, weight).distance(out.position.into()) < 1e-6);
+        assert!(direction(v.normal.into()).distance(out.normal.into()) < 1e-6);
+        assert!(direction(glam::Vec4::from(v.tangent).truncate()).extend(v.tangent[3]).distance(out.tangent.into()) < 1e-6);
     }
 }

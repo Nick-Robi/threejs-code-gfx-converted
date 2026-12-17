@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::Arc};
 use serde_json::{json, Value};
 use t2a_ir::{analyze_code_capabilities, build_recommended_options, design::{draft, revise}, flagship::{build_from_spec, draft_flagship, interpret_flagship, FlagshipSpec}, hash_source_code, sanitize_entry_rel_path, validate_conversion_options};
-use t2a_runtime::{compose_turnaround_from_dir, run_flagship_pipeline, simulate_nedo_cloth, verify_glb_against_reference, write_nedo_drape_artifacts, FlagshipRunRequest, TurnaroundComposeRequest, VerifyGlbRequest};
+use t2a_runtime::{compose_turnaround_from_dir, run_flagship_pipeline, verify_glb_against_reference, FlagshipRunRequest, TurnaroundComposeRequest, VerifyGlbRequest};
 use t2a_types::{EngineTarget, JobEnqueueRequest, T2aError, T2aResult, TextureResolution};
 use tokio::{io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader}, net::TcpStream};
 use crate::mcp_bridge::{BridgeCommandRequest, BridgeRole, PairRequest};
@@ -85,7 +85,7 @@ async fn dispatch_tool(state: &Arc<AppState>, name: &str, args: Value) -> McpToo
         "t2a_verify_quality" => tool_verify_quality(state, &args).await,
         "t2a_studio_pair" => tool_studio_pair(state, &args).await,
         "t2a_studio_command" | "t2a_studio_control" => tool_studio_control(state, &args).await,
-        "t2a_run_nedo_cloth" => tool_run_nedo_cloth(&args),
+        "t2a_run_nedo_cloth" => tool_run_nedo_cloth(&args).await,
         other => Err(format!("unknown tool '{other}'")),
     };
     match outcome { Ok(val) => McpToolCallResult::ok_json(val), Err(msg) => McpToolCallResult::error(msg) }
@@ -190,7 +190,7 @@ fn validate_turnaround_views_dir(views_dir: &Path) -> Result<Vec<String>, String
     for names in slots {
         let Some(path) = roots.iter().flat_map(|r| names.iter().map(move |n| r.join(n))).find(|p| p.is_file()) else { continue; };
         let bytes = std::fs::read(&path).map_err(|e| format!("unreadable turnaround view {}: {e}", path.display()))?;
-        if bytes.len() < 33 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") { return Err(format!("invalid PNG turnaround view: {}", path.display())); }
+        t2a_runtime::decode_and_validate_png(&bytes).map_err(|e| format!("invalid PNG turnaround view {}: {e}", path.display()))?;
         found.push(path.to_string_lossy().into_owned());
     }
     if found.len() < 4 { return Err(format!("turnaround requires 4 cardinal PNG views (view_00.png..view_03.png) in {}, found {}", views_dir.display(), found.len())); }
@@ -231,15 +231,18 @@ async fn tool_render_turnaround(state: &Arc<AppState>, args: &Value) -> Result<V
     }
     Ok(payload)
 }
-fn tool_run_nedo_cloth(args: &Value) -> Result<Value, String> {
+async fn tool_run_nedo_cloth(args: &Value) -> Result<Value, String> {
     let mut spec = parse_spec_arg(args, None)?;
     if let Some(cp) = args.get("clothPreset").and_then(Value::as_str) { spec.physics.cloth_preset = cp.into(); }
     let wind = args.get("wind").and_then(Value::as_array).filter(|a| a.len() == 3).and_then(|a| Some([a[0].as_f64()? as f32, a[1].as_f64()? as f32, a[2].as_f64()? as f32]));
     if let Some(w) = wind { spec.physics.wind = w; }
-    let mut outcome = simulate_nedo_cloth(&spec, args.get("steps").and_then(Value::as_u64).map(|s| s as u32).unwrap_or(28), wind).map_err(|e| e.to_string())?;
-    if let Some(out_dir) = args.get("outDir").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-        write_nedo_drape_artifacts(&mut outcome, Path::new(out_dir)).map_err(|e| e.to_string())?;
-    }
+    let steps = args.get("steps").and_then(Value::as_u64).map(|s| s as u32).unwrap_or(28);
+    let destination = args.get("outDir").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+    // WHY(platform): The detailed conversion overflows the Windows CLI main thread stack in debug builds.
+    let outcome = tokio::spawn(async move {
+        let out_dir = destination.as_deref();
+        t2a_runtime::simulate_nedo_cloth_for_spec(&spec, steps, wind, out_dir).await
+    }).await.map_err(|e| format!("NeDO task failed: {e}"))?.map_err(|e| e.to_string())?;
     serde_json::to_value(outcome).map_err(|e| e.to_string())
 }
 async fn tool_translate_export(state: &Arc<AppState>, args: &Value) -> Result<Value, String> {
@@ -332,7 +335,12 @@ async fn tool_studio_pair(state: &Arc<AppState>, args: &Value) -> Result<Value, 
                 let proof_hex = obj.get("proofHex").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("proofHex is required")?;
                 forward_studio_tcp(&addr, "t2a_studio_pair", &json!({ "action": "pair", "nonce": nonce, "proofHex": proof_hex })).await
             }
-            "status" | "disconnect" => forward_studio_tcp(&addr, "t2a_studio_pair", &json!({ "action": action })).await,
+            "status" => forward_studio_tcp(&addr, "t2a_studio_pair", &json!({ "action": "status" })).await,
+            "disconnect" => {
+                let sid = obj.get("sessionId").and_then(Value::as_str).filter(|s| !s.trim().is_empty())
+                    .ok_or("sessionId is required for native Studio disconnect")?;
+                forward_studio_tcp(&addr, "t2a_studio_pair", &json!({ "action": "disconnect", "sessionId": sid })).await
+            }
             other => Err(format!("unsupported pair action '{other}'")),
         };
     }
@@ -346,7 +354,10 @@ async fn tool_studio_pair(state: &Arc<AppState>, args: &Value) -> Result<Value, 
             let proof_hex = obj.get("proofHex").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("proofHex is required")?;
             serde_json::to_value(state.mcp_bridge.pair(PairRequest { role, nonce: nonce.into(), proof_hex: proof_hex.into() }).map_err(|e| e.to_string())?)
         }
-        "disconnect" => serde_json::to_value(state.mcp_bridge.disconnect()),
+        "disconnect" => {
+            let sid = obj.get("sessionId").and_then(Value::as_str);
+            serde_json::to_value(state.mcp_bridge.disconnect_session(sid).map_err(|e| e.to_string())?)
+        }
         "status" => serde_json::to_value(state.mcp_bridge.status()),
         other => return Err(format!("unsupported pair action '{other}'")),
     };

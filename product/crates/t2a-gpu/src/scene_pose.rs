@@ -1,10 +1,9 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, LazyLock};
 
 use glam::{Mat3, Mat4, Vec3};
-use gltf::{Document, Node};
 
 use crate::{LoadedGlbScene, LoadedMaterial, MeshVertex};
 
@@ -49,7 +48,16 @@ impl PoseMotionParams {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct PrimitiveSkin {
+    pub joint_names: Vec<String>,
+    pub joints: Vec<[u16; 4]>,
+    pub weights: Vec<[f32; 4]>,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct ScenePose {
+    pub joint_hierarchy: Vec<(String, String)>,
+    pub primitive_skins: BTreeMap<usize, PrimitiveSkin>,
     pub bone_world_positions: BTreeMap<String, [f32; 3]>,
     pub bone_edges: Vec<([f32; 3], [f32; 3])>,
     pub skin_joint_count: usize,
@@ -109,11 +117,11 @@ impl MotionEval {
             Idle => 0.005 * wave, Stride => 0.012 * stride.abs(), ShakeTest => 0.02 * shake, _ => 0.0,
         };
         let arm_angle = match p.pose {
-            TPose => 0.0, APose => 0.80, Idle => 1.33 + 0.035 * wave, Stride => 1.31, ShakeTest => 0.94 + 0.13 * shake,
+            TPose => 0.0, APose => 0.80, Idle => 1.0 + 0.025 * wave, Stride => 1.02, ShakeTest => 0.90 + 0.10 * shake,
         };
         Self {
             h, shake, stride, dip, arm_angle, clavicle_angle: (arm_angle * 0.15).min(0.14),
-            leg_swing: 0.43 * stride, sway: (t - p.hair_drag).sin() * 0.018 - shake * 0.05,
+            leg_swing: 0.32 * stride, sway: (t - p.hair_drag).sin() * 0.018 - shake * 0.05,
             softness: (1.0 - p.hair_stiffness).clamp(0.0, 1.0) * (1.0 - 0.65 * p.hair_drag),
             bounce: (t * 2.0 - 0.6).sin() * 0.009 - shake * 0.021, cloth: p.cloth, jiggle: p.jiggle.clamp(0.0, 1.0),
             wind: p.wind, shoulder_x: p.shoulder_x_norm * h, shoulder_y: p.chin_y_norm * (1365.0 / 1423.0) * h,
@@ -121,17 +129,18 @@ impl MotionEval {
         }
     }
 
-    fn torso_shift(&self, y: f32) -> Vec3 {
-        let w = smooth((y / self.h - 0.2) * 2.0) * self.h;
-        Vec3::new(self.shake * 0.033 * w, self.dip * w, 0.0)
+    fn torso_shift(&self) -> Vec3 { Vec3::new(self.shake * 0.033, self.dip, 0.) * self.h }
+
+    fn shoulder_glide(&self, side: f32) -> Vec3 {
+        Vec3::X * (side * self.h * 0.013 * smooth(self.arm_angle / 0.8))
     }
 
-    fn arm_rot(&self, side: f32) -> Mat3 { Mat3::from_rotation_x(side * self.leg_swing) * Mat3::from_rotation_z(-side * self.arm_angle) }
+    fn arm_rot(&self, side: f32) -> Mat3 { Mat3::from_rotation_x(side * self.stride * 0.46) * Mat3::from_rotation_z(-side * self.arm_angle) }
 
     fn leg_rot(&self, side: f32) -> Mat3 { Mat3::from_rotation_x(-side * self.leg_swing) }
 
     fn hair_disp(&self, y: f32) -> Vec3 {
-        let w = smooth((1.0 - y / self.h) * 6.0) * self.softness * self.h;
+        let w = smooth((1.0 - y / self.h) * 6.0) * self.softness * self.h * 0.25;
         Vec3::new((self.sway + 0.009 * self.wind[0]) * w, 0.0, (self.sway * 0.6 + 0.009 * self.wind[2]) * w)
     }
 
@@ -153,7 +162,7 @@ impl ScenePose {
         Some(Mat4::from_mat3_translation(basis, origin))
     }
 
-    fn insert(&mut self, name: &str, world: Mat4) {
+    pub(crate) fn insert(&mut self, name: &str, world: Mat4) {
         self.bone_world_positions.insert(name.to_owned(), world.w_axis.truncate().to_array());
         self.bone_world_bases.insert(name.to_owned(), Mat3::from_mat4(world));
     }
@@ -180,10 +189,27 @@ impl ScenePose {
         };
         let rest_arm = self.bone_pos(arm_names).unwrap_or(Vec3::new(side * eval.shoulder_x, eval.shoulder_y, 0.0));
         let posed_arm = self.bone_pos(sh_names).map_or(rest_arm, |sh| {
-            sh + Mat3::from_rotation_z(-side * eval.clavicle_angle) * (rest_arm - sh)
-        }) + eval.torso_shift(rest_arm.y);
+            sh + eval.shoulder_glide(side) * 2.75 + Mat3::from_rotation_z(-side * eval.clavicle_angle) * (rest_arm - sh)
+        }) + eval.torso_shift();
         let rest_leg = self.bone_pos(leg_names).unwrap_or(Vec3::new(side * 0.054 * eval.h, 0.56 * eval.h, 0.0));
-        (rest_arm, posed_arm, rest_leg, rest_leg + eval.torso_shift(rest_leg.y))
+        let hip = Vec3::Y * (eval.h * 0.018);
+        let posed_leg = rest_leg + eval.torso_shift() + (eval.leg_rot(side) * hip - hip);
+        (rest_arm, posed_arm, rest_leg, posed_leg)
+    }
+
+    fn cloth_transform(&self, name: &str, p: Vec3, eval: &MotionEval) -> (Vec3, Mat3) {
+        let (chain, _) = name.rsplit_once('_').unwrap_or((name, ""));
+        let root = self.bone_pos(&[&format!("{chain}_0")]).unwrap_or(p);
+        let (pitch, roll) = match chain {
+            "Skirt_F" => (-0.14, 0.), "Skirt_B" => (0.14, 0.),
+            "Skirt_L" => (0., 0.08), "Skirt_R" => (0., -0.08),
+            _ => (0.08, 0.),
+        };
+        let flare = eval.stride * eval.stride;
+        let wind = (eval.sway + 0.008 * eval.wind[0]).clamp(-0.05, 0.05) * eval.cloth;
+        let flutter = (eval.bounce + 0.012 * eval.wind[2]).clamp(-0.03, 0.03) * eval.cloth;
+        let rot = Mat3::from_rotation_x(pitch * flare - flutter) * Mat3::from_rotation_z(roll * flare + wind);
+        (root + eval.torso_shift() + rot * (p - root), rot)
     }
 
     pub fn evaluate_animated_pose(&self, params: PoseMotionParams) -> ScenePose {
@@ -196,15 +222,13 @@ impl ScenePose {
         let (r_arm_r, r_arm_p, r_leg_r, r_leg_p) = self.limb_pivots(eval, -1.0);
         let (l_arm_rot, r_arm_rot, l_leg_rot, r_leg_rot) = (eval.arm_rot(1.0), eval.arm_rot(-1.0), eval.leg_rot(1.0), eval.leg_rot(-1.0));
         let mut out = ScenePose {
-            bone_world_positions: BTreeMap::new(), bone_edges: Vec::with_capacity(self.bone_edges.len()),
-            skin_joint_count: self.skin_joint_count, bone_world_bases: BTreeMap::new(),
+            bone_edges: Vec::with_capacity(self.bone_edges.len()), skin_joint_count: self.skin_joint_count, ..Self::default()
         };
-        let mut endpoints = BTreeMap::new();
+        let mut deltas = BTreeMap::new();
         for (name, &pos_arr) in &self.bone_world_positions {
             let p = Vec3::from(pos_arr);
-            let rest_basis = self.bone_world_bases.get(name).copied().unwrap_or(Mat3::IDENTITY);
             let (new_p, delta_r) = match classify_bone(name) {
-                BoneGroup::Shoulder(s) => (p + eval.torso_shift(p.y), Mat3::from_rotation_z(-s * eval.clavicle_angle)),
+                BoneGroup::Shoulder(s) => (p + eval.torso_shift() + eval.shoulder_glide(s), Mat3::from_rotation_z(-s * eval.clavicle_angle)),
                 BoneGroup::Arm(s) => {
                     let (rp, pp, rot) = if s > 0.0 { (l_arm_r, l_arm_p, l_arm_rot) } else { (r_arm_r, r_arm_p, r_arm_rot) };
                     (pp + rot * (p - rp), rot)
@@ -213,66 +237,96 @@ impl ScenePose {
                     let (rp, pp, rot) = if s > 0.0 { (l_leg_r, l_leg_p, l_leg_rot) } else { (r_leg_r, r_leg_p, r_leg_rot) };
                     (pp + rot * (p - rp), rot)
                 }
-                BoneGroup::Hair => (p + eval.torso_shift(p.y) + eval.hair_disp(p.y), Mat3::IDENTITY),
-                BoneGroup::Cloth => (p + eval.torso_shift(p.y) + eval.cloth_disp(p.x, p.y), Mat3::IDENTITY),
-                BoneGroup::Bust => (p + eval.torso_shift(p.y) + eval.bust_disp(p.y), Mat3::IDENTITY),
+                BoneGroup::Hair => (p + eval.torso_shift() + eval.hair_disp(p.y), Mat3::IDENTITY),
+                BoneGroup::Cloth => self.cloth_transform(name, p, eval),
+                BoneGroup::Bust => (p + eval.torso_shift() + eval.bust_disp(p.y), Mat3::IDENTITY),
                 BoneGroup::Glute => {
                     let w = 0.5 * eval.jiggle * eval.h;
-                    (p + eval.torso_shift(p.y) + Vec3::new(0.0, w * eval.bounce * 0.5, -w * eval.bounce * 0.25), Mat3::IDENTITY)
+                    (p + eval.torso_shift() + Vec3::new(0.0, w * eval.bounce * 0.5, -w * eval.bounce * 0.25), Mat3::IDENTITY)
                 }
-                BoneGroup::Torso => (p + eval.torso_shift(p.y), Mat3::IDENTITY),
+                BoneGroup::Torso => (p + eval.torso_shift(), Mat3::IDENTITY),
             };
-            out.bone_world_positions.insert(name.clone(), new_p.to_array());
-            out.bone_world_bases.insert(name.clone(), delta_r * rest_basis);
-            endpoints.insert(pos_arr.map(f32::to_bits), new_p.to_array());
+            deltas.insert(name.as_str(), Mat4::from_mat3_translation(delta_r, new_p - delta_r * p));
+        }
+        // WHY(invariant): `joint_hierarchy` follows the rest rig in parent-first order. Passive joints inherit the entire parent delta.
+        for (parent, child) in &self.joint_hierarchy {
+            let inherit = match classify_bone(child) {
+                BoneGroup::Torso => true,
+                BoneGroup::Arm(_) => !child.ends_with("UpperArm"),
+                BoneGroup::Leg(_) => !child.ends_with("UpperLeg"),
+                BoneGroup::Cloth => matches!(classify_bone(parent), BoneGroup::Cloth),
+                _ => false,
+            };
+            if inherit {
+                if let Some(&delta) = deltas.get(parent.as_str()) { deltas.insert(child, delta); }
+            }
+        }
+        let mut endpoints = BTreeMap::new();
+        for (name, &position) in &self.bone_world_positions {
+            let world = deltas[name.as_str()] * self.transform(name).unwrap();
+            out.insert(name, world);
+            endpoints.insert(position.map(f32::to_bits), world.w_axis.truncate().to_array());
+        }
+        if self.joint_hierarchy.len() == self.bone_edges.len() {
+            for (a,b) in &self.joint_hierarchy {
+                out.bone_edges.push((out.bone_world_positions[a], out.bone_world_positions[b]));
+            }
+            return out;
         }
         let remap = |pt: [f32; 3]| {
-            endpoints.get(&pt.map(f32::to_bits)).copied().unwrap_or_else(|| (Vec3::from(pt) + eval.torso_shift(pt[1])).to_array())
+            endpoints.get(&pt.map(f32::to_bits)).copied().unwrap_or_else(|| (Vec3::from(pt) + eval.torso_shift()).to_array())
         };
         for &(a, b) in &self.bone_edges { out.bone_edges.push((remap(a), remap(b))); }
         out
     }
 
-    fn skin_transform(&self, posed: &Self, names: &[&str], fallback: impl FnOnce() -> (Vec3, Vec3, Mat3)) -> (Vec3, Vec3, Mat3) {
-        for name in names {
-            if let (Some(rest), Some(active)) = (self.transform(name), posed.transform(name)) {
-                let basis = Mat3::from_mat4(rest);
-                if basis.determinant().abs() > 1e-10 {
-                    return (rest.w_axis.truncate(), active.w_axis.truncate(), Mat3::from_mat4(active) * basis.inverse());
-                }
-            }
+    fn joint_delta(&self, posed: &Self, name: &str) -> Mat4 {
+        match (self.transform(name), posed.transform(name)) {
+            (Some(rest), Some(active)) if rest.determinant().abs() > 1e-10 => active * rest.inverse(),
+            _ => Mat4::IDENTITY,
         }
-        fallback()
     }
 
     pub fn deform_scene(&self, scene: &LoadedGlbScene, params: PoseMotionParams) -> (ScenePose, Vec<Vec<MeshVertex>>) {
         let eval = MotionEval::new(params);
         let posed = self.animated_pose(&eval);
         if eval.is_rest { return (posed, scene.primitives.iter().map(|p| p.vertices.clone()).collect()); }
-        let arm = |side, names: &[&str]| self.skin_transform(&posed, names, || {
-            let (rest, active, _, _) = self.limb_pivots(&eval, side);
-            (rest, active, eval.arm_rot(side))
-        });
-        let leg = |side, names: &[&str]| self.skin_transform(&posed, names, || {
-            let (_, _, rest, active) = self.limb_pivots(&eval, side);
-            (rest, active, eval.leg_rot(side))
-        });
-        let left_arm = arm(1., &["LeftUpperArm", "leftUpperArm"]);
-        let right_arm = arm(-1., &["RightUpperArm", "rightUpperArm"]);
-        let left_leg = leg(1., &["LeftUpperLeg", "leftUpperLeg"]);
-        let right_leg = leg(-1., &["RightUpperLeg", "rightUpperLeg"]);
+        let left = self.limb_pivots(&eval, 1.);
+        let right = self.limb_pivots(&eval, -1.);
         let h = eval.h;
-        let primitives = scene.primitives.iter().map(|prim| {
+        let deltas: BTreeMap<_, _> = self.bone_world_positions.keys().map(|k| (k, self.joint_delta(&posed, k))).collect();
+        let primitives = scene.primitives.iter().enumerate().map(|(i, prim)| {
+            let mut vertices = prim.vertices.clone();
+            if let Some(skin) = self.primitive_skins.get(&i) {
+                let palette: Vec<_> = skin.joint_names.iter().map(|n| deltas.get(n).copied().unwrap_or(Mat4::IDENTITY)).collect();
+                for ((v, joints), weights) in vertices.iter_mut().zip(&skin.joints).zip(&skin.weights) {
+                    let mut blend = Mat4::ZERO;
+                    let mut sum = 0.;
+                    for (&j, &w) in joints.iter().zip(weights) {
+                        if w <= 0. || !w.is_finite() { continue; }
+                        blend += palette.get(j as usize).copied().unwrap_or(Mat4::IDENTITY) * w;
+                        sum += w;
+                    }
+                    if sum <= 0. || !sum.is_finite() { continue; }
+                    let delta = blend * sum.recip();
+                    let rotation = Mat3::from_mat4(delta);
+                    let t = glam::Vec4::from(v.tangent);
+                    v.position = delta.transform_point3(v.position.into()).to_array();
+                    v.normal = (rotation * Vec3::from(v.normal)).normalize_or_zero().to_array();
+                    v.tangent = (rotation * t.truncate()).normalize_or_zero().extend(t.w).to_array();
+                }
+                return vertices;
+            }
+            if !self.primitive_skins.is_empty() { return vertices; }
             let name = scene.materials.get(prim.material_index).map_or("", |mat| mat.name.as_str());
             let hair = name.contains("Hair") || name.contains("hair");
             let skirt = name.contains("Skirt") || name.contains("skirt") || name.contains("Pleat");
             let arm_ok = !hair && !name.contains("Accessory") && !name.contains("Headwear") && !name.starts_with("Face/");
-            let mut vertices = prim.vertices.clone();
             for v in &mut vertices {
-                let (p, n, left) = (Vec3::from(v.position), Vec3::from(v.normal), v.position[0] >= 0.0);
-                let (arm_r, arm_p, arm_rot) = if left { left_arm } else { right_arm };
-                let (leg_r, leg_p, leg_rot) = if left { left_leg } else { right_leg };
-                let base = p + eval.torso_shift(p.y);
+                let (p, n) = (Vec3::from(v.position), Vec3::from(v.normal));
+                let (side, (arm_r, arm_p, leg_r, leg_p)) = if p.x >= 0. { (1., left) } else { (-1., right) };
+                let (arm_rot, leg_rot) = (eval.arm_rot(side), eval.leg_rot(side));
+                let base = p + eval.torso_shift();
                 let arm_weight = smooth(1. + (p.x.abs() - arm_r.x.abs()) / (0.018 * h));
                 let (out_p, rot, weight) = if arm_ok && arm_weight > 0. && (p.y - arm_r.y).abs() < 0.095 * h {
                     (arm_p + arm_rot * (p - arm_r), arm_rot, arm_weight)
@@ -314,42 +368,4 @@ impl DerefMut for LoadedGlbScene {
         if self.materials.is_empty() { self.materials.push(LoadedMaterial::default()); }
         Arc::make_mut(self.materials[0].scene_pose.get_or_insert_with(Arc::default))
     }
-}
-
-pub(crate) fn posed_nodes(doc: &Document) -> (Vec<(Node<'_>, Mat4)>, ScenePose) {
-    let joints: BTreeSet<_> = doc.skins().flat_map(|skin| skin.joints().map(|j| j.index())).collect();
-    let (mut pose, mut nodes, mut worlds) = (ScenePose::default(), Vec::new(), BTreeMap::new());
-    let roots: Vec<_> = if let Some(scene) = doc.default_scene().or_else(|| doc.scenes().next()) {
-        scene.nodes().collect()
-    } else {
-        let children: BTreeSet<_> = doc.nodes().flat_map(|n| n.children().map(|c| c.index())).collect();
-        doc.nodes().filter(|n| !children.contains(&n.index())).collect()
-    };
-    let mut stack: Vec<_> = roots.into_iter().map(|node| (node, Mat4::IDENTITY, None)).collect();
-    stack.reverse();
-    while let Some((node, parent, mut previous)) = stack.pop() {
-        if worlds.contains_key(&node.index()) { continue; }
-        let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
-        let position = world.w_axis.truncate().to_array();
-        worlds.insert(node.index(), world);
-        if let Some(name) = node.name() { pose.insert(name, world); }
-        let joint = joints.contains(&node.index());
-        if joint || (joints.is_empty() && node.name().is_some() && node.mesh().is_none()) {
-            pose.skin_joint_count += usize::from(joint);
-            if let Some(start) = previous { pose.bone_edges.push((start, position)); }
-            previous = Some(position);
-        }
-        let base = stack.len();
-        stack.extend(node.children().map(|child| (child, world, previous)));
-        stack[base..].reverse();
-        nodes.push((node, world));
-    }
-    if let Some(aliases) = doc.extension_value("VRMC_vrm")
-        .and_then(|ext| ext.pointer("/humanoid/humanBones")).and_then(|v| v.as_object())
-    {
-        for (bone, value) in aliases {
-            if let Some(world) = value["node"].as_u64().and_then(|id| worlds.get(&(id as usize))) { pose.insert(bone, *world); }
-        }
-    }
-    (nodes, pose)
 }

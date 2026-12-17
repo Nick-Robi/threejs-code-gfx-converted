@@ -1,17 +1,14 @@
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{fs, path::{Path, PathBuf}};
 use serde_json::json;
 use t2a_types::{CharacterPhysicsIr, ColliderShapeKind, T2aResult, TinyNedoWebGpuPayload, WardrobeZoneManifest};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhysicsScriptBundle {
-    pub unity_physics_setup_cs: String, pub unity_wardrobe_controller_cs: String,
-    pub godot_physics_setup_gd: String, pub ue5_physics_manifest_json: String,
-    pub ue5_physics_import_py: String, pub web_tiny_nedo_runtime_mjs: String,
+    pub unity_physics_setup_cs: String, pub unity_wardrobe_controller_cs: String, pub godot_physics_setup_gd: String,
+    pub ue5_physics_manifest_json: String, pub ue5_physics_import_py: String, pub web_tiny_nedo_runtime_mjs: String,
 }
 fn csharp_verbatim_escape(raw: &str) -> String { raw.replace('"', "\"\"") }
 pub fn render_unity_physics_setup(asset_name: &str, physics: &CharacterPhysicsIr) -> T2aResult<String> {
-    let escaped = csharp_verbatim_escape(&serde_json::to_string(physics)?);
-    let (w, mut rows) = (physics.wind, String::new());
+    let (escaped, w, mut rows) = (csharp_verbatim_escape(&serde_json::to_string(physics)?), physics.wind, String::new());
     for c in &physics.colliders {
         rows.push_str(&format!("            RegisterCollider(\"{}\", {}, new Vector3({}f, {}f, {}f), new Vector3({}f, {}f, {}f), {}f);\n",
             c.bone_name, matches!(c.shape, ColliderShapeKind::Capsule), c.offset[0], c.offset[1], c.offset[2], c.tail[0], c.tail[1], c.tail[2], c.radius));
@@ -20,10 +17,8 @@ pub fn render_unity_physics_setup(asset_name: &str, physics: &CharacterPhysicsIr
         rows.push_str(&format!("            RegisterSpring(\"{}\", {}f, {}f, {}f, {}f, {}f);\n",
             j.bone_name, j.stiffness, j.drag, j.gravity_power, j.hit_radius, ch.wind_scale));
     } }
-    for z in &physics.jiggle_zones {
-        rows.push_str(&format!("            RegisterJiggle(\"{}\", {}f, {}f, {}f, {}f);\n",
-            z.bone_name, z.stiffness, z.damping, z.squash_limit, z.gravity_scale));
-    }
+    for z in &physics.jiggle_zones { rows.push_str(&format!("            RegisterJiggle(\"{}\", {}f, {}f, {}f, {}f);\n",
+            z.bone_name, z.stiffness, z.damping, z.squash_limit, z.gravity_scale)); }
     Ok(format!(r#"using System; using System.Collections.Generic; using UnityEngine;
 namespace Three2Asset.Physics {{
     public sealed class T2A_PhysicsSetup : MonoBehaviour {{
@@ -61,8 +56,7 @@ namespace Three2Asset.Physics {{
 }}"#, wx = w[0], wy = w[1], wz = w[2]))
 }
 pub fn render_unity_wardrobe_controller(asset_name: &str, wardrobe: &WardrobeZoneManifest) -> T2aResult<String> {
-    let escaped = csharp_verbatim_escape(&serde_json::to_string(wardrobe)?);
-    let mut rows = String::new();
+    let (escaped, mut rows) = (csharp_verbatim_escape(&serde_json::to_string(wardrobe)?), String::new());
     for z in &wardrobe.zones {
         rows.push_str(&format!("            new ZoneSlot {{ Slot = \"{}\", MeshName = \"{}\", LayerOrder = {}, Removable = {} }},\n", z.slot, z.mesh_name, z.layer_order, z.removable));
     }
@@ -226,96 +220,90 @@ if __name__ == "__main__": run_physics_setup()
 }
 pub fn render_web_tiny_nedo_runtime(asset_name: &str, physics: &CharacterPhysicsIr, wardrobe: &WardrobeZoneManifest, nedo_payload: Option<&TinyNedoWebGpuPayload>) -> T2aResult<String> {
     let (phys_json, ward_json) = (serde_json::to_string(physics)?, serde_json::to_string(wardrobe)?);
-    let payload_json = serde_json::to_string(&nedo_payload)?; let name = serde_json::to_string(asset_name)?;
+    let (payload_json, name) = (serde_json::to_string(&nedo_payload)?, serde_json::to_string(asset_name)?);
     Ok(format!("export const ASSET_NAME = {name}, T2A_PHYSICS_IR = {phys_json}, T2A_WARDROBE_MANIFEST = {ward_json}, T2A_TINY_NEDO_PAYLOAD = {payload_json};\n{WEB_RUNTIME}"))
 }
-
 const WEB_RUNTIME: &str = r#"export const TINY_NEDO_WGSL = `
-struct Params { dt: f32, clearance: f32, stretchK: f32, damping: f32, particleCount: u32, colliderCount: u32, gravity: vec4<f32>, wind: vec4<f32> }
-struct Collider { pointA: vec4<f32>, pointB: vec4<f32> }
+struct Params { dt: f32, clearance: f32, alpha: f32, keep: f32, particleCount: u32, colliderCount: u32, accel: vec4<f32> }
+struct Collider { pointA: vec4<f32>, pointB: vec4<f32> } struct Edge { rest: f32, lambda: f32 }
 @group(0) @binding(0) var<storage, read> pos_read: array<vec4<f32>>; @group(0) @binding(1) var<storage, read_write> pos_write: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> prevPos: array<vec4<f32>>; @group(0) @binding(3) var<storage, read_write> vel: array<vec4<f32>>;
 @group(0) @binding(4) var<storage, read> edge_offsets: array<u32>; @group(0) @binding(5) var<storage, read> edge_neighbors: array<u32>;
-@group(0) @binding(6) var<storage, read> edge_rest_lens: array<f32>; @group(0) @binding(7) var<storage, read> colliders: array<Collider>;
-@group(0) @binding(8) var<uniform> params: Params;
+@group(0) @binding(6) var<storage, read_write> edge_rest_lens: array<Edge>; @group(0) @binding(7) var<uniform> colliders: array<Collider, 512>;
+@group(0) @binding(8) var<uniform> params: Params; @group(0) @binding(9) var<storage, read> anchor_pos: array<vec4<f32>>;
 @compute @workgroup_size(64) fn integrate(@builtin(global_invocation_id) gid: vec3<u32>) {
   let i = gid.x; if (i >= params.particleCount) { return; } let p = pos_read[i]; prevPos[i] = p;
-  let v = (vel[i].xyz + (params.gravity.xyz + params.wind.xyz) * params.dt) * (1.0 - params.damping);
-  pos_write[i] = vec4<f32>(p.xyz + v * params.dt * p.w, p.w);
+  for (var k = edge_offsets[i]; k < edge_offsets[i+1u]; k++) { edge_rest_lens[k].lambda = 0.0; }
+  pos_write[i] = vec4<f32>(p.xyz + (vel[i].xyz + params.accel.xyz * params.dt) * params.dt * p.w, p.w);
 }
 @compute @workgroup_size(64) fn relax_constraints(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let i = gid.x; if (i >= params.particleCount) { return; } let src = pos_read[i];
-  if (src.w == 0.0) { pos_write[i] = src; return; }
-  var corr = vec3<f32>(0.0); let end = edge_offsets[i+1u];
-  let alpha = (1.0 / clamp(params.stretchK, 1e-6, 1.0) - 1.0) / max(3600.0 * params.dt * params.dt, 1e-8);
+  let i = gid.x; if (i >= params.particleCount) { return; } let src = pos_read[i]; if (src.w == 0.0) { pos_write[i] = src; return; } var p = src.xyz; let end = edge_offsets[i+1u];
   for (var k = edge_offsets[i]; k < end; k++) {
-    let other = pos_read[edge_neighbors[k]]; let d = other.xyz - src.xyz; let dist = max(length(d), 1e-6);
-    corr += d * (src.w * (dist - edge_rest_lens[k]) / (dist * (src.w + other.w + alpha)));
+    let j = edge_neighbors[k]; let other = pos_read[j]; let d = other.xyz - src.xyz; let dist = max(length(d), 1e-8);
+    let omega = 1.6 / f32(max(end - edge_offsets[i], edge_offsets[j+1u] - edge_offsets[j]));
+    let edge = edge_rest_lens[k]; let dl = -omega * (dist - edge.rest + params.alpha * edge.lambda) / (src.w + other.w + params.alpha); edge_rest_lens[k].lambda += dl; p -= d * (src.w * dl / dist);
   }
-  var p = src.xyz + corr / f32(max(1u, end - edge_offsets[i]));
-  for (var c = 0u; c < params.colliderCount; c++) {
-    let col = colliders[c]; let a = col.pointA.xyz; let ab = col.pointB.xyz - a;
-    let t = clamp(dot(p-a, ab) / max(dot(ab, ab), 1e-8), 0.0, col.pointB.w);
-    let center = a + ab*t; let d = p-center; let r = col.pointA.w + params.clearance; let dist = length(d);
-    if (dist < r) { p = center + select(vec3<f32>(0,1,0), d / max(dist,1e-6), dist > 1e-6) * r; }
+  for (var c = 0u; c < params.colliderCount; c++) { let col = colliders[c]; let a = col.pointA.xyz; let ab = col.pointB.xyz - a;
+    let center = a + ab * clamp(dot(p-a, ab) / max(dot(ab, ab), 1e-12), 0.0, col.pointB.w); let d = p-center; let r = col.pointA.w + params.clearance; let dist = length(d);
+    if (dist < r) { p = center + select(vec3<f32>(0,1,0), d / max(dist,1e-8), dist > 1e-8) * r; }
   }
   pos_write[i] = vec4<f32>(p, src.w);
 }
 @compute @workgroup_size(64) fn finalize_vel(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let i = gid.x; if (i >= params.particleCount) { return; } let p = pos_read[i]; pos_write[i] = p;
-  vel[i] = vec4<f32>((p.xyz - prevPos[i].xyz) * max(0.65, 1.0 - params.damping) / max(params.dt, 1e-5), 0.0);
+  let i = gid.x; if (i >= params.particleCount) { return; } let a = anchor_pos[i]; let d = pos_read[i].xyz - a.xyz;
+  let r = min(0.002, params.clearance * 0.5); let p = a.xyz + d * (r * inverseSqrt(max(r*r + dot(d,d), 1e-16)));
+  pos_write[i] = vec4<f32>(p, a.w); vel[i] = vec4<f32>((p - prevPos[i].xyz) * (params.keep / params.dt), 0.0);
 }`;
+function parameters(payload,dt,wind) {
+  const [weight,,stretch,damp] = payload.fabricParams, h = dt/2, accel = wind.map(v => v*(1.1-0.5*weight)); accel[1] -= 9.81*(0.65+0.55*weight);
+  return {h, accel, alpha:(1-stretch)*1e-5/(h*h), keep:Math.sqrt(1-damp), clearance:payload.clearanceM ?? 0.004};
+}
 export function createTinyNedoWebGpuDispatcher(device, payload = T2A_TINY_NEDO_PAYLOAD) {
   if (!device || !payload?.particles?.length) throw new Error("WebGPU device and TinyNedo payload required");
-  const { particles, stretchEdges, restEdgeLengths, colliders, fabricParams } = payload, n = particles.length, pins = new Set(payload.pins);
+  const { particles, stretchEdges, restEdgeLengths, colliders } = payload, n = particles.length, pins = new Set(payload.pins);
   const positions = new Float32Array(particles.flatMap((p,i) => [...p, pins.has(i) ? 0 : 1])), offsets = new Uint32Array(n+1);
-  for (const [a,b] of stretchEdges) { offsets[a+1]++; offsets[b+1]++; }
-  for (let i=1; i<=n; i++) offsets[i] += offsets[i-1];
-  const cursor = offsets.slice(), neighbors = new Uint32Array(offsets[n]), lengths = new Float32Array(offsets[n]);
-  stretchEdges.forEach(([a,b],i) => { const u = cursor[a]++, v = cursor[b]++; neighbors[u] = b; neighbors[v] = a; lengths[u] = lengths[v] = restEdgeLengths[i]; });
-  const cols = new Float32Array(colliders.flatMap(c => [...c.pointA, c.radius, ...c.pointB, Number(c.shape === "capsule")]));
+  for (const [a,b] of stretchEdges) { offsets[a+1]++; offsets[b+1]++; } for (let i=1; i<=n; i++) offsets[i] += offsets[i-1];
+  const cursor = offsets.slice(), neighbors = new Uint32Array(offsets[n]), lengths = new Float32Array(offsets[n]*2);
+  stretchEdges.forEach(([a,b],i) => { const u = cursor[a]++, v = cursor[b]++; neighbors[u] = b; neighbors[v] = a; lengths[2*u] = lengths[2*v] = restEdgeLengths[i]; });
+  const cols = new Float32Array(512*8); cols.set(colliders.flatMap(c => [...c.pointA, c.radius, ...c.pointB, Number(c.shape === "capsule")]));
   const buffer = (data, usage=0x8c) => { const b = device.createBuffer({ size: Math.max(32,data.byteLength), usage }); if(data.byteLength) device.queue.writeBuffer(b,0,data); return b; };
-  const bufA = buffer(positions), bufB = buffer(positions), velBuffer = buffer(new Float32Array(n*4)), params = buffer(new Float32Array(16),0x48);
-  const shared = [buffer(positions),velBuffer,buffer(offsets),buffer(neighbors),buffer(lengths),buffer(cols),params];
-  const module = device.createShaderModule({code:TINY_NEDO_WGSL}), types = ["read-only-storage","storage","storage","storage",...Array(4).fill("read-only-storage"),"uniform"];
+  const bufA = buffer(positions), bufB = buffer(positions), velBuffer = buffer(new Float32Array(n*4)), params = buffer(new Float32Array(12),0x48);
+  const shared = [buffer(positions),velBuffer,buffer(offsets),buffer(neighbors),buffer(lengths),buffer(cols,0x48),params,buffer(positions)];
+  const module = device.createShaderModule({code:TINY_NEDO_WGSL}), read = "read-only-storage", types = [read,"storage","storage","storage",read,read,"storage","uniform","uniform",read];
   const bgl = device.createBindGroupLayout({entries:types.map((type,binding) => ({binding,visibility:4,buffer:{type}}))}), layout = device.createPipelineLayout({bindGroupLayouts:[bgl]});
   const [integrate,relax,finish] = ["integrate","relax_constraints","finalize_vel"].map(entryPoint => device.createComputePipeline({layout,compute:{module,entryPoint}}));
   const bind = (a,b) => device.createBindGroup({layout:bgl,entries:[a,b,...shared].map((buffer,binding) => ({binding,resource:{buffer}}))});
-  const bgAtoB = bind(bufA,bufB), bgBtoA = bind(bufB,bufA);
+  const bgAtoB = bind(bufA,bufB), bgBtoA = bind(bufB,bufA), iterations = 2*Math.ceil(Math.max(48,payload.iterations || 0)/2);
   return { posBuffer:bufA, velBuffer, dispatch(dt=1/60, wind=T2A_PHYSICS_IR.wind) {
-    const data = new Float32Array(16); data.set([dt,payload.clearanceM ?? 0.004,fabricParams[2],fabricParams[3]]);
-    new Uint32Array(data.buffer).set([n,colliders.length],4); data.set([0,-9.81,0,0,...wind],8); device.queue.writeBuffer(params,0,data);
+    if (!(dt > 0)) return; const {h,clearance,alpha,keep,accel} = parameters(payload,dt,wind), data = new Float32Array(12);
+    data.set([h,clearance,alpha,keep]); new Uint32Array(data.buffer).set([n,colliders.length],4); data.set(accel,8); device.queue.writeBuffer(params,0,data);
     const enc = device.createCommandEncoder(), run = (pipe,bg) => { const pass = enc.beginComputePass(); pass.setPipeline(pipe); pass.setBindGroup(0,bg); pass.dispatchWorkgroups(Math.ceil(n/64)); pass.end(); };
-    run(integrate,bgAtoB); let bg = bgBtoA;
-    for (let it=0; it<Math.max(2,payload.iterations || 6); it++) { run(relax,bg); bg = bg === bgAtoB ? bgBtoA : bgAtoB; }
-    run(finish,bg); device.queue.submit([enc.finish()]);
+    for (let s=0;s<2;s++) { run(integrate,bgAtoB); for (let it=0; it<iterations; it++) run(relax,it%2 ? bgAtoB : bgBtoA); run(finish,bgBtoA); }
+    device.queue.submit([enc.finish()]);
   }, destroy() { [bufA,bufB,...shared].forEach(b => b.destroy()); } };
 }
 function walkNodes(root, fn) { if (!root) return; if (typeof root.traverse === "function") { root.traverse(fn); return; } fn(root); if (Array.isArray(root.children)) for (const c of root.children) walkNodes(c, fn); }
 function nearestRest(points) {
   const grid = new Map(), cell = p => p.map(x => Math.floor(x/0.02));
   points.forEach((p,i) => { const key = cell(p).join(); if (!grid.has(key)) grid.set(key,[]); grid.get(key).push(i); });
-  return p => {
-    const [x,y,z] = cell(p); let best = -1, dist = Infinity;
+  return p => { const [x,y,z] = cell(p); let best = -1, dist = Infinity;
     const check = i => { const q = points[i], d = (p[0]-q[0])**2 + (p[1]-q[1])**2 + (p[2]-q[2])**2; if (d < dist || (d === dist && i < best)) { best = i; dist = d; } };
     for (let a=x-1;a<=x+1;a++) for (let b=y-1;b<=y+1;b++) for (let c=z-1;c<=z+1;c++) grid.get([a,b,c].join())?.forEach(check);
-    if (dist >= 0.02**2) for (let i=0;i<points.length;i++) check(i);
-    return best;
+    if (dist >= 0.02**2) for (let i=0;i<points.length;i++) check(i); return best;
   };
 }
 const cleanName = name => (name ?? "").trim().toLowerCase().replace(/_mesh$/, "");
 export class TinyNedoClothRuntime {
   constructor(payload = T2A_TINY_NEDO_PAYLOAD, target = null) {
     this.payload = payload; this.pos = payload?.particles.map(p => [...p]) ?? []; this.vel = this.pos.map(() => [0,0,0]); this.pins = new Set(payload?.pins);
-    this.bindMesh(target);
+    this.anchorPos = this.pos.map(p => p.slice()); this.prev = this.pos.map(p => p.slice()); this.lambda = new Float64Array(payload?.stretchEdges?.length ?? 0); this.free = this.pos.map((_,i) => +!this.pins.has(i)); this.bindMesh(target);
   }
   bindMesh(root) {
     this.root = root; this.boundMesh = this.vertexMap = null; this.boundMeshes = []; this.bindings = [];
     const payload = this.payload; if (!root || !this.pos.length) return null; root.updateMatrixWorld?.(true);
     const restPts = payload.restParticles?.length === payload.particleCount ? payload.restParticles : payload.particles;
     const nearest = nearestRest(restPts), names = payload.garmentMeshes?.length ? payload.garmentMeshes : [payload.meshName];
-    walkNodes(root, mesh => {
-      if (!mesh.isMesh || !mesh.geometry?.attributes.position) return;
+    walkNodes(root, mesh => { if (!mesh.isMesh || !mesh.geometry?.attributes.position) return;
       const node = /^mesh_\d+(?:_instance_\d+)?$|^$/.test(mesh.name) ? mesh.parent : mesh;
       const name = names.find(n => cleanName(n) && cleanName(n) === cleanName(node?.userData?.name ?? node?.name)); if (!name) return;
       if (mesh.geometry.clone) mesh.geometry = mesh.geometry.clone();
@@ -336,17 +324,29 @@ export class TinyNedoClothRuntime {
       const pos = mesh.geometry.attributes.position, inv = mesh.matrixWorld?.clone().invert();
       map.forEach((id,i) => { const p = this.pos[id]; if (vec) { vec.fromArray(p).applyMatrix4(inv); pos.setXYZ(i,vec.x,vec.y,vec.z); } else pos.array.set(p,i*3); });
       pos.needsUpdate = true; mesh.geometry.computeVertexNormals?.(); count += map.length;
-    }
-    return count;
+    } return count;
   }
   step(dt = 1 / 60, wind = T2A_PHYSICS_IR.wind, target = this.root) {
-    if (!this.payload) return this.pos; const [weight, , stretch, damp] = this.payload.fabricParams, prev = this.pos.map((p) => [p[0], p[1], p[2]]);
-    for (let i = 0; i < this.pos.length; i++) if (!this.pins.has(i)) { this.pos[i][0] += this.vel[i][0] * dt + wind[0] * (1.1 - 0.5 * weight) * dt * dt; this.pos[i][1] += this.vel[i][1] * dt - 9.81 * (0.65 + 0.55 * weight) * dt * dt; this.pos[i][2] += this.vel[i][2] * dt + wind[2] * (1.1 - 0.5 * weight) * dt * dt; }
-    for (let it = 0; it < Math.max(2, this.payload.iterations || 6); it++) {
-      for (let e = 0; e < this.payload.stretchEdges.length; e++) { const [a, b] = this.payload.stretchEdges[e], rest = this.payload.restEdgeLengths[e], dx = this.pos[b][0] - this.pos[a][0], dy = this.pos[b][1] - this.pos[a][1], dz = this.pos[b][2] - this.pos[a][2], d = Math.hypot(dx, dy, dz) || 1e-6, corr = 0.35 * stretch * (d - rest) / d; if (!this.pins.has(a)) { this.pos[a][0] += dx * corr; this.pos[a][1] += dy * corr; this.pos[a][2] += dz * corr; } if (!this.pins.has(b)) { this.pos[b][0] -= dx * corr; this.pos[b][1] -= dy * corr; this.pos[b][2] -= dz * corr; } }
-      for (let i = 0; i < this.pos.length; i++) if (!this.pins.has(i)) for (const c of this.payload.colliders) { const [ax, ay, az] = c.pointA, abx = c.pointB[0] - ax, aby = c.pointB[1] - ay, abz = c.pointB[2] - az, ab2 = abx * abx + aby * aby + abz * abz, t = c.shape === "capsule" && ab2 > 1e-12 ? Math.max(0, Math.min(1, ((this.pos[i][0] - ax) * abx + (this.pos[i][1] - ay) * aby + (this.pos[i][2] - az) * abz) / ab2)) : 0, cx = ax + abx * t, cy = ay + aby * t, cz = az + abz * t, dx = this.pos[i][0] - cx, dy = this.pos[i][1] - cy, dz = this.pos[i][2] - cz, dist = Math.hypot(dx, dy, dz) || 1e-6, minR = c.radius + this.payload.clearanceM; if (dist < minR) { this.pos[i][0] = cx + (dx / dist) * minR; this.pos[i][1] = cy + (dy / dist) * minR; this.pos[i][2] = cz + (dz / dist) * minR; } }
+    if (!this.payload || !(dt > 0)) return this.pos;
+    const {h,accel,alpha,keep,clearance} = parameters(this.payload,dt,wind), radius = Math.min(0.002,clearance*0.5);
+    const {pos,prev,vel,anchorPos,lambda,free} = this, {stretchEdges,restEdgeLengths,colliders,iterations} = this.payload;
+    for (let s=0;s<2;s++) { lambda.fill(0);
+      for (let i=0;i<pos.length;i++) if (free[i]) for (let k=0;k<3;k++) { prev[i][k] = pos[i][k]; pos[i][k] += (vel[i][k]+accel[k]*h)*h; }
+      for (let it=0;it<Math.max(20,iterations || 0);it++) {
+        for (let e=0;e<stretchEdges.length;e++) {
+          const [a,b] = stretchEdges[e], u = pos[a], v = pos[b], w = free[a]+free[b];
+          const dx = v[0]-u[0], dy = v[1]-u[1], dz = v[2]-u[2], d = Math.sqrt(dx*dx+dy*dy+dz*dz); if (!w || d < 1e-8) continue;
+          const dl = -(d-restEdgeLengths[e]+alpha*lambda[e])/(w+alpha); lambda[e] += dl;
+          for (let k=0;k<3;k++) { const c = (v[k]-u[k])*dl/d; u[k] -= free[a]*c; v[k] += free[b]*c; } }
+        for (let i=0;i<pos.length;i++) if (free[i]) for (const c of colliders) {
+          const p = pos[i], a = c.pointA, x = c.pointB[0]-a[0], y = c.pointB[1]-a[1], z = c.pointB[2]-a[2];
+          const t = c.shape === "capsule" ? Math.min(1,Math.max(0,((p[0]-a[0])*x+(p[1]-a[1])*y+(p[2]-a[2])*z)/Math.max(x*x+y*y+z*z,1e-12))) : 0;
+          const dx = p[0]-a[0]-x*t, dy = p[1]-a[1]-y*t, dz = p[2]-a[2]-z*t, d = Math.sqrt(dx*dx+dy*dy+dz*dz), r = c.radius+clearance;
+          if (d < r) { const f = d > 1e-8 ? r/d-1 : 0; p[0] += dx*f; p[1] += d > 1e-8 ? dy*f : r; p[2] += dz*f; }
+        } }
+      for (let i=0;i<pos.length;i++) if (free[i]) { const p = pos[i], a = anchorPos[i], scale = radius/Math.hypot(radius,p[0]-a[0],p[1]-a[1],p[2]-a[2]) || 0;
+        for (let k=0;k<3;k++) { p[k] = a[k]+(p[k]-a[k])*scale; vel[i][k] = (p[k]-prev[i][k])*keep/h; } }
     }
-    const keep = Math.max(0.65, 1.0 - damp); for (let i = 0; i < this.pos.length; i++) if (!this.pins.has(i)) this.vel[i] = [(this.pos[i][0] - prev[i][0]) / dt * keep, (this.pos[i][1] - prev[i][1]) / dt * keep, (this.pos[i][2] - prev[i][2]) / dt * keep];
     if (target) this.applyToMesh(target); return this.pos;
   }
 }

@@ -48,7 +48,8 @@ pub use flagship_glb_qa::{
 pub use flagship_pipeline::{
     build_character_physics_for_spec, compose_calibrated_turnaround_for_glb,
     compose_calibrated_turnaround_for_spec, compose_turnaround_from_dir, parse_cloth_preset,
-    run_flagship_pipeline, run_nedo_drape_for_spec, simulate_nedo_cloth,
+    decode_and_validate_png, run_flagship_pipeline, run_nedo_drape_for_spec, simulate_nedo_cloth,
+    simulate_nedo_cloth_for_spec,
     write_nedo_drape_artifacts, FlagshipRunReport, FlagshipRunRequest, NedoDrapeOutcome,
     TurnaroundComposeRequest, TurnaroundComposeResult,
 };

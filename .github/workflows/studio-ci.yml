@@ -43,10 +43,13 @@ jobs:
       - name: Run anti-slop architecture linter
         run: python tools/rehab/anti_slop_lint.py --repo .
 
+      - name: Audit defect prevention rules
+        run: python -IB tools/rehab/verify_changes.py --audit-defects
+
       - name: Run Python governance unit suites
         run: |
-          python -m pip install --quiet numpy
-          python -m unittest discover -s scripts -p "test_*.py" -v
+          python -m pip install --quiet numpy PyYAML
+          python -IB -m unittest discover -s scripts -p "test_*.py" -v
 
       - name: Test Unity worker
         run: python -m unittest discover -s product/workers/unity/tests -v
@@ -86,13 +89,23 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Run Windows governance & test suite
-        run: |
-          python -m pip install --quiet numpy
-          python scripts/check_repository.py
-          python tools/rehab/anti_slop_lint.py --repo .
-          python -m unittest discover -s scripts -p "test_*.py" -v
-          node --test scripts/test_comment_rules.mjs
+      - name: Verify repository governance
+        run: python scripts/check_repository.py
+
+      - name: Run anti-slop architecture linter
+        run: python tools/rehab/anti_slop_lint.py --repo .
+
+      - name: Audit defect prevention rules
+        run: python -IB tools/rehab/verify_changes.py --audit-defects
+
+      - name: Install Python test dependencies
+        run: python -m pip install --quiet numpy PyYAML
+
+      - name: Run Python governance unit suites
+        run: python -IB -m unittest discover -s scripts -p "test_*.py" -v
+
+      - name: Run comment-rule tests
+        run: node --test scripts/test_comment_rules.mjs
 
   translation-tests:
     name: Translation regressions (linux)
@@ -132,7 +145,10 @@ jobs:
           node --test --test-isolation=none product/sandbox-js/tests/*.test.mjs
 
       - name: Set up Rust
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --no-self-update
+
+      - name: Run strict Clippy lint across workspace
+        run: cargo clippy --locked --workspace --lib --bins --no-deps -- -D warnings
 
       - name: Test skin binding and moving parts
         run: cargo test --locked -p t2a-export --test skin_binding --test moving_parts

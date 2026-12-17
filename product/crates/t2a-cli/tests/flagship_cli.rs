@@ -15,32 +15,12 @@ fn temp_dir(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!("t2a-cli-flagship-{tag}-{}-{ts}", std::process::id()))
 }
 
-fn minimal_rgb_png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
-    let crc32 = |data: &[u8]| -> u32 {
-        let mut c = 0xFFFF_FFFFu32;
-        for &b in data { c ^= u32::from(b); for _ in 0..8 { c = if (c & 1) != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 }; } }
-        !c
-    };
-    let chunk = |out: &mut Vec<u8>, tag: &[u8; 4], data: &[u8]| {
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        let start = out.len();
-        out.extend_from_slice(tag); out.extend_from_slice(data);
-        out.extend_from_slice(&crc32(&out[start..]).to_be_bytes());
-    };
-    let mut raw = Vec::with_capacity((h as usize) * (1 + (w as usize) * 3));
-    for _ in 0..h { raw.extend_from_slice(&[0]); for _ in 0..w { raw.extend_from_slice(&rgb); } }
-    let (mut s1, mut s2) = (1u32, 0u32);
-    for &b in &raw { s1 = (s1 + u32::from(b)) % 65521; s2 = (s2 + s1) % 65521; }
-    let (len, nlen) = (raw.len() as u16, !(raw.len() as u16));
-    let mut zlib = vec![0x78, 0x01, 0x01];
-    zlib.extend_from_slice(&len.to_le_bytes()); zlib.extend_from_slice(&nlen.to_le_bytes());
-    zlib.extend_from_slice(&raw); zlib.extend_from_slice(&((s2 << 16) | s1).to_be_bytes());
-    let mut ihdr = Vec::with_capacity(13);
-    ihdr.extend_from_slice(&w.to_be_bytes()); ihdr.extend_from_slice(&h.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
-    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-    chunk(&mut png, b"IHDR", &ihdr); chunk(&mut png, b"IDAT", &zlib); chunk(&mut png, b"IEND", &[]);
-    png
+const PNG: &[u8] = include_bytes!("../../../../assets/icons/icon-16.png");
+const PAIR: &str = "t2a_studio_pair";
+const COMMAND: &str = "t2a_studio_command";
+
+fn tool_request(name: &str, arguments: Value) -> Value {
+    json!({"jsonrpc":"2.0", "id":1, "method":"tools/call", "params":{"name":name,"arguments":arguments}})
 }
 
 fn rpc_roundtrip(stdin: &mut impl Write, stdout: &mut impl BufRead, req: Value) -> Value {
@@ -56,7 +36,7 @@ fn rpc_roundtrip(stdin: &mut impl Write, stdout: &mut impl BufRead, req: Value) 
 fn cli_mcp_stdio_flagship_and_nedo() {
     let data_dir = temp_dir("mcp");
     let mut child = Command::new(bin()).args(["mcp", "--data-dir", &data_dir.to_string_lossy()])
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn mcp");
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().expect("spawn mcp");
     let mut stdin = child.stdin.take().expect("stdin");
     let mut stdout = BufReader::new(child.stdout.take().expect("stdout"));
 
@@ -83,10 +63,65 @@ fn cli_mcp_stdio_flagship_and_nedo() {
     }));
     assert_eq!((nedo["result"]["isError"].as_bool(), nedo["result"]["structuredContent"]["penetrations"].as_u64()), (Some(false), Some(0)));
     assert!(nedo["result"]["structuredContent"]["payload"]["particleCount"].as_u64().unwrap_or(0) > 0);
+    let fake = [b"\x89PNG\r\n\x1a\n".as_slice(), &[0; 25]].concat();
+    let sheet = data_dir.join("sheet.png");
+    for (bytes, valid) in [(fake.as_slice(), false), (PNG, true)] {
+        for i in 0..4 { fs::write(data_dir.join(format!("view_{i:02}.png")), bytes).unwrap(); }
+        for compose in [false, true] {
+            let mut args = json!({"viewsDir":data_dir});
+            if compose { args["outputPng"] = json!(sheet); }
+            let response = rpc_roundtrip(&mut stdin, &mut stdout, tool_request("t2a_render_turnaround", args));
+            assert_eq!(response["result"]["isError"], !valid, "compose={compose}, valid={valid}");
+            assert_eq!(sheet.exists(), compose && valid);
+            if valid { assert_eq!(response["result"]["structuredContent"]["capturedViews"].as_array().unwrap().len(), 4); }
+        }
+    }
 
     drop(stdin);
     assert!(child.wait().expect("wait").success());
     let _ = fs::remove_dir_all(&data_dir);
+}
+
+#[test]
+fn cli_mcp_nedo_uses_exported_character_specs() {
+    let data_dir = temp_dir("nedo-specs");
+    let mut child = Command::new(bin()).args(["mcp", "--data-dir"]).arg(&data_dir)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let slacks = json!(["slacksL", "slacksR"]);
+    for (name, prompt, particles, meshes) in [
+        ("vanguard", "anime vanguard heroine", 1408, json!(["asymmetric_pleated_skirt"])),
+        ("swapped", "anime character twin tails wearing blazer cape slacks and sneakers with thigh pouch", 1680, slacks.clone()),
+        ("atelier", "realistic atelier character", 1680, slacks),
+    ] {
+        let dir = data_dir.join(name);
+        let output = Command::new(bin()).args(["flagship", "--prompt", prompt, "--code-only", "--out"]).arg(&dir).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let read_json = |path: &str| serde_json::from_slice::<Value>(&fs::read(dir.join(path)).unwrap()).unwrap();
+        let args = json!({"spec":read_json("spec.json"), "steps":28, "outDir":dir});
+        let reply = rpc_roundtrip(&mut stdin, &mut stdout, tool_request("t2a_run_nedo_cloth", args));
+        let report = &reply["result"]["structuredContent"];
+        assert_eq!(reply["result"]["isError"], false, "{name}: {}", report["error"]);
+        let saved = read_json("physics/nedo_report.json");
+        let payload = read_json("physics/tiny_nedo_webgpu.json");
+        for result in [report, &saved] {
+            assert_eq!(result["steps"], 28);
+            assert_eq!(result["particleCount"], particles, "{name}");
+            assert_eq!(result["bodyTriangleIntersections"], 0);
+            assert_eq!(result["interLayerIntersections"], 0);
+            let stretch = result["meanRelativeEdgeStretch"].as_f64().unwrap();
+            assert!(stretch > 0.0 && stretch < 0.01, "{name}: {stretch}");
+        }
+        for data in [&report["payload"], &saved["payload"], &payload] {
+            assert_eq!(data["garmentMeshes"], meshes);
+            assert_eq!(data["particleCount"], particles);
+            assert_eq!(data["particles"].as_array().unwrap().len(), particles);
+        }
+    }
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+    fs::remove_dir_all(data_dir).unwrap();
 }
 
 #[test]
@@ -119,9 +154,8 @@ fn cli_turnaround_rejects_empty_and_composes_calibrated_png() {
     ]).output().expect("run turnaround empty");
     assert!(!fail_empty.status.success(), "empty viewsDir must fail");
 
-    let png = minimal_rgb_png(8, 8, [120, 180, 90]);
     for name in ["view_00.png", "view_01.png", "view_02.png", "view_03.png", "view_04.png", "view_06.png", "view_07.png", "view_08.png"] {
-        fs::write(views_dir.join(name), &png).expect("write view");
+        fs::write(views_dir.join(name), PNG).expect("write view");
     }
     let output = Command::new(bin()).args([
         "turnaround", "--views-dir", &views_dir.to_string_lossy(), "--out", &out_png.to_string_lossy(),
@@ -140,81 +174,115 @@ fn cli_mcp_forwards_studio_commands_over_tcp_with_mutual_hmac() {
     let secret = "T2A-ABCD-1234";
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock studio");
     let addr = listener.local_addr().expect("local addr");
-    let server = thread::spawn(move || {
-        for idx in 0..3 {
-            let (mut stream, _) = listener.accept().expect("accept");
-            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-            let mut line = String::new();
-            reader.read_line(&mut line).expect("read req");
-            let req: Value = serde_json::from_str(line.trim()).expect("parse req");
-            let reply = match (idx, req["tool"].as_str()) {
-                (0, Some("t2a_studio_pair")) => {
-                    assert!(req["arguments"].get("code").is_none(), "plaintext code leaked over TCP!");
-                    let nonce = req["arguments"]["nonce"].as_str().expect("nonce");
-                    let got = req["arguments"]["proofHex"].as_str().expect("proofHex");
-                    assert_eq!(got, compute_role_proof(secret, BridgeRole::Bridge, nonce));
-                    let studio_proof = compute_role_proof(secret, BridgeRole::Studio, nonce);
-                    json!({ "result": { "paired": true, "sessionId": "sid-native-42", "studioProofHex": studio_proof } })
-                }
-                (1, Some("t2a_studio_command")) => json!({ "result": { "ok": true, "sessionId": req["arguments"]["sessionId"] } }),
-                (2, Some("t2a_studio_pair")) => {
-                    assert!(req["arguments"].get("code").is_none(), "plaintext code leaked over TCP!");
-                    json!({ "result": { "paired": true, "sessionId": "sid-bad", "studioProofHex": "ff".repeat(32) } })
-                }
-                _ => json!({ "error": "unexpected tool" }),
-            };
-            writeln!(stream, "{reply}").expect("write studio resp");
-        }
+    let server = thread::spawn(move || loop {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        let req: Value = serde_json::from_str(&line).unwrap();
+        let args = &req["arguments"];
+        assert!(args.get("code").is_none(), "plaintext code leaked over TCP");
+        let forged = args["nonce"] == "forged-nonce";
+        let reply = match (req["tool"].as_str().unwrap(), args["action"].as_str().unwrap()) {
+            (PAIR, "pair") => {
+                let nonce = args["nonce"].as_str().unwrap();
+                assert_eq!(args["proofHex"], compute_role_proof(secret, BridgeRole::Bridge, nonce));
+                let proof = if forged { "ff".repeat(32) } else { compute_role_proof(secret, BridgeRole::Studio, nonce) };
+                json!({"result":{"paired":true, "sessionId":"sid-native-42", "studioProofHex":proof}})
+            }
+            (PAIR, "status") => {
+                assert_eq!(args, &json!({"action":"status"}));
+                json!({"result":{"paired":true, "permission":"control"}})
+            }
+            (COMMAND, "inspect") => {
+                assert_eq!(args["sessionId"], "sid-native-42");
+                json!({"result":{"ok":true}})
+            }
+            (PAIR | COMMAND, "disconnect") => {
+                assert!(args["sessionId"].as_str().is_some_and(|s| !s.trim().is_empty()), "missing forwarded sessionId");
+                if args["sessionId"] == "sid-native-42" { json!({"result":{"paired":false}}) } else { json!({"error":"wrong session"}) }
+            }
+            _ => panic!("unexpected Studio request"),
+        };
+        writeln!(stream, "{reply}").unwrap();
+        if forged { break; }
     });
-
     let data_dir = temp_dir("mcp-tcp");
-    let mut child = Command::new(bin()).args(["mcp", "--data-dir", &data_dir.to_string_lossy()])
-        .env("T2A_STUDIO_TCP_ADDR", addr.to_string())
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn mcp");
-    let mut stdin = child.stdin.take().expect("stdin");
-    let mut stdout = BufReader::new(child.stdout.take().expect("stdout"));
-
-    let plaintext = rpc_roundtrip(&mut stdin, &mut stdout, json!({
-        "jsonrpc": "2.0", "id": 0, "method": "tools/call",
-        "params": { "name": "t2a_studio_pair", "arguments": { "action": "pair", "code": secret } }
-    }));
-    assert_eq!(plaintext["result"]["isError"], true, "MCP must reject plaintext pairing codes");
-    let request = |id: u32, nonce: &str| json!({
-        "jsonrpc": "2.0", "id": id, "method": "tools/call",
-        "params": { "name": "t2a_studio_pair", "arguments": {
-            "action": "pair", "nonce": nonce, "proofHex": compute_role_proof(secret, BridgeRole::Bridge, nonce)
-        } }
-    });
-    let verified_session = |reply: &Value, nonce: &str| {
-        let data = &reply["result"]["structuredContent"];
-        assert_eq!(reply["result"]["isError"], false);
+    let mut child = Command::new(bin()).args(["mcp", "--data-dir"]).arg(&data_dir).env("T2A_STUDIO_TCP_ADDR", addr.to_string())
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut call = |tool, args| rpc_roundtrip(&mut stdin, &mut stdout, tool_request(tool, args))["result"].take();
+    assert_eq!(call(PAIR, json!({"action":"pair","code":secret}))["isError"], true);
+    let proof = |nonce| json!({"action":"pair","nonce":nonce,"proofHex":compute_role_proof(secret, BridgeRole::Bridge, nonce)});
+    let verified_session = |reply: Value, nonce: &str| {
+        let data = &reply["structuredContent"];
+        assert_eq!(reply["isError"], false);
         assert_eq!(data["paired"], true);
-        let proof = data["studioProofHex"].as_str().expect("studioProofHex");
-        (proof == compute_role_proof(secret, BridgeRole::Studio, nonce)).then(|| data["sessionId"].clone())
+        (data["studioProofHex"].as_str().unwrap() == compute_role_proof(secret, BridgeRole::Studio, nonce)).then(|| data["sessionId"].clone())
     };
-    let nonce = "cli-pair-nonce-01";
-    let pair = rpc_roundtrip(&mut stdin, &mut stdout, request(1, nonce));
-    let sid = verified_session(&pair, nonce).expect("valid studio proof");
+    let sid = verified_session(call(PAIR, proof("cli-nonce")), "cli-nonce").unwrap();
     assert_eq!(sid, "sid-native-42");
-
-    let missing_sid = rpc_roundtrip(&mut stdin, &mut stdout, json!({
-        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-        "params": { "name": "t2a_studio_control", "arguments": { "action": "inspect" } }
-    }));
-    assert_eq!(missing_sid["result"]["isError"], true);
-
-    let cmd = rpc_roundtrip(&mut stdin, &mut stdout, json!({
-        "jsonrpc": "2.0", "id": 3, "method": "tools/call",
-        "params": { "name": "t2a_studio_command", "arguments": { "sessionId": sid, "action": "inspect" } }
-    }));
-    assert_eq!((cmd["result"]["isError"].as_bool(), cmd["result"]["structuredContent"]["ok"].as_bool()), (Some(false), Some(true)));
-
-    let fresh = "cli-pair-nonce-02";
-    let forged = rpc_roundtrip(&mut stdin, &mut stdout, request(4, fresh));
-    assert!(verified_session(&forged, fresh).is_none(), "client must reject forged studioProofHex");
-
+    assert_eq!(call("t2a_studio_control", json!({"action":"inspect"}))["isError"], true);
+    assert_eq!(call(COMMAND, json!({"action":"inspect","sessionId":sid}))["structuredContent"]["ok"], true);
+    assert_eq!(call(PAIR, json!({"action":"status","sessionId":sid}))["structuredContent"]["permission"], "control");
+    for tool in [PAIR, COMMAND] {
+        assert_eq!(call(tool, json!({"action":"disconnect"}))["isError"], true);
+        assert_eq!(call(tool, json!({"action":"disconnect","sessionId":" "}))["isError"], true);
+        assert_eq!(call(tool, json!({"action":"disconnect","sessionId":"incorrect"}))["isError"], true);
+        assert_eq!(call(tool, json!({"action":"disconnect","sessionId":sid}))["structuredContent"]["paired"], false);
+    }
+    assert!(verified_session(call(PAIR, proof("forged-nonce")), "forged-nonce").is_none());
     drop(stdin);
-    assert!(child.wait().expect("wait").success());
-    server.join().expect("mock studio join");
+    assert!(child.wait().unwrap().success());
+    server.join().unwrap();
     let _ = fs::remove_dir_all(&data_dir);
+}
+
+async fn studio_call(srv: &t2a_server::RunningServer, route: &str, args: Value, success: bool) -> Value {
+    if !route.starts_with('/') {
+        let input = format!("{}\n", tool_request(route, args));
+        let mut output = Vec::new();
+        t2a_server::run_mcp_stdio_io(srv.state.clone(), input.as_bytes(), &mut output).await.unwrap();
+        let response: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(response["result"]["isError"], !success, "{route}");
+        return response;
+    }
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(srv.addr).await.unwrap();
+    let (method, body) = if args.is_null() { ("GET", String::new()) } else { ("POST", args.to_string()) };
+    let req = format!("{method} {route} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", srv.addr, body.len());
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).await.unwrap();
+    let (headers, json) = reply.split_once("\r\n\r\n").unwrap();
+    assert_eq!(headers.split_whitespace().nth(1).unwrap(), if success { "200" } else { "401" }, "{route}");
+    serde_json::from_str(json).unwrap()
+}
+
+#[tokio::test]
+async fn local_studio_sessions_are_private_and_disconnect_only_with_their_token() {
+    let data_dir = temp_dir("local-pair");
+    let srv = t2a_server::start_server(t2a_server::ServerConfig { port:0, data_dir:data_dir.clone(), ..Default::default() }).await.unwrap();
+    for route in [PAIR, COMMAND, "/api/mcp/pair", "/api/mcp/disconnect", "/api/mcp/command"] {
+        let code = srv.state.mcp_bridge.start_pairing(t2a_server::BridgePermission::Control).code;
+        let args = json!({"action":"pair","nonce":route,"proofHex":compute_role_proof(&code, BridgeRole::Bridge, route)});
+        let pair = studio_call(&srv, "/api/mcp/pair", args, true).await;
+        let sid = pair["sessionId"].as_str().unwrap();
+        for (path, body) in [("/api/mcp/status", Value::Null), ("/api/mcp/pair", json!({"action":"status"})),
+                             (PAIR, json!({"action":"status"})), (COMMAND, json!({"action":"status","sessionId":sid}))] {
+            let response = studio_call(&srv, path, body, true).await;
+            assert!(!response.to_string().contains(sid), "{path} exposed the token");
+        }
+        for args in [json!({"action":"disconnect"}), json!({"action":"disconnect","sessionId":"incorrect"})] {
+            studio_call(&srv, route, args, false).await;
+            let status = srv.state.mcp_bridge.status();
+            assert!(status.paired && status.permission == t2a_server::BridgePermission::Control);
+        }
+        studio_call(&srv, route, json!({"action":"disconnect","sessionId":sid}), true).await;
+        let status = srv.state.mcp_bridge.status();
+        assert!(!status.paired && status.permission == t2a_server::BridgePermission::Inspect);
+    }
+    srv.shutdown();
+    tokio::task::yield_now().await;
+    let _ = fs::remove_dir_all(data_dir);
 }

@@ -1,0 +1,24 @@
+{
+  "root_cause": "Both glb_loader.rs and Studio creator_pane.rs discarded authored per-vertex skin joint indices and weights, forcing ScenePose::deform_scene to infer arm and leg motion from spatial coordinates and introducing 9 A-Pose and 20 Stride intersecting garment mesh pairs.",
+  "prevention": "Load per-vertex PrimitiveSkin joint indices and normalized weights into ScenePose from both glTF skins and Studio preview packing, and evaluate shared hierarchical FK linear-blend skinning with skirt stride flare driving meshes and overlays together.",
+  "scope": "Audited scene loading and pose deformation across t2a-gpu/src/{lib,glb_loader,scene_pose}.rs and t2a-studio/src/creator_pane.rs over Rest, A-Pose, Stride, Idle, and ShakeTest across Vanguard, Swapped, and Atelier.",
+  "found": 3,
+  "fixed": 3,
+  "paths": [
+    "product/crates/t2a-gpu/src/lib.rs",
+    "product/crates/t2a-gpu/src/glb_loader.rs",
+    "product/crates/t2a-gpu/src/scene_pose.rs",
+    "product/crates/t2a-gpu/tests/pose_and_mtoon.rs",
+    "product/crates/t2a-studio/src/creator_pane.rs",
+    "product/crates/t2a-studio/tests/creator_studio.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/tests/creator_studio.rs",
+    "command": "cargo test --locked --offline -p t2a-studio --test creator_studio",
+    "failure": "Detailed Vanguard preview deformation produced 9 A-Pose intersecting mesh pairs (480 torso/top crossings) and 20 Stride intersecting pairs (92 leg/skirt crossings).",
+    "success": "Exit 0; exact 3D triangle SAT tests verify 0 intersecting pairs across Rest, A-Pose, and Stride for Vanguard, Swapped, and Atelier (plus 24/24 supplemental pose samples) with real limb motion and <= 0.00012 mm overlay error.",
+    "mutation": "Removing Studio skin bindings reproduced 5 A-Pose collision pairs with exit 101, and mutating an authored GLB joint weight failed pose_and_mtoon exact vertex assertions.",
+    "sha256": "4867d500ce531ade71470b1d63a37eba179e2a6826a6965fdca5335b0d0806e7"
+  }
+}

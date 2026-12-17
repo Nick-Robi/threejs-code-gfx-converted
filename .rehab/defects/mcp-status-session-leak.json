@@ -1,0 +1,21 @@
+{
+  "root_cause": "BridgeStatusResponse serialized the full PairedSession including session_id in unauthenticated GET /api/mcp/status, POST /api/mcp/pair status, and MCP t2a_studio_pair status responses, exposing the active Control session credential to unauthenticated local callers.",
+  "prevention": "Replace active_session on BridgeStatusResponse with credential-free PublicPairedSession (role, permission, pairedAtEpochMs only) and scrub any echoed active session identifier from status snapshots.",
+  "scope": "Audited BridgeStatusResponse, snapshot_status, HTTP /api/mcp/status and /api/mcp/pair status, and MCP t2a_studio_pair/t2a_studio_command status paths in t2a-server.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-server/src/mcp_bridge.rs",
+    "product/crates/t2a-server/src/server.rs",
+    "product/crates/t2a-server/tests/mcp_server.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-server/tests/mcp_server.rs",
+    "command": "cargo test --locked --offline -p t2a-server --test mcp_server",
+    "failure": "After valid local pairing, unauthenticated GET /api/mcp/status and MCP t2a_studio_pair status returned the exact active sessionId in JSON.",
+    "success": "Exit 0 (8/8 tests); active sessionId is emitted solely by authenticated pair completion and never appears in HTTP or MCP status responses, even if echoed into studioState metadata.",
+    "mutation": "Restoring PairedSession serialization or injecting the session token into studioState metadata failed the redaction assertion with exit 101.",
+    "sha256": "995a6296eb98b2861d074b8ceee4a5816e28460552a98d1a5b6e1cbec40baff3"
+  }
+}

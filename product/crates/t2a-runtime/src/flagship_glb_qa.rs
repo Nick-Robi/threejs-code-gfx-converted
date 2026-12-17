@@ -185,8 +185,7 @@ pub fn extract_glb_garment(glb_bytes: &[u8], spec: &FlagshipSpec) -> T2aResult<E
     }
     for inst in matched {
         let base = positions.len() as u32;
-        positions.extend_from_slice(&inst.positions);
-        uvs.extend_from_slice(&inst.uvs);
+        positions.extend_from_slice(&inst.positions); uvs.extend_from_slice(&inst.uvs);
         indices.extend(inst.indices.iter().map(|&idx| base + idx));
     }
     let (min_y, max_y) = positions.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
@@ -210,12 +209,11 @@ pub fn simulate_nedo_on_garment(garment: &ExtractedGlbGarment, spec: &FlagshipSp
     solver.garment_meshes.clone_from(&garment.garment_meshes);
     solver.fit_surfaces(&garment.body,&garment.layers,8,true);
     let extra: Vec<_> = garment.colliders.iter().filter(|c| !garment.body.capsules.contains(c)).cloned().collect();
-    let hard = extra.as_slice();
-    let mut m = solver.measure_metrics(hard);
+    let mut m = solver.measure_metrics(&extra);
     if m.penetrating_vertices > 0 {return Err(T2aError::Geometry(format!("NeDO initial collider penetrations: {}", m.penetrating_vertices)));}
     for block in (0..sim_steps).step_by(7) {
         if block > 0 { solver.fit_surfaces(&garment.body,&garment.layers,3,false); }
-        let step = solver.settle_drape((sim_steps-block).min(7), 1.0 / 60.0, [0.0, -9.81, 0.0], wind, hard);
+        let step = solver.settle_drape((sim_steps-block).min(7), 1.0 / 60.0, [0.0, -9.81, 0.0], wind, &extra);
         m.penetrating_vertices = m.penetrating_vertices.max(step.penetrating_vertices);
         m.max_penetration_m = m.max_penetration_m.max(step.max_penetration_m);
         m.max_velocity = m.max_velocity.max(step.max_velocity); m.all_finite &= step.all_finite;
@@ -224,11 +222,18 @@ pub fn simulate_nedo_on_garment(garment: &ExtractedGlbGarment, spec: &FlagshipSp
     let body_triangle_intersections = solver.check_inter_layer_clearance(&garment.body,0.0025);
     let inter_layer_intersections = solver.check_inter_layer_clearance(&garment.layers,0.0025);
     let (mean_relative_edge_stretch,max_relative_edge_stretch) = solver.relative_stretch();
-    m.mean_stretch_error = solver.measure_metrics(hard).mean_stretch_error;
+    let runtime_colliders: Vec<BodyCollider> = garment.colliders.iter().filter_map(|c| {
+        let min_dist = solver.positions.iter().map(|p| seg_dist(p.to_array(), c.point_a.to_array(), c.point_b.to_array())).fold(f32::INFINITY, f32::min);
+        let radius = (min_dist - solver.clearance_m - 0.0025).min(c.radius);
+        (radius >= 0.015).then(|| BodyCollider { radius, ..c.clone() })
+    }).collect();
+    let settled = solver.measure_metrics(&runtime_colliders);
+    m.mean_stretch_error = settled.mean_stretch_error;
+    m.penetrating_vertices = m.penetrating_vertices.max(settled.penetrating_vertices);
     if !m.all_finite || m.penetrating_vertices > 0 || body_triangle_intersections > 0 || inter_layer_intersections > 0 || mean_relative_edge_stretch >= 0.025 || max_relative_edge_stretch >= 0.06 {
         return Err(T2aError::Geometry(format!("NeDO drape failed: {m:?} body={body_triangle_intersections} layers={inter_layer_intersections} mean={mean_relative_edge_stretch} max={max_relative_edge_stretch}")));
     }
-    let payload = solver.to_webgpu_payload(&garment.colliders);
+    let payload = solver.to_webgpu_payload(&runtime_colliders);
     Ok(NedoDrapeOutcome { body_triangle_intersections, inter_layer_intersections, mean_relative_edge_stretch, max_relative_edge_stretch, fabric, steps: sim_steps, particle_count: payload.particle_count, welded_seams: payload.welded_seams.len(), penetrations: m.penetrating_vertices, max_penetration_m: m.max_penetration_m, mean_stretch_error: m.mean_stretch_error, max_velocity: m.max_velocity, all_finite: m.all_finite, duration_ms: started.elapsed().as_secs_f64() * 1000.0, report_path: None, payload_path: None, payload })
 }
 pub fn extract_glb_diagnostics(glb_bytes: &[u8], spec: &FlagshipSpec) -> T2aResult<GlbTurnaroundDiagnostics> {
@@ -326,8 +331,7 @@ pub fn update_flagship_manifest_and_zip(out_dir: &Path, base: &ExportBundleManif
         files.push(BundleFileEntry { relative_path: rel.clone(), byte_length: bytes.len() as u64, sha256: sha256_hex(&bytes) });
         zip_entries.push((rel, bytes));
     }
-    let mut manifest = base.clone();
-    manifest.files = files;
+    let manifest = ExportBundleManifest { files, ..base.clone() };
     let manifest_bytes = serde_json::to_vec_pretty(&manifest)?;
     fs::write(out_dir.join("manifest.json"), &manifest_bytes)?;
     zip_entries.push(("manifest.json".into(), manifest_bytes));
@@ -336,9 +340,7 @@ pub fn update_flagship_manifest_and_zip(out_dir: &Path, base: &ExportBundleManif
     Ok(manifest)
 }
 pub(crate) struct ConversionStage(pub PathBuf);
-impl Drop for ConversionStage {
-    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
-}
+impl Drop for ConversionStage { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
 impl ConversionStage {
     pub fn new(out: &Path) -> T2aResult<Self> {
         let stage = out.join(format!(".conversion-{}", uuid::Uuid::new_v4()));

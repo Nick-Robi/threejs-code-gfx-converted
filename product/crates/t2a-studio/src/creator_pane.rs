@@ -1,13 +1,9 @@
-use std::path::Path;
-use std::process::Stdio;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::{path::Path, process::Stdio, sync::Arc, time::{Duration, Instant}};
 
 use egui::{Context, ScrollArea, Ui};
 use t2a_gpu::{CpuTexture, LoadedGlbScene, LoadedMaterial, LoadedPrimitive, MeshVertex, OrbitCamera};
 use t2a_ir::flagship::{build_from_spec, interpret_flagship, FlagshipSpec};
-use tokio::io::AsyncWriteExt;
-use tokio::sync::oneshot;
+use tokio::{io::AsyncWriteExt, sync::oneshot};
 
 use crate::backend::StudioBackend;
 use crate::icons::{draw_icon, IconKind};
@@ -86,11 +82,8 @@ pub fn poll(ctx: &Context, state: &mut StudioState, backend: &StudioBackend) {
         return;
     }
     if let Some(time) = state.creator.pending {
-        if time.elapsed() >= Duration::from_millis(110) {
-            launch(state, backend);
-        } else {
-            ctx.request_repaint_after(Duration::from_millis(40));
-        }
+        if time.elapsed() >= Duration::from_millis(110) { launch(state, backend); }
+        else { ctx.request_repaint_after(Duration::from_millis(40)); }
     }
     let Some(rx) = &mut state.creator.preview else { return };
     let result = match rx.try_recv() {
@@ -194,9 +187,7 @@ pub fn show(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
         heading(ui, state, IconKind::Library, "Archetypes");
         ui.horizontal_wrapped(|ui| {
             for (id, name, icon, presets) in CATEGORIES {
-                if secondary_icon_button(ui, p, icon, name, state.creator.category == id).clicked() {
-                    choose(state, presets[0]);
-                }
+                if secondary_icon_button(ui, p, icon, name, state.creator.category == id).clicked() { choose(state, presets[0]); }
             }
         });
         if let Some((_, _, _, presets)) = CATEGORIES.iter().find(|c| c.0 == state.creator.category) {
@@ -209,9 +200,7 @@ pub fn show(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
             });
         }
         ui.separator();
-        if secondary_icon_button(ui, p, IconKind::Camera, "8-view turnaround", false).clicked() {
-            state.active_tab = WorkbenchTab::Turnaround;
-        }
+        if secondary_icon_button(ui, p, IconKind::Camera, "8-view turnaround", false).clicked() { state.active_tab = WorkbenchTab::Turnaround; }
         if secondary_icon_button(ui, p, IconKind::Outputs, "Motion, light & export", false).clicked() {
             state.show_right_panel = true;
             state.right_inspector = RightInspectorTab::PhysicsLight;
@@ -242,7 +231,6 @@ scene.updateMatrixWorld(true);
 scene.traverseVisible(obj => {
   if (obj.isBone) bones.push({name:obj.name, parent:obj.parent?.isBone ? obj.parent.name : null, mat:obj.matrixWorld.elements});
   if (!obj.isMesh) return;
-  if (obj.isSkinnedMesh) skins.add(obj.skeleton);
   const g = obj.geometry.clone().applyMatrix4(obj.matrixWorld), m = obj.material;
   const a = g.attributes, count = a.position.count;
   const v = new Float32Array(16 * count), ix = new Uint32Array(g.index.array);
@@ -263,10 +251,20 @@ scene.traverseVisible(obj => {
   let parent = obj.parent;
   while (parent && !parent.name.startsWith("T2A_Part_")) parent = parent.parent;
   const part = parent?.name.slice(9) || "";
-  parts.push({name:part+"/"+obj.name+"/"+m.name, count, indices:ix.length, color:[...m.color.toArray(),1],
+  const skin = obj.isSkinnedMesh && obj.skeleton?.bones && a.skinIndex && a.skinWeight ? obj.skeleton : null;
+  parts.push({bones:skin?.bones.map(b => b.name), name:part+"/"+obj.name+"/"+m.name, count, indices:ix.length, color:[...m.color.toArray(),1],
     mtoon:m.userData?.vrmMtoon || null, metal:m.metalness||0, rough:m.roughness??1, glow:m.emissive?.toArray()||[0,0,0],
     map:texture(m.map), normal:texture(m.normalMap), orm:texture(m.roughnessMap), unlit:!!m.isMeshBasicMaterial});
   geometry.push(Buffer.from(v.buffer),Buffer.from(ix.buffer));
+  if (skin) {
+    skins.add(skin);
+    const joints = new Uint16Array(count*4), weights = new Float32Array(count*4);
+    for (let i=0; i<count; i++) for (let j=0; j<4; j++) {
+      joints[4*i+j] = a.skinIndex.getComponent(i,j);
+      weights[4*i+j] = a.skinWeight.getComponent(i,j);
+    }
+    geometry.push(Buffer.from(joints.buffer),Buffer.from(weights.buffer));
+  }
 });
 const joints = new Set([...skins].flatMap(skin => skin.bones)).size;
 const header = {parts,textures,bones,joints,bounds:{min:bounds.min.toArray(),max:bounds.max.toArray()}};
@@ -280,9 +278,7 @@ struct Header {
 }
 
 #[derive(serde::Deserialize)]
-struct Bone {
-    name: String, parent: Option<String>, mat: [f32; 16],
-}
+struct Bone { name: String, parent: Option<String>, mat: [f32; 16] }
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -293,7 +289,7 @@ struct Mtoon {
 
 #[derive(serde::Deserialize)]
 struct Part {
-    mtoon: Option<Mtoon>,
+    mtoon: Option<Mtoon>, bones: Option<Vec<String>>,
     name: String, count: usize, indices: usize, color: [f32; 4],
     metal: f32, rough: f32, glow: [f32; 3], unlit: bool,
     map: Option<usize>, normal: Option<usize>, orm: Option<usize>,
@@ -335,6 +331,7 @@ pub async fn preview_scene(spec: &FlagshipSpec, detailed: bool) -> anyhow::Resul
     let align = |p: [f32; 3]| (glam::Vec3::from(p) - pivot).to_array();
     scene.bounds.min = align(scene.bounds.min);
     scene.bounds.max = align(scene.bounds.max);
+    let mut pose = t2a_gpu::ScenePose { skin_joint_count: head.joints, ..Default::default() };
     let mut material_ids = std::collections::HashMap::new();
     for part in head.parts {
         let mut key = part.name.split('/').next().unwrap_or_default().to_owned();
@@ -344,10 +341,13 @@ pub async fn preview_scene(spec: &FlagshipSpec, detailed: bool) -> anyhow::Resul
         let id = *material_ids.entry(key.clone()).or_insert(scene.materials.len());
         let mut vertices = unpack::<MeshVertex>(&mut data, part.count)?;
         for v in &mut vertices { v.position = align(v.position); }
-        scene.primitives.push(LoadedPrimitive {
-            vertices,
-            indices: unpack(&mut data, part.indices)?, material_index: id,
-        });
+        let indices = unpack(&mut data, part.indices)?;
+        if let Some(joint_names) = part.bones {
+            pose.primitive_skins.insert(scene.primitives.len(), t2a_gpu::PrimitiveSkin {
+                joint_names, joints: unpack(&mut data, part.count)?, weights: unpack(&mut data, part.count)?,
+            });
+        }
+        scene.primitives.push(LoadedPrimitive { vertices, indices, material_index: id });
         if id != scene.materials.len() { continue; }
         let mut material = LoadedMaterial {
             name: key, base_color_factor: part.color, roughness_factor: part.rough, metallic_factor: part.metal,
@@ -363,17 +363,18 @@ pub async fn preview_scene(spec: &FlagshipSpec, detailed: bool) -> anyhow::Resul
         }
         scene.materials.push(material);
     }
-    scene.skin_joint_count = head.joints;
     for bone in head.bones {
         let world = glam::Mat4::from_cols_array(&bone.mat);
         let position = align(world.w_axis.truncate().to_array());
         if let Some(parent) = bone.parent {
-            let start = *scene.bone_world_positions.get(&parent)
+            let start = *pose.bone_world_positions.get(&parent)
                 .ok_or_else(|| anyhow::anyhow!("Missing parent joint {parent}"))?;
-            scene.bone_edges.push((start, position));
+            pose.bone_edges.push((start, position));
+            pose.joint_hierarchy.push((parent, bone.name.clone()));
         }
-        scene.bone_world_bases.insert(bone.name.clone(), glam::Mat3::from_mat4(world));
-        scene.bone_world_positions.insert(bone.name, position);
+        pose.bone_world_bases.insert(bone.name.clone(), glam::Mat3::from_mat4(world));
+        pose.bone_world_positions.insert(bone.name, position);
     }
+    scene.materials[0].scene_pose = Some(Arc::new(pose));
     Ok(scene)
 }

@@ -1,6 +1,4 @@
-use std::collections::HashSet;
-use std::hash::{BuildHasher, RandomState};
-use std::time::{Duration, Instant};
+use std::{collections::HashSet, hash::{BuildHasher, RandomState}, time::{Duration, Instant}};
 use egui::{Context, ScrollArea, Ui};
 use serde_json::{json, Value};
 use t2a_ir::flagship::{interpret_flagship, FlagshipSpec};
@@ -88,10 +86,7 @@ impl CreatorStudioState {
         self.mcp_control_allowed = false;
         self.mcp_pairing_code = None;
         self.bridge = Bridge::default();
-        if !enabled {
-            self.audit("Bridge", "Disabled");
-            return;
-        }
+        if !enabled { self.audit("Bridge", "Disabled"); return; }
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, self.mcp_port))
             .and_then(|l| { l.set_nonblocking(true)?; Ok(l) });
         let listener = match listener {
@@ -130,9 +125,21 @@ impl CreatorStudioState {
         });
     }
 
+    fn require_session(&self, args: &Value) -> Result<(), &'static str> {
+        let valid = self.bridge.session.as_deref().zip(args["sessionId"].as_str()).is_some_and(|(id, got)| constant_time_eq(id, got));
+        valid.then_some(()).ok_or("Valid sessionId required")
+    }
+
     fn pair(&mut self, args: &Value) -> Result<Value, &'static str> {
         match args["action"].as_str().unwrap_or("pair") {
-            "status" => Ok(json!({"paired":self.bridge.session.is_some(),"pending":self.mcp_pairing_code.is_some()})),
+            "status" => Ok(json!({"paired":self.bridge.session.is_some(),"pending":self.mcp_pairing_code.is_some(),
+                "permission":if self.mcp_control_allowed { "control" } else { "inspect" }})),
+            "disconnect" => {
+                self.require_session(args)?;
+                self.bridge.session = None;
+                self.mcp_control_allowed = false;
+                Ok(json!({"paired":false}))
+            }
             "pair" => {
                 let code = self.mcp_pairing_code.as_ref().ok_or("Generate a code in Studio")?;
                 let nonce = args["nonce"].as_str().unwrap_or_default().trim();
@@ -164,22 +171,16 @@ fn dispatch(state: &mut StudioState, backend: &StudioBackend, req: &Value) -> Re
     let c = &mut state.creator;
     match req["tool"].as_str() {
         Some("t2a_studio_pair") => return c.pair(args),
+        Some("t2a_studio_command") if args["action"] == "disconnect" => return c.pair(args),
         Some("t2a_studio_command") => (),
         _ => return Err("Unknown Studio tool"),
     }
-    if !c.bridge.session.as_deref().zip(args["sessionId"].as_str()).is_some_and(|(id, got)| constant_time_eq(id, got)) {
-        return Err("Valid sessionId required");
-    }
+    c.require_session(args)?;
     let action = args["action"].as_str().ok_or("Missing action")?;
     match action {
         "inspect" | "get_state" | "ping" | "status" => return Ok(json!({"spec":c.spec,"control":c.mcp_control_allowed})),
         "journal" | "list_journal" => return Ok(json!({"entries":c.mcp_command_log.iter()
             .map(|e| json!({"action":e.action,"outcome":e.outcome})).collect::<Vec<_>>()})),
-        "disconnect" => {
-            c.bridge.session = None;
-            c.mcp_control_allowed = false;
-            return Ok(json!({"paired":false}));
-        }
         _ if !c.mcp_control_allowed => return Err("Inspect only"),
         _ => (),
     }
@@ -218,9 +219,7 @@ fn dispatch(state: &mut StudioState, backend: &StudioBackend, req: &Value) -> Re
         c.bridge.undo.push((before, next.clone()));
     }
     c.spec = next;
-    if action == "generate" {
-        c.prompt = payload["prompt"].as_str().unwrap_or_default().into();
-    }
+    if action == "generate" { c.prompt = payload["prompt"].as_str().unwrap_or_default().into(); }
     c.colors.clear();
     refresh(state, backend, true);
     Ok(json!({"ok":true,"spec":state.creator.spec}))

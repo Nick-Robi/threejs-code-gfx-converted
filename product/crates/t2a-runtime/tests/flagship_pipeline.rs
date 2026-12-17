@@ -9,7 +9,7 @@ use t2a_ir::flagship::interpret_flagship;
 use t2a_runtime::{
     build_character_physics_for_spec, compose_turnaround_from_dir, compute_glb_topology_stats,
     extract_glb_diagnostics, extract_glb_garment, run_flagship_pipeline, run_nedo_drape_for_spec,
-    simulate_nedo_on_garment, FlagshipRunRequest, TurnaroundComposeRequest,
+    decode_and_validate_png, simulate_nedo_cloth_for_spec, simulate_nedo_on_garment, FlagshipRunRequest, TurnaroundComposeRequest,
 };
 use t2a_types::{EngineTarget, NedoFabricPreset, SsaaFactor, TextureResolution};
 
@@ -244,6 +244,16 @@ fn intersects(a:Triangle,b:Triangle)->bool {
     let (n,m)=(cross(e[0],e[1]),cross(f[0],f[1]));
     !separated(n) && !separated(m) && !e.iter().any(|&u| separated(cross(n,u)) || f.iter().any(|&v| separated(cross(u,v)) || separated(cross(m,v))))
 }
+fn certify_colliders(p: &t2a_types::TinyNedoWebGpuPayload) {
+    assert!(p.colliders.iter().any(|c| c.name == "Col_Hips" && c.radius >= 0.05));
+    for c in &p.colliders {
+        let mut collider = BodyCollider::capsule(&c.name, c.point_a, c.point_b, c.radius);
+        collider.shape = c.shape;
+        for &v in &p.particles {
+            assert!(collider.signed_distance_and_normal(v.into()).0 >= p.clearance_m, "{} at {v:?}", c.name);
+        }
+    }
+}
 fn certify_export(report:&t2a_runtime::FlagshipRunReport,spec:&t2a_ir::flagship::FlagshipSpec,expected:&[&str]) {
     use t2a_runtime::flagship_pipeline::{measure_glb_diagnostics,measure_loaded_scene_diagnostics};
     let b=fs::read(&report.canonical_glb_path).unwrap();
@@ -263,7 +273,7 @@ fn certify_export(report:&t2a_runtime::FlagshipRunReport,spec:&t2a_ir::flagship:
     assert_eq!((qa.body_triangle_intersections,qa.inter_layer_intersections,qa.penetrations),(0,0,0));
     assert_eq!(p.garment_meshes,expected);
     assert_eq!(p.rest_particles.len(),p.particles.len());
-    assert!(p.colliders.iter().any(|c|c.name=="Col_Hips" && c.radius>0.15));
+    certify_colliders(&p);
     let root=glb_json_root(&b);
     let mut stack=root["scenes"][root["scene"].as_u64().unwrap_or(0) as usize]["nodes"].as_array().unwrap().clone();
     stack.reverse();
@@ -320,16 +330,46 @@ fn certify_export(report:&t2a_runtime::FlagshipRunReport,spec:&t2a_ir::flagship:
     }
 }
 
+fn characters() -> [(&'static str, &'static [&'static str], u32); 3] {
+    let slacks = &["slacksL","slacksR"];
+    [
+        ("anime vanguard heroine", &["asymmetric_pleated_skirt"], 1408),
+        ("anime character twin tails wearing blazer cape slacks and sneakers with thigh pouch", slacks, 1680),
+        ("realistic atelier character", slacks, 1680),
+    ]
+}
+#[test]
+fn png_validation_decodes_pixels() {
+    assert!(decode_and_validate_png(&[b"\x89PNG\r\n\x1a\n".as_slice(), &[0; 25]].concat()).is_err());
+    let png = t2a_gpu::encode_rgba8_png(&[128; 24], 3, 2).unwrap();
+    assert_eq!(decode_and_validate_png(&png).unwrap(), (3, 2));
+    assert!(decode_and_validate_png(&png[..33]).is_err());
+}
+#[tokio::test]
+async fn spec_drape_uses_detailed_export_and_persists_measurements() {
+    let material = interpret_flagship("mossy cobblestone material");
+    let err = simulate_nedo_cloth_for_spec(&material, 1, None, None).await.unwrap_err();
+    assert!(matches!(err, t2a_types::T2aError::Validation(s) if s == "NeDO cloth simulation requires a character spec"));
+    let dir = unique_temp_dir("drape");
+    for (prompt, meshes, count) in characters() {
+        let spec = interpret_flagship(prompt);
+        let qa = simulate_nedo_cloth_for_spec(&spec, 28, Some(spec.physics.wind), Some(&dir)).await.unwrap();
+        println!("{prompt}: n={} mean={} max={} body={} layers={}",qa.particle_count,qa.mean_relative_edge_stretch,qa.max_relative_edge_stretch,qa.body_triangle_intersections,qa.inter_layer_intersections);
+        assert_eq!((qa.particle_count, qa.payload.rest_particles.len(), qa.steps), (count, count as usize, 28));
+        assert_eq!(qa.payload.garment_meshes, meshes);
+        assert_eq!((qa.body_triangle_intersections, qa.inter_layer_intersections, qa.penetrations), (0,0,0));
+        assert!(qa.mean_relative_edge_stretch < 0.01 && qa.max_relative_edge_stretch < 0.035);
+        certify_colliders(&qa.payload);
+        let saved: t2a_runtime::NedoDrapeOutcome = serde_json::from_slice(&fs::read(dir.join("physics/nedo_report.json")).unwrap()).unwrap();
+        assert_eq!(saved.payload, qa.payload);
+        assert_eq!(fs::read_to_string(dir.join("physics/tiny_nedo_webgpu.json")).unwrap(), qa.payload.to_json_pretty().unwrap());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
 #[tokio::test]
 async fn detailed_exports_clear_body_and_clothing_and_share_calibration() {
-    let skirt = ["asymmetric_pleated_skirt"];
-    let slacks = ["slacksL","slacksR"];
     let out_dir=unique_temp_dir("detailed");
-    for (prompt,expected) in [
-        ("anime vanguard heroine",skirt.as_slice()),
-        ("anime character twin tails wearing blazer cape slacks and sneakers with thigh pouch", slacks.as_slice()),
-        ("realistic atelier character",slacks.as_slice()),
-    ] {
+    for (prompt,expected,_) in characters() {
         let spec=interpret_flagship(prompt);
         let req=FlagshipRunRequest {spec:spec.clone(),detailed:true,resolution:TextureResolution::Res512,out_dir:out_dir.clone(),render_turnaround:false,
             export_vrm:false,export_rigged_glb:false,export_physics_packs:false,targets:vec![EngineTarget::CanonicalGlb],capture_res:256,..Default::default()};

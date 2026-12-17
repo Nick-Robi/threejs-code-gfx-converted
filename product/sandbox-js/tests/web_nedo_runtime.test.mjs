@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { brotliDecompressSync } from "node:zlib";
-import { BufferAttribute, BufferGeometry, Mesh, MeshBasicMaterial, Vector3 } from "three";
+import { MeshBVH } from "three-mesh-bvh";
+import { BufferAttribute, BufferGeometry, Matrix4, Mesh, MeshBasicMaterial, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
@@ -94,81 +96,221 @@ function worldPositions(mesh) {
   const p = mesh.geometry.attributes.position;
   return Array.from({length:p.count},(_,i) => new Vector3().fromBufferAttribute(p,i).applyMatrix4(mesh.matrixWorld));
 }
-function upgradeLegacy(payload,scene,garments) {
-  const positions = garments.flatMap(n => worldPositions(meshFor(scene,n)));
-  if (!payload) {
-    const particles = positions.map(v => v.toArray()).reverse();
-    return {particles,restParticles:particles,garmentMeshes:garments,particleCount:particles.length,meshName:"slacks",pins:[0],
-      iterations:3, stretchEdges:[[0,1],[1,2]], restEdgeLengths:[0.1,Math.hypot(0.1,0.11,0.015)],colliders:[],clearanceM:0.004,
-      vertexToParticle:positions.map((_,i) => i),fabricParams:[0.5,0.2,0.8,0.1]};
+function fixturePayload(scene) {
+  const positions = legs.flatMap(n => worldPositions(meshFor(scene,n))).reverse(), edges = new Map();
+  for (const [j,leg] of legs.entries()) {
+    const ids = meshFor(scene,leg).geometry.index.array;
+    for (let k=0;k<ids.length;k++) {
+      const next = k%3 === 2 ? k-2 : k+1, offset = positions.length-1-j*6;
+      const edge = [offset-ids[k],offset-ids[next]].sort((a,b) => a-b);
+      edges.set(edge.join(),edge);
+    }
   }
-  if (payload.restParticles?.length) return payload;
-  assert.equal(positions.length,payload.vertexToParticle.length);
-  const sums = payload.particles.map(() => new Vector3()), counts = new Uint32Array(payload.particleCount);
-  positions.forEach((p,i) => {const id=payload.vertexToParticle[i]; sums[id].add(p); counts[id]++;});
-  const restParticles = sums.map((v,i) => { assert.ok(counts[i]); return v.divideScalar(counts[i]).toArray(); });
-  payload.stretchEdges.forEach(([a,b],i) => {
-    const restLength = sums[a].distanceTo(sums[b]);
-    assert.ok(Math.abs(restLength-payload.restEdgeLengths[i]) < 1e-5,"legacy weld ordering disagrees with rest edges");
-  });
-  return {...payload, garmentMeshes:garments, restParticles};
+  const particles = positions.map(v => v.toArray()), stretchEdges = [...edges.values()];
+  return {particles,restParticles:particles,garmentMeshes:legs,particleCount:particles.length,meshName:"slacks",pins:[0,1,6,7],
+    iterations:3,stretchEdges,restEdgeLengths:stretchEdges.map(([a,b]) => positions[a].distanceTo(positions[b])),
+    colliders:[],clearanceM:0.004,vertexToParticle:positions.map((_,i) => i),fabricParams:[0.5,0.2,0.8,0.1]};
 }
-
-function verify(scene,payload,garments,label,web) {
-  const targets = garments.map(n => meshFor(scene,n));
-  const unrelated = names.slice(0,2).map(n => meshFor(scene,n)).filter(Boolean);
-  if (label === "fixture") assert.equal(unrelated.length,2);
-  const before = targets.map(worldPositions), frozen = unrelated.map(worldPositions);
+function worldGeometry(mesh) {
+  const geo = new BufferGeometry(), points = worldPositions(mesh);
+  geo.setFromPoints(points);
+  if (mesh.geometry.index) geo.setIndex(mesh.geometry.index.clone());
+  return geo;
+}
+function intersectingPairs(targets, obstacles) {
+  const pairs = [], identity = new Matrix4();
+  const geometry = obstacles.map(mesh => {
+    const geo = worldGeometry(mesh);
+    geo.boundsTree = new MeshBVH(geo);
+    return geo;
+  });
+  for (const mesh of targets) {
+    const tree = new MeshBVH(worldGeometry(mesh));
+    for (const [i,geo] of geometry.entries()) if (tree.intersectsGeometry(geo,identity)) pairs.push([mesh.name,obstacles[i].name]);
+  }
+  return pairs;
+}
+function verify(scene,payload,garments,label,web,runtime=m,snapshots=null) {
+  const targets = garments.map(n => meshFor(scene,n)), obstacles = [];
+  scene.traverse(node => { if (node.isMesh && !targets.includes(node)) obstacles.push(node); });
+  assert.ok(obstacles.length > 0);
+  if (label === "fixture") assert.equal(obstacles.length,2);
+  const before = targets.map(worldPositions), frozen = obstacles.map(worldPositions);
   if (web) for (const mesh of targets) assert.ok(!(mesh.geometry.attributes.position.array instanceof Float32Array));
-  const rt = new m.TinyNedoClothRuntime(payload,scene);
+  const rt = new runtime.TinyNedoClothRuntime(payload,scene);
   assert.deepEqual(rt.boundMeshes.map(b => b.name).sort(),[...garments].sort());
   assert.deepEqual(new Set(rt.bindings.map(b => b.mesh)),new Set(targets));
-  const coverage = new Set(rt.bindings.flatMap(b => [...b.map])).size;
-  assert.ok(coverage >= 0.9*payload.particleCount,`${label} coverage ${coverage}/${payload.particleCount}`);
-  const pos = rt.step(1/60);
-  for (const [j,mesh] of targets.entries()) {
-    const attr = mesh.geometry.attributes.position;
-    assert.ok(attr.array instanceof Float32Array && !attr.normalized && !attr.isInterleavedBufferAttribute);
-    const binding = rt.bindings.find(b => b.mesh === mesh);
-    let maxDelta = 0, stepDelta = 0;
-    for (const [i,p] of worldPositions(mesh).entries()) {
-      const id = binding.map[i];
-      assert.ok(p.distanceTo(new Vector3(...pos[id])) < 2e-6,"world/local round trip");
-      assert.ok(before[j][i].distanceTo(new Vector3(...payload.restParticles[id])) < 0.00025,"rest correspondence");
-      maxDelta = Math.max(maxDelta,p.distanceTo(before[j][i]));
-      stepDelta = Math.max(stepDelta,p.distanceTo(new Vector3(...payload.particles[id])));
+  const bindings = rt.bindings, coverage = new Set(bindings.flatMap(b => [...b.map])).size;
+  assert.equal(coverage,payload.particleCount);
+  assert.equal(payload.particles.length,payload.particleCount);
+  const state = payload.particles.map(p => new Vector3(...p)), limit = Math.min(0.002,payload.clearanceM*0.5);
+  for (const step of [1,10]) {
+    if (snapshots) { rt.pos = snapshots[step]; rt.applyToMesh(); }
+    else for (let i=step === 1 ? 0 : 1; i<step; i++) rt.step(1/60);
+    assert.ok(rt.bindings === bindings,"cloth was rebound to moving vertices");
+    const points = rt.pos.map(p => new Vector3(...p));
+    for (const id of payload.pins) assert.ok(points[id].distanceTo(state[id]) < 1e-7,"pin moved");
+    const strain = payload.stretchEdges.map(([a,b],e) => Math.abs(points[a].distanceTo(points[b])/payload.restEdgeLengths[e]-1));
+    const mean = strain.reduce((sum,x) => sum+x,0)/strain.length, peak = Math.max(...strain);
+    const pairs = intersectingPairs(targets,obstacles);
+    const delta = Math.max(...points.map((v,i) => v.distanceTo(state[i])));
+    console.log(label,web ? "web" : "canonical",snapshots ? "WGSL" : "CPU",{step,coverage,delta,mean,peak,pairs:pairs.length,checked:targets.length*obstacles.length});
+    assert.deepEqual(pairs,[]);
+    assert.ok(mean < 0.01 && peak < 0.035,`stretch mean=${mean} max=${peak}`);
+    assert.ok(delta <= limit+1e-7,`excursion ${delta} exceeds ${limit}`);
+    for (const [j,mesh] of targets.entries()) {
+      const attr = mesh.geometry.attributes.position;
+      assert.ok(attr.array instanceof Float32Array && !attr.normalized && !attr.isInterleavedBufferAttribute);
+      const binding = rt.bindings.find(b => b.mesh === mesh);
+      let maxDelta = 0, stepDelta = 0;
+      for (const [i,p] of worldPositions(mesh).entries()) {
+        const id = binding.map[i];
+        assert.ok(p.distanceTo(points[id]) < 2e-6,"world/local round trip");
+        assert.ok(before[j][i].distanceTo(new Vector3(...payload.restParticles[id])) < 0.00025,"rest correspondence");
+        maxDelta = Math.max(maxDelta,p.distanceTo(before[j][i]));
+        stepDelta = Math.max(stepDelta,p.distanceTo(state[id]));
+      }
+      assert.ok(Number.isFinite(maxDelta) && maxDelta > 1e-4,`maxDelta ${maxDelta}`);
+      assert.ok(stepDelta >= 0.0003 && stepDelta <= limit+2e-6,`stepDelta ${stepDelta}`);
     }
-    assert.ok(Number.isFinite(maxDelta) && maxDelta > 1e-4,`maxDelta ${maxDelta}`);
-    assert.ok(Number.isFinite(stepDelta) && stepDelta > 1e-4,`stepDelta ${stepDelta}`);
-    console.log(label,web ? "web" : "canonical",garments[j],attr.count,new Set(binding.map).size,`coverage=${coverage}/${payload.particleCount}`,`maxDelta=${maxDelta}`,`stepDelta=${stepDelta}`);
+    obstacles.forEach((mesh,i) => assert.deepEqual(worldPositions(mesh),frozen[i]));
   }
-  unrelated.forEach((mesh,i) => assert.deepEqual(worldPositions(mesh),frozen[i]));
 }
 test("two named legs bind across GLB reindexing, shared geometry and nonuniform scale", async () => {
   const bytes = fixtureGlb(), scene = await load(bytes,false);
-  const payload = upgradeLegacy(null,scene,legs);
+  const payload = fixturePayload(scene);
   const missing = new m.TinyNedoClothRuntime({...payload,garmentMeshes:["no-match"]},scene);
   assert.equal(missing.boundMesh,null);
+  const packed = optimize(bytes);
   verify(scene,payload,legs,"fixture",false);
-  verify(await load(optimize(bytes),true),payload,legs,"fixture",true);
+  verify(await load(packed,true),payload,legs,"fixture",true);
+  const src = "export const T2A_PHYSICS_IR={wind:[0.1,0,0]}, T2A_TINY_NEDO_PAYLOAD="+JSON.stringify(payload)+";"+code;
+  const snapshots = await gpuSnapshots(Buffer.from(src));
+  if (snapshots) {
+    verify(await load(bytes,false),payload,legs,"fixture",false,m,snapshots);
+    verify(await load(packed,true),payload,legs,"fixture",true,m,snapshots);
+  }
 });
 
-const passDir = existsSync(join(root,"out/hillclimb/pass5/anime_vanguard/canonical/asset.glb")) ? "out/hillclimb/pass5" : "out/hillclimb/pass4";
-for (const name of ["anime_vanguard","anime_swapped","realistic_atelier"]) {
-  const dir = join(root,passDir,name);
-  const path = join(dir,"canonical/asset.glb");
-  if (!existsSync(path)) continue;
-  test(`Flagship ${name} canonical and Web geometry`,async () => {
-    const garments = name === "anime_vanguard" ? ["asymmetric_pleated_skirt"] : legs;
-    const scene = await load(readFileSync(path),false);
-    const rawPayload = JSON.parse(readFileSync(join(dir,"physics/tiny_nedo_webgpu.json")));
-    const payload = rawPayload.restParticles?.length ? rawPayload : upgradeLegacy(rawPayload,scene,garments);
-    verify(scene,payload,garments,name,false);
-    const web = [join(dir,"web/asset.glb"),join(dir,"presets/web/asset_web.glb")].find(p => existsSync(p));
-    if (web) verify(await load(readFileSync(web),true),payload,garments,name,true);
-  });
-}
+test("BVH detects a single crossing triangle and excludes a separated neighbor", async () => {
+  const scene = await load(fixtureGlb(),false), targets = legs.map(name => meshFor(scene,name));
+  const triangle = new Mesh(new BufferGeometry().setFromPoints([
+    new Vector3(-0.05,0.36,0.03),new Vector3(-0.05,0.36,0.13),new Vector3(-0.05,0.45,0.08)
+  ]));
+  triangle.name = "belt";
+  assert.deepEqual(intersectingPairs(targets,[triangle,meshFor(scene,"Yoke")]),[[targets[0].name,"belt"]]);
+  triangle.position.z = 0.2; triangle.updateMatrixWorld();
+  assert.deepEqual(intersectingPairs(targets,[triangle]),[]);
+});
+test("anchors tolerate repeated wind reversals with reduced clearance",async () => {
+  const payload = {...fixturePayload(await load(fixtureGlb(),false)),clearanceM:0.001};
+  const rt = new m.TinyNedoClothRuntime(payload);
+  const before = structuredClone(payload.particles);
+  for (let step=0;step<100;step++) {
+    const direction = step%2 ? 1 : -1;
+    const pos = rt.step(1/60,[0,0,direction*100]);
+    for (const [i,p] of pos.entries()) {
+      const d = new Vector3(...p).sub(new Vector3(...before[i]));
+      assert.ok(d.length() <= 0.0005);
+      if (payload.pins.includes(i)) assert.equal(d.length(),0);
+    }
+    assert.ok((pos[4][2]-before[4][2])*direction > 0.0003);
+  }
+  assert.deepEqual(payload.particles,before);
+  assert.deepEqual(rt.anchorPos,before);
+});
 
+function findChromium() {
+  const cands = [process.env.T2A_CHROME_PATH, process.env.CHROME_PATH].filter(Boolean);
+  for (const base of [join(process.env.LOCALAPPDATA ?? "", "ms-playwright"), join(process.env.HOME ?? "", ".cache/ms-playwright")]) {
+    if (!existsSync(base)) continue;
+    for (const d of readdirSync(base).filter(n => n.startsWith("chromium-")).sort().reverse())
+      for (const rel of ["chrome-win64/chrome.exe", "chrome-win/chrome.exe", "chrome-linux/chrome"]) cands.push(join(base, d, rel));
+  }
+  cands.push("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "/usr/bin/chromium", "/usr/bin/google-chrome");
+  const hit = cands.find(p => existsSync(p));
+  if (!hit) throw new Error("No Chromium binary found; set T2A_CHROME_PATH");
+  return hit;
+}
+async function gpuSnapshots(moduleBytes) {
+  if (!process.env.T2A_TEST_WEBGPU) return null;
+  const profile = mkdtempSync(join(tmpdir(), "t2a-wgpu-"));
+  const srv = createServer((req, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end("<!doctype html><title>t2a</title>"); });
+  await new Promise(r => srv.listen(0, "127.0.0.1", r));
+  const baseUrl = `http://127.0.0.1:${srv.address().port}/`;
+  const exe = findChromium();
+  const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--disable-gpu-sandbox", "--enable-unsafe-webgpu", "--ignore-gpu-blocklist"];
+  if (exe.toLowerCase().includes("ms-playwright")) args.push("--no-sandbox");
+  const proc = spawn(exe, [...args, baseUrl], { stdio: ["ignore", "ignore", "pipe"] });
+  try {
+    const port = await new Promise((resolve, reject) => {
+      let buf = "";
+      proc.stderr.on("data", c => { buf += c; const m = buf.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//); if (m) resolve(m[1]); });
+      proc.once("exit", code => reject(new Error(`Chromium exited (${code}): ${buf.slice(-400)}`)));
+    });
+    let wsUrl = null;
+    for (let i = 0; i < 60 && !wsUrl; i++) {
+      const list = await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json()).catch(() => []);
+      wsUrl = list.find(t => t.type === "page" && t.title === "t2a" && t.url.startsWith(baseUrl))?.webSocketDebuggerUrl ?? null;
+      if (!wsUrl) await new Promise(r => setTimeout(r, 100));
+    }
+    if (!wsUrl) throw new Error("CDP page target did not open");
+    const expr = `(async () => {
+      const runtime = await import("data:text/javascript;base64,${moduleBytes.toString("base64")}"), adapter = await navigator.gpu.requestAdapter({powerPreference:"high-performance"});
+      if (!adapter || adapter.info.isFallbackAdapter) throw new Error("Hardware WebGPU adapter required");
+      const device = await adapter.requestDevice(), payload = runtime.T2A_TINY_NEDO_PAYLOAD; device.pushErrorScope("validation");
+      const gpu = runtime.createTinyNedoWebGpuDispatcher(device), size = payload.particles.length*16;
+      const readback = device.createBuffer({size,usage:GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ});
+      const result = {adapter:[adapter.info.vendor,adapter.info.architecture,adapter.info.description]};
+      for (let step=1;step<=10;step++) {
+        gpu.dispatch(1/60); if (step !== 1 && step !== 10) continue;
+        const enc = device.createCommandEncoder(); enc.copyBufferToBuffer(gpu.posBuffer,0,readback,0,size); device.queue.submit([enc.finish()]);
+        await readback.mapAsync(GPUMapMode.READ); const data = new Float32Array(readback.getMappedRange());
+        result[step] = payload.particles.map((_,i) => Array.from(data.subarray(4*i,4*i+3))); readback.unmap();
+      }
+      const error = await device.popErrorScope(); if (error) throw new Error(error.message);
+      readback.destroy(); gpu.destroy(); device.destroy(); return result;
+    })()`;
+    return await new Promise((resolve, reject) => {
+      const ws = new WebSocket(wsUrl);
+      ws.addEventListener("open", () => ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: expr, awaitPromise: true, returnByValue: true } })));
+      ws.addEventListener("message", ev => {
+        const msg = JSON.parse(ev.data); if (msg.id !== 1) return; ws.close();
+        if (msg.result?.exceptionDetails) reject(new Error(msg.result.exceptionDetails.exception?.description ?? msg.result.exceptionDetails.text));
+        else resolve(msg.result?.result?.value);
+      });
+      ws.addEventListener("error", reject);
+    });
+  } finally {
+    const exited = new Promise(r => { proc.once("exit", r); setTimeout(r, 1500); });
+    proc.kill(); srv.closeAllConnections(); srv.close(); await exited;
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 }); } catch {}
+  }
+}
+for (const pass of ["pass5","pass6"]) {
+  const passDir = join(root,"out/hillclimb",pass);
+  if (embedded || !existsSync(passDir)) continue;
+  for (const name of ["anime_vanguard","anime_swapped","realistic_atelier"]) {
+    test(`${pass} ${name} canonical and Web geometry`,async t => {
+      const dir = join(passDir,name), temp = mkdtempSync(join(tmpdir(),"t2a-web-"));
+      t.after(() => rmSync(temp,{recursive:true,force:true}));
+      execFileSync("cargo",["run","--locked","--offline","-p","t2a-cli","--","flagship","--spec-json",join(dir,"spec.json"),
+        "--targets","canonical-glb","--res","512","--capture-res","256","--no-vrm","--no-turnaround","--out",temp],{cwd:root});
+      const modulePath = join(temp,"physics-packs/t2a_tiny_nedo_runtime.mjs"), runtime = await import(pathToFileURL(modulePath).href);
+      const payload = runtime.T2A_TINY_NEDO_PAYLOAD, skirt = name === "anime_vanguard";
+      assert.deepEqual(payload,JSON.parse(readFileSync(join(temp,"physics/tiny_nedo_webgpu.json"))));
+      assert.equal(payload.particleCount,skirt ? 1408 : 1680);
+      assert.deepEqual(payload.garmentMeshes,skirt ? ["asymmetric_pleated_skirt"] : legs);
+      const snapshots = await gpuSnapshots(readFileSync(modulePath));
+      if (snapshots) console.log("WebGPU adapter",snapshots.adapter);
+      for (const [path,web] of [["canonical/asset.glb",false],["presets/web/asset_web.glb",true]]) {
+        const bytes = readFileSync(join(dir,path));
+        verify(await load(bytes,web),payload,payload.garmentMeshes,name,web,runtime);
+        if (snapshots) verify(await load(bytes,web),payload,payload.garmentMeshes,name,web,runtime,snapshots);
+      }
+    });
+  }
+}
 test("normalized attributes, exact distant search, deterministic ties and legacy meshName", () => {
   const geo = new BufferGeometry();
   geo.setAttribute("position",new BufferAttribute(new Uint16Array([0,0,0, 65535,0,0, 0,65535,0]),3,true));
@@ -192,29 +334,25 @@ test("WGSL Jacobi solver uses disjoint storage and only writes the invocation's 
   assert.doesNotMatch(shader,/\bpos_read\[[^;]*?\]\s*=/);
   assert.equal(shader.match(/\bpos_write\b/g).length,1+shader.match(/pos_write\[i\]\s*=/g).length);
   const relax = shader.split("fn relax_constraints")[1].split("@compute")[0];
-  assert.match(relax,/pos_read\[edge_neighbors\[k\]\]/);
+  assert.match(relax,/let j = edge_neighbors\[k\]; let other = pos_read\[j\]/);
   assert.match(relax,/edge_offsets\[i\+1u\]/);
   assert.match(relax,/edge_rest_lens\[k\]/);
   assert.match(relax,/pos_write\[i\] = vec4<f32>\(p, src.w\)/);
   assert.doesNotMatch(relax,/\b(?:vel|prevPos|pos)\[/);
 });
 
-for (const iterations of [3,4]) test(`CSR and buffer alternation for ${iterations} iterations`, () => {
+for (const iterations of [3,4,49,50]) test(`CSR and buffer alternation for ${iterations} iterations`, () => {
   const calls = [], allocated = new Set();
   const device = {
-    createBuffer({size,usage}) {
-      const b = {size,usage,destroy() {assert.ok(allocated.delete(b));}};
-      allocated.add(b);
-      return b;
-    },
+    createBuffer({size,usage}) { const b = {size,usage,destroy() {assert.ok(allocated.delete(b));}}; allocated.add(b); return b; },
     queue: {writeBuffer(b,offset,data) { assert.ok(offset+data.byteLength<=b.size); b.data=data.slice(); },submit() {}},
     createShaderModule({code}) { assert.equal(code,m.TINY_NEDO_WGSL); return {}; },
     createBindGroupLayout({entries}) { return entries.map(e => e.buffer.type); },
-    createPipelineLayout(o) { return o; },
-    createComputePipeline(o) { return o.compute.entryPoint; },
+    createPipelineLayout(o) { return o; }, createComputePipeline(o) { return o.compute.entryPoint; },
     createBindGroup({layout,entries}) {
-      assert.deepEqual(layout.slice(0,2),["read-only-storage","storage"]);
-      return entries.map(e => e.resource.buffer);
+      const read = "read-only-storage";
+      assert.deepEqual(layout,[read,"storage","storage","storage",read,read,"storage","uniform","uniform",read]);
+      assert.equal(entries.length,10); return entries.map(e => e.resource.buffer);
     },
     createCommandEncoder() {
       return {finish() {}, beginComputePass() {
@@ -223,22 +361,17 @@ for (const iterations of [3,4]) test(`CSR and buffer alternation for ${iteration
       }};
     }
   };
-  const payload = {particles:[[0,0,0],[1,0,0],[0,2,0]], pins:[1], stretchEdges:[[1,0],[2,1]], restEdgeLengths:[1,2],
-    colliders:[], iterations, fabricParams:[1,1,0.9,0.1]};
-  const gpu = m.createTinyNedoWebGpuDispatcher(device,payload);
-  gpu.dispatch();
-  assert.deepEqual(calls.map(c => c.name),["integrate",...Array(iterations).fill("relax_constraints"),"finalize_vel"]);
-  const [a,b,,,offsets,neighbors,lengths] = calls[0].buffers;
-  assert.notEqual(a,b);
-  assert.equal(a,gpu.posBuffer);
+  const payload = {particles:[[0,0,0],[1,0,0],[0,2,0]], pins:[1], stretchEdges:[[1,0],[2,1]], restEdgeLengths:[1,2], colliders:[], iterations, fabricParams:[1,1,0.9,0.1]};
+  const gpu = m.createTinyNedoWebGpuDispatcher(device,payload); gpu.dispatch();
+  const relaxations = 2*Math.ceil(Math.max(48,iterations)/2);
+  const substep = ["integrate",...Array(relaxations).fill("relax_constraints"),"finalize_vel"];
+  assert.deepEqual(calls.map(c => c.name),[...substep,...substep]);
+  assert.equal(calls.at(-1).buffers[1],gpu.posBuffer);
+  const [a,b,,,offsets,neighbors,lengths,,uniforms,anchor] = calls[0].buffers;
+  assert.notEqual(a,anchor); assert.notEqual(b,anchor); assert.deepEqual(anchor.data,a.data);
+  assert.ok(Math.abs(uniforms.data[0]-1/120)<1e-8); assert.notEqual(a,b); assert.equal(a,gpu.posBuffer);
   assert.deepEqual([...a.data].filter((_,i) => i%4===3),[1,0,1]);
-  assert.deepEqual([...offsets.data],[0,1,3,4]);
-  assert.deepEqual([...neighbors.data],[1,0,2,1]);
-  assert.deepEqual([...lengths.data],[1,1,2,2]);
-  for (const [i,c] of calls.entries()) {
-    assert.equal(c.buffers[0],i%2 ? b : a);
-    assert.equal(c.buffers[1],i%2 ? a : b);
-  }
-  gpu.destroy();
-  assert.equal(allocated.size,0);
+  assert.deepEqual([...offsets.data],[0,1,3,4]); assert.deepEqual([...neighbors.data],[1,0,2,1]); assert.deepEqual([...lengths.data],[1,0,1,0,2,0,2,0]);
+  for (const [i,c] of calls.entries()) { assert.equal(c.buffers[0],i%2 ? b : a); assert.equal(c.buffers[1],i%2 ? a : b); }
+  gpu.destroy(); assert.equal(allocated.size,0);
 });

@@ -128,7 +128,10 @@ pub async fn post_mcp_pair(
             Ok(Json(serde_json::to_value(res).unwrap_or(Value::Null)))
         }
         "status" => Ok(Json(serde_json::to_value(state.mcp_bridge.status()).unwrap_or(Value::Null))),
-        "disconnect" => Ok(Json(serde_json::to_value(state.mcp_bridge.disconnect()).unwrap_or(Value::Null))),
+        "disconnect" => {
+            let sid = obj.get("sessionId").and_then(Value::as_str);
+            Ok(Json(serde_json::to_value(state.mcp_bridge.disconnect_session(sid)?).unwrap_or(Value::Null)))
+        }
         "" => Err(ApiError::bad_request("action is required (pair, status, or disconnect)")),
         other => Err(ApiError::bad_request(format!("unsupported pair action '{other}'"))),
     }
@@ -141,8 +144,13 @@ pub async fn post_mcp_command(
     Ok(Json(state.mcp_bridge.execute_command(body).await?))
 }
 
-pub async fn post_mcp_disconnect(State(state): State<Arc<AppState>>) -> Json<BridgeStatusResponse> {
-    Json(state.mcp_bridge.disconnect())
+pub async fn post_mcp_disconnect(
+    State(state): State<Arc<AppState>>,
+    body: Result<Option<Json<Value>>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BridgeStatusResponse>, ApiError> {
+    let body = body.ok().flatten();
+    let sid = body.as_ref().and_then(|Json(value)| value.get("sessionId")).and_then(Value::as_str);
+    Ok(Json(state.mcp_bridge.disconnect_session(sid)?))
 }
 
 pub fn build_router(state: Arc<AppState>) -> Router {

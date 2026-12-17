@@ -1,0 +1,20 @@
+{
+  "root_cause": "Native Studio CreatorStudioState::pair only handled status and pair actions and rejected t2a_studio_pair disconnect even when supplied with a valid active sessionId, contradicting the advertised MCP pairing contract.",
+  "prevention": "Handle action='disconnect' in CreatorStudioState::pair using the same constant-time sessionId validation as t2a_studio_command disconnect while keeping status redacted and preserving Control permission on invalid attempts.",
+  "scope": "Audited native Studio TCP pairing and command dispatch in product/crates/t2a-studio/src/turnaround_mcp_pane.rs.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-studio/src/turnaround_mcp_pane.rs",
+    "product/crates/t2a-studio/tests/creator_studio.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/tests/creator_studio.rs",
+    "command": "cargo test --locked --offline -p t2a-studio --test creator_studio",
+    "failure": "Sending t2a_studio_pair action='disconnect' with a valid sessionId to native Studio returned 'Manage pairing and permissions in Studio'.",
+    "success": "Exit 0; native Studio redacts status, rejects missing/wrong sessionId on pair disconnect without revoking Control, and clears session and Control permission when given the matching sessionId.",
+    "mutation": "Substituting the valid sessionId into the invalid-disconnect rejection fixture failed the expected-error assertion with exit 101.",
+    "sha256": "4867d500ce531ade71470b1d63a37eba179e2a6826a6965fdca5335b0d0806e7"
+  }
+}

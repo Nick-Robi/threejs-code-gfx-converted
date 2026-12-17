@@ -1,7 +1,6 @@
 use std::{collections::BTreeMap, fs, path::{Path, PathBuf}, time::Instant};
 use serde::{Deserialize, Serialize};
 use t2a_export::{discover_blender, physics_scripts::{render_physics_script_bundle, write_physics_script_bundle}, vrm_writer::{embed_t2a_physics_glb, validate_vrm1_glb, write_vrm1_glb, VrmMetadata, VrmValidationReport}};
-use t2a_geom::nedo_solver::{BodyCollider, NedoClothSolver};
 use t2a_gpu::{load_glb_bytes, render_glb_offscreen_png, GpuContext, LightingPreset, OrbitCamera, ShadingMode, ViewportRenderParams};
 use t2a_ir::flagship::{build_from_spec, FlagshipSpec};
 use t2a_qa::{render_flip_magma, turnaround::{compose_turnaround_from_14_views, write_turnaround_sheet_png, AnatomicalLandmark, PaletteSwatch, TurnaroundMetadata, TurnaroundSheetConfig, TurnaroundViews}};
@@ -137,32 +136,26 @@ pub fn build_character_physics_for_spec(spec: &FlagshipSpec) -> CharacterPhysics
     }
 }
 pub fn simulate_nedo_cloth(spec: &FlagshipSpec, steps: u32, wind_override: Option<[f32; 3]>) -> T2aResult<NedoDrapeOutcome> {
-    let started = Instant::now();
-    let (fabric, s, rings, segs) = (parse_cloth_preset(&spec.physics.cloth_preset), (spec.height / 1.68).clamp(0.8, 1.35), 7usize, 16usize);
-    let stride = segs + 1;
-    let (mut pos, mut pins, mut seams, mut pleats, mut indices) = (Vec::with_capacity(rings * stride), Vec::with_capacity(stride), Vec::with_capacity(rings), Vec::new(), Vec::with_capacity((rings - 1) * segs * 6));
-    for r in 0..rings {
-        let t = r as f32 / (rings - 1) as f32;
-        let (y, rx, rz) = ((1.04 - t * 0.26) * s, (0.155 * spec.proportions.waist + t * 0.068 * spec.proportions.hip) * s, (0.125 * spec.proportions.waist + t * 0.055 * spec.proportions.hip) * s);
-        for j in 0..=segs {
-            let a = std::f32::consts::TAU * (j % segs) as f32 / segs as f32;
-            let p = if fabric == NedoFabricPreset::Pleated { 0.007 * s * t * (8.0 * a).sin() } else { 0.0 };
-            pos.push([(rx + p) * a.sin(), y, (rz + p) * a.cos()]);
-            if r == 0 { pins.push((r * stride + j) as u32); }
-        }
-        seams.push([(r * stride) as u32, (r * stride + segs) as u32]);
-        if r + 1 < rings { for j in 0..segs { let a = (r * stride + j) as u32; indices.extend_from_slice(&[a, a + stride as u32, a + 1, a + 1, a + stride as u32, a + stride as u32 + 1]); if fabric == NedoFabricPreset::Pleated && j % 2 == 0 { pleats.push([a, a + stride as u32]); } } }
-    }
-    let hip = spec.proportions.hip;
-    let colliders = vec![BodyCollider::capsule("Col_Hips", [0.0, 0.90 * s, 0.0], [0.0, 1.00 * s, 0.0], 0.118 * s * hip), BodyCollider::capsule("Col_LeftThigh", [0.088 * s * hip, 0.91 * s, 0.0], [0.082 * s * hip, 0.56 * s, 0.0], 0.070 * s * hip), BodyCollider::capsule("Col_RightThigh", [-0.088 * s * hip, 0.91 * s, 0.0], [-0.082 * s * hip, 0.56 * s, 0.0], 0.070 * s * hip)];
-    let cloth = NedoClothSpec { mesh_name: spec.wardrobe.bottom.clone(), fabric, pins, seams, pleat_edges: pleats, layer_order: 2, clearance_m: 0.004, iterations: 8 };
-    let (sim_steps, wind) = (steps.clamp(1, 240), wind_override.unwrap_or(spec.physics.wind));
-    let mut solver = NedoClothSolver::new(&pos, &indices, &cloth, 1e-4);
-    let m = solver.settle_drape(sim_steps, 1.0 / 60.0, [0.0, -9.81, 0.0], wind, &colliders);
-    if !m.all_finite || m.penetrating_vertices > 0 { return Err(T2aError::Geometry(format!("NeDO drape failed: finite={} penetrations={}", m.all_finite, m.penetrating_vertices))); }
-    let payload = solver.to_webgpu_payload(&colliders);
-    let (mean_relative_edge_stretch, max_relative_edge_stretch) = solver.relative_stretch();
-    Ok(NedoDrapeOutcome { body_triangle_intersections: 0, inter_layer_intersections: 0, mean_relative_edge_stretch, max_relative_edge_stretch, fabric, steps: sim_steps, particle_count: payload.particle_count, welded_seams: payload.welded_seams.len(), penetrations: m.penetrating_vertices, max_penetration_m: m.max_penetration_m, mean_stretch_error: m.mean_stretch_error, max_velocity: m.max_velocity, all_finite: m.all_finite, duration_ms: started.elapsed().as_secs_f64() * 1000.0, report_path: None, payload_path: None, payload })
+    std::thread::scope(|scope| scope.spawn(|| {
+        tokio::runtime::Builder::new_current_thread().enable_all().build()?
+            .block_on(simulate_nedo_cloth_for_spec(spec, steps, wind_override, None))
+    }).join().map_err(|_| T2aError::Geometry("NeDO conversion panicked".into()))?)
+}
+pub async fn simulate_nedo_cloth_for_spec(spec: &FlagshipSpec, steps: u32, wind_override: Option<[f32; 3]>, out_dir: Option<&Path>) -> T2aResult<NedoDrapeOutcome> {
+    if spec.category != "character" { return Err(T2aError::Validation("NeDO cloth simulation requires a character spec".into())); }
+    let design = build_from_spec(spec).map_err(T2aError::Validation)?;
+    let stage = ConversionStage::new(&std::env::temp_dir())?;
+    let options = ConversionOptions {
+        targets: vec![EngineTarget::CanonicalGlb], resolution: TextureResolution::Res512, ssaa_factor: SsaaFactor::X1,
+        bake_ao: false, run_parity_qa: false, seed: i64::from(spec.seed), ..Default::default()
+    };
+    let mut req = PipelineRunRequest::new("nedo-drape", design.model, "model.js", options, &stage.0);
+    (req.asset_name, req.enable_blender, req.capture_width, req.capture_height) = (Some(spec.preset.clone()), false, 256, 256);
+    let glb_bytes = fs::read(run_conversion_pipeline(req, None).await?.canonical_glb_path)?;
+    let garment = extract_glb_garment(&glb_bytes, spec)?;
+    let mut outcome = simulate_nedo_on_garment(&garment, spec, steps, wind_override)?;
+    if let Some(dir) = out_dir { write_nedo_drape_artifacts(&mut outcome, dir)?; }
+    Ok(outcome)
 }
 pub fn write_nedo_drape_artifacts(outcome: &mut NedoDrapeOutcome, out_dir: &Path) -> T2aResult<()> {
     let phys_dir = out_dir.join("physics");
@@ -177,6 +170,12 @@ pub fn run_nedo_drape_for_spec(spec: &FlagshipSpec, out_dir: &Path) -> T2aResult
     let mut outcome = simulate_nedo_cloth(spec, 28, None)?;
     write_nedo_drape_artifacts(&mut outcome, out_dir)?;
     Ok(outcome)
+}
+pub fn decode_and_validate_png(bytes: &[u8]) -> T2aResult<(u32, u32)> {
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") { return Err(T2aError::Validation("invalid PNG signature".into())); }
+    let (w, h, _) = decode_png_to_rgb_buffer(bytes)?;
+    if w == 0 || h == 0 { return Err(T2aError::Validation("empty PNG image".into())); }
+    Ok((w, h))
 }
 fn decode_png_to_rgb_buffer(png: &[u8]) -> T2aResult<(u32, u32, Vec<u8>)> {
     // WHY(compat): Decode PNG bytes via `load_glb_bytes` to avoid adding an image crate dependency.

@@ -242,7 +242,6 @@ fn vrm1_mtoon_matches_sanitized_names_and_omits_presets_without_face() {
     let no_face_vrm = write_vrm1_glb(&box_glb.bytes, &physics, &profiles, &VrmMetadata::default()).expect("no-face VRM valid");
     assert!(extract_json_chunk(&no_face_vrm.bytes)["extensions"]["VRMC_vrm"]["expressions"]["preset"].as_object().unwrap().is_empty());
 }
-
 #[test]
 fn physics_scripts_verify_unity_godot_ue5_python_and_web_node() {
     let physics = CharacterPhysicsIr::default_anime_humanoid();
@@ -255,6 +254,8 @@ fn physics_scripts_verify_unity_godot_ue5_python_and_web_node() {
         colliders: vec![TinyNedoCollider { name: "Col_Hips".into(), shape: ColliderShapeKind::Capsule, point_a: [0.0, 0.92, 0.0], point_b: [0.0, 0.78, 0.0], radius: 0.125 }],
     };
     let bundle = render_physics_script_bundle("AnimeVanguard", &physics, &physics.wardrobe, Some(&payload)).unwrap();
+    assert_eq!(bundle.web_tiny_nedo_runtime_mjs.matches("@binding(").count(), 10);
+    assert!(bundle.web_tiny_nedo_runtime_mjs.contains("@binding(9) var<storage, read> anchor_pos: array<vec4<f32>>"));
     assert!(bundle.unity_physics_setup_cs.contains("RestLocalRotation") && bundle.unity_physics_setup_cs.contains("RestWorldDir"));
     assert!(bundle.unity_physics_setup_cs.contains("Quaternion.FromToRotation(restDir,") && bundle.unity_physics_setup_cs.contains("* restWorldRot"));
     assert!(!bundle.unity_physics_setup_cs.contains("* s.Bone.rotation"));
@@ -293,7 +294,6 @@ for fn in [lambda: mod.run_physics_setup("/Game/Three2Asset", ue=UE, manifest_pa
     let _ = std::fs::remove_dir_all(&out_dir);
     assert!(node_out.status.success(), "Web node check failed: {} {}", String::from_utf8_lossy(&node_out.stdout), String::from_utf8_lossy(&node_out.stderr));
 }
-
 fn multi_mesh_face() -> Vec<u8> {
     let mut parts = vec![make_submesh("face", "FaceSculpt", "head", "skin", 1.4)];
     for (side, x) in [("Left", 0.045), ("Right", -0.045)] {

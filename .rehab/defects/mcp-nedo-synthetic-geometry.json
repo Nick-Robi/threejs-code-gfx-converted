@@ -1,0 +1,24 @@
+{
+  "root_cause": "simulate_nedo_cloth synthesized a 7-ring 112-particle cylinder skirt and hardcoded body_triangle_intersections and inter_layer_intersections to zero instead of running NeDO on the character spec's compiled canonical GLB garment meshes, so MCP t2a_run_nedo_cloth returned 112 synthetic particles with zero bound meshes on slacks characters.",
+  "prevention": "Route simulate_nedo_cloth_for_spec, synchronous drape helpers, and async MCP t2a_run_nedo_cloth through detailed canonical GLB compilation, real garment extraction, body-surface plus inter-layer triangle clearance simulation, and artifact persistence.",
+  "scope": "Audited t2a_runtime NeDO entry points in flagship_pipeline.rs and lib.rs plus MCP dispatch in t2a-server/src/mcp_stdio.rs across anime_vanguard, anime_swapped, and realistic_atelier.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-runtime/src/flagship_pipeline.rs",
+    "product/crates/t2a-runtime/src/lib.rs",
+    "product/crates/t2a-runtime/tests/flagship_pipeline.rs",
+    "product/crates/t2a-server/src/mcp_stdio.rs",
+    "product/crates/t2a-server/tests/mcp_server.rs",
+    "product/crates/t2a-cli/tests/flagship_cli.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-server/tests/mcp_server.rs",
+    "command": "cargo test --locked --offline -p t2a-server --test mcp_server nedo_reports_detailed_garments_and_writes_both_artifacts",
+    "failure": "Calling t2a_run_nedo_cloth on Vanguard, Swapped, and Atelier returned 112 synthetic particles with 1, 0, and 0 bound meshes and hardcoded zero triangle intersections.",
+    "success": "Exit 0; t2a_run_nedo_cloth returns 1408 particles (asymmetric_pleated_skirt, 0.515% stretch) for Vanguard and 1680 particles (slacksL+slacksR, 0.271% and 0.309% stretch) for Swapped and Atelier with 0 body and 0 inter-layer intersections and persisted physics artifacts.",
+    "mutation": "Forcing the Vanguard input to slacks failed the particle assertion with 1680 observed versus 1408 expected, and injecting the old 112-particle output failed flagship_pipeline against 1408.",
+    "sha256": "995a6296eb98b2861d074b8ceee4a5816e28460552a98d1a5b6e1cbec40baff3"
+  }
+}

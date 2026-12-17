@@ -95,3 +95,33 @@ fn theme_grade_toggle_renders_distinct_light_and_dark_frames() {
     assert!(light_mean > 180, "light chrome pixel should be bright, got {light_px:?}");
     assert!(dark_mean < 60, "dark chrome pixel should be dark, got {dark_px:?}");
 }
+
+#[test]
+fn status_banner_truncates_before_dismiss_without_overlap() {
+    let ctx = egui::Context::default();
+    t2a_studio::theme::apply_studio_theme(&ctx, ThemeGrade::Dark);
+    let backend = t2a_studio::backend::StudioBackend::new_offline();
+    let mut state = StudioState::new(None);
+    state.status_banner = Some(format!(
+        "Flagship exported (40088 tris · VRM 1.0 VERIFIED · NeDO 0 Penetrations) -> {}",
+        "G:\\VeryLongExportPathSegment\\".repeat(8)
+    ));
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1080.0, 680.0));
+    let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| {
+        t2a_studio::render_workbench_ui(ui, &mut state, &backend);
+    });
+    out.textures_delta.clear();
+    let mut banner_rect = None;
+    let mut dismiss_rect = None;
+    for shape in out.shapes {
+        if let egui::Shape::Text(t) = shape.shape {
+            let txt = t.galley.text();
+            let r = t.visual_bounding_rect();
+            if txt.starts_with("Flagship exported") { banner_rect = Some(r); }
+            if txt == "Dismiss" { dismiss_rect = Some(r); }
+        }
+    }
+    let (b, d) = (banner_rect.expect("banner text"), dismiss_rect.expect("dismiss text"));
+    assert!(b.right() + 4.0 <= d.left(), "banner {b:?} overlaps Dismiss {d:?}");
+    assert!(b.bottom() < 160.0 && d.bottom() < 160.0, "banner expanded vertically: {b:?} / {d:?}");
+}

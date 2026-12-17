@@ -56,7 +56,15 @@ fn render_status_banner(ui: &mut Ui, state: &mut StudioState, p: &StudioPalette)
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.add_space(4.0);
-                ui.add(egui::Label::new(text_body(&msg, 12.0, fg)).truncate()).on_hover_text(&msg);
+                let label_w = (ui.available_width() - 68.0).max(40.0);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(label_w, 18.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.add(egui::Label::new(text_body(&msg, 12.0, fg)).truncate())
+                            .on_hover_text(&msg);
+                    },
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add(

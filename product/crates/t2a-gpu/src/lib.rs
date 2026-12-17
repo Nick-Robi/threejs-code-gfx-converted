@@ -10,7 +10,7 @@ mod glb_textures;
 mod hull_normals;
 pub mod jfa;
 mod scene_pose;
-pub use scene_pose::ScenePose;
+pub use scene_pose::{PoseMotionParams, PreviewPose, ScenePose};
 pub mod skeleton_overlay;
 pub mod ssaa;
 mod uv_raster;
@@ -43,6 +43,9 @@ pub use glb_loader::{
     MeshVertex,
 };
 pub use jfa::{jfa_step_schedule, JfaChannelsMut, JfaDilator, JfaGpuBuffers, JfaResult};
-pub use skeleton_overlay::{build_physics_overlay_from_scene, build_physics_overlay_vertices, build_skeleton_overlay_vertices, OverlayVertex};
+pub use skeleton_overlay::{
+    build_physics_overlay_for_pose, build_physics_overlay_from_scene, build_physics_overlay_vertices,
+    build_posed_skeleton_overlay, build_skeleton_overlay_vertices, OverlayVertex,
+};
 pub use ssaa::{GpuSsaaDownsampler, SsaaDispatchDesc};
 pub use viewport::{render_glb_offscreen_png, LightingPreset, ShadingMode, ViewportRenderParams, ViewportRenderer};

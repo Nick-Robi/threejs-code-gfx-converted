@@ -1,0 +1,19 @@
+{
+  "root_cause": "Running sandbox-js tests with --test-isolation=none leaked an earlier test fixture's __T2A_VENDOR__ global lacking WebGPU/TSL into physical_parity.test.mjs.",
+  "prevention": "Isolate the physical-parity module graph with scoped Node module hooks and restore the previous vendor global in physical_parity.test.mjs, gated in CI under --test-isolation=none.",
+  "scope": "Audited product/sandbox-js/tests/physical_parity.test.mjs across full 179-test sandbox-js suite under both default and --test-isolation=none execution.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/tests/physical_parity.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/physical_parity.test.mjs",
+    "command": "node --test --test-isolation=none product/sandbox-js/tests/*.test.mjs",
+    "failure": "node --test --test-isolation=none failed 2 physical material tests at material_meta.mjs:100 due to cached vendor global without WebGPU/TSL.",
+    "success": "Exit 0 across all sandbox-js tests under both default isolation and --test-isolation=none (0 failures).",
+    "mutation": "Removing scoped vendor isolation restores the 2 shared-process physical_parity failures under --test-isolation=none.",
+    "sha256": "2f3944db9fddd6c968685a20161a7234da39527ca1f08e381936b27fb8f89937"
+  }
+}

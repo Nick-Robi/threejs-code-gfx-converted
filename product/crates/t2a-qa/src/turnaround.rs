@@ -4,7 +4,6 @@ use image::{ImageFormat, Rgb, RgbImage, RgbaImage};
 use t2a_types::{ParityCameraViewKind, T2aError, T2aResult};
 use crate::font::{draw_rect_outline, draw_text, fill_rect, measure_text_width, GLYPH_H};
 use crate::metrics::{compute_silhouette_iou_masks, extract_foreground_mask_rgba};
-
 const BG_CANVAS: [u8; 3] = [16, 20, 28]; const BG_HEADER: [u8; 3] = [11, 15, 22];
 const BG_PANEL: [u8; 3] = [24, 30, 41]; const BG_RULER: [u8; 3] = [18, 24, 34];
 const BORDER: [u8; 3] = [64, 78, 102]; const GUIDE_LINE: [u8; 3] = [74, 100, 138];
@@ -17,7 +16,6 @@ const DIFF_CYAN: [u8; 3] = [0, 224, 240]; const DIFF_RED: [u8; 3] = [240, 56, 68
 const OUTER_PAD: u32 = 20; const HEADER_H: u32 = 76; const SECTION_LABEL_H: u32 = 22;
 const VIEW_LABEL_H: u32 = 18; const RULER_W: u32 = 112; const VIEW_GAP: u32 = 12;
 const ROW_GAP: u32 = 22; const SWATCH_STRIP_H: u32 = 72;
-
 #[derive(Debug, Clone)]
 pub struct TurnaroundMetadata {
     pub title: String, pub height_cm: f64, pub head_ratio: f64,
@@ -36,25 +34,23 @@ pub struct JointMarker2D { pub x_norm: f32, pub y_norm: f32 }
 pub struct SkeletonOverlay2D { pub joints: Vec<JointMarker2D>, pub bones: Vec<(usize, usize)> }
 #[derive(Debug, Clone)]
 pub struct PaletteSwatch { pub name: String, pub rgb: [u8; 3] }
-
 #[derive(Debug, Clone)]
 pub struct TurnaroundSheetConfig {
+    pub head_ruler_ticks: Option<Vec<(f64, String, bool)>>, pub body_camera_y_bounds: Option<(f64, f64)>,
     pub metadata: TurnaroundMetadata, pub head_tile_size: u32, pub body_tile_width: u32, pub body_tile_height: u32,
     pub landmarks: Vec<AnatomicalLandmark>, pub front_skeleton: Option<SkeletonOverlay2D>,
     pub side_skeleton: Option<SkeletonOverlay2D>, pub palette: Vec<PaletteSwatch>,
 }
 impl Default for TurnaroundSheetConfig {
     fn default() -> Self {
-        Self { metadata: TurnaroundMetadata::default(), head_tile_size: 280, body_tile_width: 368, body_tile_height: 360, landmarks: default_anatomical_landmarks(), front_skeleton: None, side_skeleton: None, palette: Vec::new() }
+        Self { head_ruler_ticks: None, body_camera_y_bounds: None, metadata: TurnaroundMetadata::default(), head_tile_size: 280, body_tile_width: 368, body_tile_height: 360, landmarks: default_anatomical_landmarks(), front_skeleton: None, side_skeleton: None, palette: Vec::new() }
     }
 }
-
 #[derive(Debug, Clone, Default)]
 pub struct TurnaroundViews {
     pub head_front: Option<RgbImage>, pub head_left: Option<RgbImage>, pub head_right: Option<RgbImage>, pub head_back: Option<RgbImage>,
     pub body_front: Option<RgbImage>, pub body_left: Option<RgbImage>, pub body_right: Option<RgbImage>, pub body_back: Option<RgbImage>,
 }
-
 impl TurnaroundViews {
     pub fn from_parity_views(views: &BTreeMap<ParityCameraViewKind, RgbImage>) -> Self {
         use ParityCameraViewKind::*;
@@ -65,7 +61,6 @@ impl TurnaroundViews {
             body_front: bf, body_left: bl, body_right: br, body_back: bb,
         }
     }
-
     pub fn from_parity_views_with_config(views: &BTreeMap<ParityCameraViewKind, RgbImage>, cfg: &TurnaroundSheetConfig) -> Self {
         use ParityCameraViewKind::*;
         let (bf, bl, br, bb) = (views.get(&OrthoFront).cloned(), views.get(&OrthoLeft).cloned(), views.get(&OrthoRight).cloned(), views.get(&OrthoBack).cloned());
@@ -86,7 +81,6 @@ impl TurnaroundViews {
             }
         }
     }
-
     fn resolved_top_views(&self, cfg: &TurnaroundSheetConfig) -> [Option<RgbImage>; 4] {
         let (r, is_char) = (cfg.metadata.head_ratio, cfg.metadata.bone_count > 0);
         let fb = |h: &Option<RgbImage>, b: &Option<RgbImage>, macro_fb: bool| -> Option<RgbImage> {
@@ -96,7 +90,6 @@ impl TurnaroundViews {
         [fb(&self.head_front, &self.body_front, false), fb(&self.head_left, &self.body_left, false), fb(&self.head_right, &self.body_right, false), fb(&self.head_back, &self.body_back, true)]
     }
 }
-
 #[derive(Debug, Clone)]
 pub struct SilhouetteDiffResult {
     pub image: RgbImage, pub iou: f64, pub intersection_pixels: u64,
@@ -104,10 +97,8 @@ pub struct SilhouetteDiffResult {
 }
 #[derive(Clone, Copy)]
 struct RowLayout { grid_x: u32, sec_y: u32, tile_w: u32, tile_h: u32, span_w: u32, align_crown_sole: bool }
-
 #[inline]
 fn max_channel_diff(a: [u8; 3], b: [u8; 3]) -> u8 { a[0].abs_diff(b[0]).max(a[1].abs_diff(b[1])).max(a[2].abs_diff(b[2])) }
-
 fn pick_corner_bg(corners: [[u8; 3]; 4]) -> [u8; 3] {
     corners.iter().enumerate().min_by_key(|&(i, &c)| corners.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, &o)| u32::from(max_channel_diff(c, o))).sum::<u32>()).map_or(corners[0], |(_, &c)| c)
 }
@@ -133,15 +124,17 @@ fn detect_foreground_bounds_rgb(img: &RgbImage) -> Option<(u32, u32, u32, u32)> 
     let bg = sample_corner_bg_rgb(img);
     scan_fg_bounds(w, h, |x, y| max_channel_diff(img.get_pixel(x, y).0, bg) > 12)
 }
-
+pub fn project_orthographic_ticks(cam_y_min: f64, cam_y_max: f64, points: &[(&str, f64, bool)]) -> Vec<(f64, String, bool)> {
+    let span = cam_y_max - cam_y_min;
+    if !span.is_finite() || span <= 0.0 { return Vec::new(); }
+    points.iter().map(|&(name, y, major)| (((y - cam_y_min) / span).clamp(0., 1.), name.to_owned(), major)).collect()
+}
 pub fn default_anatomical_landmarks() -> Vec<AnatomicalLandmark> {
     [("Crown", 1.0), ("Eyeline", 150.9 / 168.0), ("Chin", 142.3 / 168.0), ("Shoulder", 138.8 / 168.0),
      ("Waist", 110.8 / 168.0), ("Hips", 95.5 / 168.0), ("Knee", 56.7 / 168.0), ("Ankle", 12.3 / 168.0), ("Sole", 0.0)]
         .into_iter().map(|(l, f)| AnatomicalLandmark { label: l.into(), height_fraction: f }).collect()
 }
-
 pub fn crop_head_region(body: &RgbImage) -> RgbImage { crop_head_region_with_ratio(body, 6.55) }
-
 pub fn crop_head_region_with_ratio(body: &RgbImage, head_ratio: f64) -> RgbImage {
     let (w, h) = body.dimensions();
     if w == 0 || h == 0 { return RgbImage::from_pixel(1, 1, Rgb(BG_PANEL)); }
@@ -161,7 +154,6 @@ pub fn crop_head_region_with_ratio(body: &RgbImage, head_ratio: f64) -> RgbImage
     let side = head_h.min(w).min(h).max(1);
     imageops::crop_imm(body, cx.saturating_sub(side / 2).min(w.saturating_sub(side)), min_y.saturating_sub(pad).min(h.saturating_sub(side)), side, side).to_image()
 }
-
 fn crop_macro_detail(src: &RgbImage) -> RgbImage {
     let (w, h) = src.dimensions();
     if w == 0 || h == 0 { return RgbImage::from_pixel(1, 1, Rgb(BG_PANEL)); }
@@ -170,11 +162,9 @@ fn crop_macro_detail(src: &RgbImage) -> RgbImage {
     let side = (((max_x - min_x + 1).min(max_y - min_y + 1) as f32 * 0.60).round().max(16.0) as u32).min(w).min(h).max(1);
     imageops::crop_imm(src, cx.saturating_sub(side / 2).min(w - side), cy.saturating_sub(side / 2).min(h - side), side, side).to_image()
 }
-
 pub fn compose_turnaround_from_14_views(views: &BTreeMap<ParityCameraViewKind, RgbImage>, cfg: &TurnaroundSheetConfig) -> RgbImage {
     compose_turnaround_sheet(&TurnaroundViews::from_parity_views_with_config(views, cfg), cfg)
 }
-
 pub fn compose_turnaround_sheet(views: &TurnaroundViews, cfg: &TurnaroundSheetConfig) -> RgbImage {
     let (head_h, body_h) = (cfg.head_tile_size.max(64), cfg.body_tile_height.max(128));
     let tile_w = head_h.max(cfg.body_tile_width.max(64));
@@ -192,15 +182,20 @@ pub fn compose_turnaround_sheet(views: &TurnaroundViews, cfg: &TurnaroundSheetCo
     let top_refs = [top_imgs[0].as_ref(), top_imgs[1].as_ref(), top_imgs[2].as_ref(), top_imgs[3].as_ref()];
     let top_heading = if is_char { format!("HEAD 4-VIEW ORTHOGRAPHIC CALIBRATION ({:.0} mm)", head_mm.round()) } else { "HERO 3/4, ISOMETRIC & TOP-DOWN CALIBRATION".into() };
     let top_labels = if is_char { ["HEAD FRONT", "HEAD LEFT", "HEAD RIGHT", "HEAD BACK"] } else { ["HERO 3/4", "ALT 3/4", "TOP-DOWN", "MACRO DETAIL"] };
-    let top_ticks = if is_char { vec![(1.0, format!("{:.0} mm", head_mm.round()), false), (171.0 / 257.0, format!("{:.0} mm", (head_mm * 171.0 / 257.0).round()), false), (0.0, "0 mm".into(), false)] }
+    let top_ticks = if let Some(ticks) = &cfg.head_ruler_ticks { ticks.clone() } else if is_char { vec![(1.0, format!("{:.0} mm", head_mm.round()), false), (171.0 / 257.0, format!("{:.0} mm", (head_mm * 171.0 / 257.0).round()), false), (0.0, "0 mm".into(), false)] }
         else { vec![(1.0, "100%".into(), false), (0.5, "50%".into(), false), (0.0, "0%".into(), false)] };
     draw_calibrated_row(&mut canvas, &top_heading, top_labels, top_refs, top_l, &top_ticks);
     let body_y = head_y + head_row_h + ROW_GAP;
-    let bot_l = RowLayout { grid_x, sec_y: body_y, tile_w, tile_h: body_h, span_w, align_crown_sole: is_char };
+    let bot_l = RowLayout { grid_x, sec_y: body_y, tile_w, tile_h: body_h, span_w, align_crown_sole: is_char && cfg.body_camera_y_bounds.is_none() };
     let bot_refs = [views.body_front.as_ref(), views.body_left.as_ref(), views.body_right.as_ref(), views.body_back.as_ref()];
     let bot_heading = if is_char { format!("FULL-BODY 4-VIEW ORTHOGRAPHIC CALIBRATION ({:.1} cm)", cfg.metadata.height_cm) } else { "ORTHOGRAPHIC ELEVATIONS (FRONT / LEFT / RIGHT / BACK)".into() };
     let bot_ticks: Vec<(f64, String, bool)> = if is_char {
-        cfg.landmarks.iter().map(|lm| { let f = lm.height_fraction.clamp(0.0, 1.0); (f, format!("{} {:.1}", lm.label, cfg.metadata.height_cm * f), f <= 0.001) }).collect()
+        let height = cfg.metadata.height_cm / 100.;
+        let (lo, hi) = cfg.body_camera_y_bounds.unwrap_or((0., height));
+        cfg.landmarks.iter().map(|lm| {
+            let f = lm.height_fraction.clamp(0., 1.);
+            ((height * f - lo) / (hi - lo), format!("{} {:.1}", lm.label, cfg.metadata.height_cm * f), f <= 0.001)
+        }).collect()
     } else {
         [("100%", 1.0), ("75%", 0.75), ("50%", 0.50), ("25%", 0.25), ("0%", 0.0)].into_iter().map(|(l, f)| (f, l.into(), f <= 0.001)).collect()
     };

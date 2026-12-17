@@ -26,9 +26,9 @@ fn resolve_tex_image(textures: &[Value], tex_obj: Option<&Value>) -> Option<usiz
     textures.get(tex_idx)?.get("source")?.as_u64().map(|s| s as usize)
 }
 
-fn bv_slice_for_accessor<'a>(
+fn bv_slice_for_accessor(
     root: &Value,
-    old_bin: &'a [u8],
+    old_bin: &[u8],
     acc_idx: usize,
 ) -> Option<(usize, usize, usize, usize, u64)> {
     let acc = root.get("accessors")?.as_array()?.get(acc_idx)?;
@@ -184,7 +184,7 @@ fn compute_material_area_shares(root: &Value, old_bin: &[u8]) -> Vec<f64> {
                     continue;
                 };
                 let mut sum = 0.0f64;
-                for tri in indices.chunks_exact(3) {
+                for tri in indices.as_chunks::<3>().0 {
                     if let (Some(&a), Some(&b), Some(&c)) = (
                         positions.get(tri[0]),
                         positions.get(tri[1]),
@@ -196,7 +196,7 @@ fn compute_material_area_shares(root: &Value, old_bin: &[u8]) -> Vec<f64> {
                 sum
             } else {
                 let mut sum = 0.0f64;
-                for tri in positions.chunks_exact(3) {
+                for tri in positions.as_chunks::<3>().0 {
                     sum += tri_area_3d(tri[0], tri[1], tri[2]);
                 }
                 sum

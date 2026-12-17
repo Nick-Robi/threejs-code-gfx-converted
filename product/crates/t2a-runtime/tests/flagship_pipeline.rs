@@ -125,7 +125,8 @@ async fn zero_blender_flagship_pipeline_all_six_targets_real_nedo_and_zip() {
         run_nedo_drape: true, render_turnaround: true, enable_blender: false,
         run_parity_qa: false, bake_ao: false, capture_res: 256,
     };
-    let report = run_flagship_pipeline(req).await.expect("flagship pipeline 6 targets");
+    let report = run_flagship_pipeline(req.clone()).await.expect("flagship pipeline 6 targets");
+    certify_export(&report,&spec,&["asymmetric_pleated_skirt"]);
     assert!(!report.used_blender && report.category == "character");
     assert_eq!(report.bone_count, 104, "bone_count must reflect real GLB skin joints, not 105 hints");
 
@@ -174,6 +175,26 @@ async fn zero_blender_flagship_pipeline_all_six_targets_real_nedo_and_zip() {
     assert!(z_files.contains("manifest.json"));
     assert!(z_files.iter().filter(|p| p.starts_with("physics-packs/")).count() >= 6);
     assert!(z_files.iter().any(|p| p.starts_with("presets/roblox/")));
+    drop(archive);
+    fs::write(out_dir.join("canonical/stale.bin"),b"do not package").unwrap();
+    let next = FlagshipRunRequest {spec:interpret_flagship("mossy cobblestone material"),targets:vec![EngineTarget::CanonicalGlb],render_turnaround:false,..req};
+    let material=run_flagship_pipeline(next).await.unwrap();
+    assert_eq!(material.preset,"mossy_cobblestone");
+    assert_eq!(material.bone_count,0);
+    let manifest: t2a_types::ExportBundleManifest = serde_json::from_slice(&fs::read(out_dir.join("manifest.json")).unwrap()).unwrap();
+    let listed:BTreeSet<_>=manifest.files.iter().map(|f| f.relative_path.clone()).chain(["manifest.json".into()]).collect();
+    let mut archive=zip::ZipArchive::new(fs::File::open(out_dir.join("asset-bundle.zip")).unwrap()).unwrap();
+    let zipped:BTreeSet<_>=(0..archive.len()).map(|i|archive.by_index(i).unwrap().name().unwrap().into_owned()).collect();
+    assert_eq!(listed,zipped);
+    for file in &zipped {
+        for stale in ["character.vrm","asset_physics.glb","physics/","physics-packs/","stale.bin","turnaround/","presets/roblox/"] {
+            assert!(!file.contains(stale),"stale asset {file}");
+        }
+    }
+    for stale in ["canonical/character.vrm","vrm/character.vrm","canonical/asset_physics.glb","physics","physics-packs"] {
+        assert!(!out_dir.join(stale).exists());
+    }
+    drop(archive);
     let _ = fs::remove_dir_all(&out_dir);
 }
 
@@ -199,4 +220,120 @@ async fn realistic_atelier_glb_diagnostics_match_real_eye_bone_within_1mm() {
     let eyeline_cm = diag.height_cm * eyeline.height_fraction;
     assert!((eyeline_cm - left_eye_cm).abs() < 0.1, "Eyeline {eyeline_cm:.3}cm diverged from GLB LeftEye {left_eye_cm:.3}cm");
     let _ = fs::remove_dir_all(&out_dir);
+}
+
+type Point = [f64;3];
+type Triangle = [Point;3];
+fn sub(a: Point,b:Point)->Point { [0,1,2].map(|i| a[i]-b[i]) }
+fn dot(a:Point,b:Point)->f64 { a[0]*b[0]+a[1]*b[1]+a[2]*b[2] }
+fn cross(a:Point,b:Point)->Point { [0,1,2].map(|i| a[(i+1)%3]*b[(i+2)%3]-a[(i+2)%3]*b[(i+1)%3]) }
+fn bounds(t:Triangle)->(Point,Point) {
+    ([0,1,2].map(|i|t[0][i].min(t[1][i]).min(t[2][i])), [0,1,2].map(|i|t[0][i].max(t[1][i]).max(t[2][i])))
+}
+fn intersects(a:Triangle,b:Triangle)->bool {
+    let sides = |[p,q,r]:Triangle| [sub(q,p),sub(r,q),sub(p,r)];
+    let (e,f) = (sides(a),sides(b));
+    let separated = |n: Point| {
+        let project = |t: Triangle| {
+            let [p,q,r]=t.map(|p|dot(n,p));
+            (p.min(q).min(r),p.max(q).max(r))
+        };
+        let (u,v) = (project(a),project(b));
+        u.1 < v.0 || v.1 < u.0
+    };
+    let (n,m)=(cross(e[0],e[1]),cross(f[0],f[1]));
+    !separated(n) && !separated(m) && !e.iter().any(|&u| separated(cross(n,u)) || f.iter().any(|&v| separated(cross(u,v)) || separated(cross(m,v))))
+}
+fn certify_export(report:&t2a_runtime::FlagshipRunReport,spec:&t2a_ir::flagship::FlagshipSpec,expected:&[&str]) {
+    use t2a_runtime::flagship_pipeline::{measure_glb_diagnostics,measure_loaded_scene_diagnostics};
+    let b=fs::read(&report.canonical_glb_path).unwrap();
+    let scene=load_glb_bytes(&b).unwrap();
+    let (g,s)=(measure_glb_diagnostics(&b,spec).unwrap(),measure_loaded_scene_diagnostics(&scene,spec));
+    assert_eq!((g.skin_joint_count,s.skin_joint_count),(104,104));
+    assert_eq!((g.degenerate_faces,g.non_manifold_edges),(s.degenerate_faces,s.non_manifold_edges));
+    assert!((g.height_cm-s.height_cm).abs()<0.01 && (g.head_ratio-s.head_ratio).abs()<0.0001);
+    for (label,bone) in [("Eyeline","LeftEye"),("Shoulder","LeftUpperArm"),("Waist","Spine")] {
+        let height=|d:&t2a_runtime::GlbTurnaroundDiagnostics|d.landmarks.iter().find(|m|m.label==label).unwrap().height_fraction*d.height_cm;
+        assert!((height(&g)-height(&s)).abs()<0.01);
+        assert!((height(&s)-100.*f64::from(scene.bone_world_positions[bone][1]-s.body_min_y)).abs()<0.01);
+    }
+    let qa:t2a_runtime::NedoDrapeOutcome=serde_json::from_slice(&fs::read(report.nedo_report_path.as_ref().unwrap()).unwrap()).unwrap();
+    let p:t2a_types::TinyNedoWebGpuPayload=serde_json::from_slice(&fs::read(report.nedo_payload_path.as_ref().unwrap()).unwrap()).unwrap();
+    assert_eq!(qa.payload,p);
+    assert_eq!((qa.body_triangle_intersections,qa.inter_layer_intersections,qa.penetrations),(0,0,0));
+    assert_eq!(p.garment_meshes,expected);
+    assert_eq!(p.rest_particles.len(),p.particles.len());
+    assert!(p.colliders.iter().any(|c|c.name=="Col_Hips" && c.radius>0.15));
+    let root=glb_json_root(&b);
+    let mut stack=root["scenes"][root["scene"].as_u64().unwrap_or(0) as usize]["nodes"].as_array().unwrap().clone();
+    stack.reverse();
+    let (mut cloth,mut obstacles,mut names,mut offset)=(vec![],vec![],Vec::new(),0);
+    let mut primitives=scene.primitives.iter();
+    let (mut strains,mut seen)=(Vec::new(), BTreeSet::new());
+    while let Some(id)=stack.pop() {
+        let node=&root["nodes"][id.as_u64().unwrap() as usize];
+        if let Some(kids)=node["children"].as_array() { stack.extend(kids.iter().rev().cloned()); }
+        let Some(mi)=node["mesh"].as_u64() else {continue};
+        let mesh=&root["meshes"][mi as usize];
+        let name=mesh["name"].as_str().unwrap();
+        for _ in mesh["primitives"].as_array().unwrap() {
+            let prim=primitives.next().unwrap();
+            if expected.contains(&name) {
+                names.push(name);
+                let map=&p.vertex_to_particle[offset..offset+prim.vertices.len()];
+                for (&i,v) in map.iter().zip(&prim.vertices) {
+                    let delta=sub(p.rest_particles[i as usize].map(f64::from),v.position.map(f64::from));
+                    assert!(dot(delta,delta)<1.1e-10);
+                }
+                for tri in prim.indices.as_chunks::<3>().0 {
+                    let ids=tri.map(|i|map[i as usize] as usize);
+                    let points=ids.map(|i|p.particles[i].map(f64::from));
+                    cloth.push((bounds(points),points));
+                    for [i,j] in [[0,1],[1,2],[2,0]] {
+                        let (a,b)=(ids[i],ids[j]);
+                        if a==b || !seen.insert((a.min(b),a.max(b))) {continue;}
+                        let len=|ps:&[[f32;3]]| {let d=sub(ps[a].map(f64::from),ps[b].map(f64::from));dot(d,d).sqrt()};
+                        strains.push((len(&p.particles)/len(&p.rest_particles)-1.).abs());
+                    }
+                }
+                offset+=prim.vertices.len();
+            } else {
+                for tri in prim.indices.as_chunks::<3>().0 {
+                    let points=tri.map(|i|prim.vertices[i as usize].position.map(f64::from));
+                    obstacles.push((bounds(points),points,name));
+                }
+            }
+        }
+    }
+    assert!(primitives.next().is_none() && !cloth.is_empty() && !obstacles.is_empty());
+    assert_eq!(names,expected);
+    assert_eq!(offset,p.vertex_to_particle.len());
+    let mean=strains.iter().sum::<f64>()/strains.len() as f64;
+    assert!(mean<0.025 && strains.iter().all(|&s|s<0.06) && (mean-f64::from(qa.mean_relative_edge_stretch)).abs()<1e-5);
+    obstacles.sort_unstable_by(|a,b| a.0.0[1].total_cmp(&b.0.0[1]));
+    for ((lo,hi),a) in cloth {
+        for &((min,max),b,name) in &obstacles {
+            if min[1]>hi[1] {break;}
+            if max[1]<lo[1] || min[0]>hi[0] || max[0]<lo[0] || min[2]>hi[2] || max[2]<lo[2] {continue;}
+            assert!(!intersects(a,b),"draped {expected:?} crosses {name} at {a:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn detailed_exports_clear_body_and_clothing_and_share_calibration() {
+    let skirt = ["asymmetric_pleated_skirt"];
+    let slacks = ["slacksL","slacksR"];
+    let out_dir=unique_temp_dir("detailed");
+    for (prompt,expected) in [
+        ("anime vanguard heroine",skirt.as_slice()),
+        ("anime character twin tails wearing blazer cape slacks and sneakers with thigh pouch", slacks.as_slice()),
+        ("realistic atelier character",slacks.as_slice()),
+    ] {
+        let spec=interpret_flagship(prompt);
+        let req=FlagshipRunRequest {spec:spec.clone(),detailed:true,resolution:TextureResolution::Res512,out_dir:out_dir.clone(),render_turnaround:false,
+            export_vrm:false,export_rigged_glb:false,export_physics_packs:false,targets:vec![EngineTarget::CanonicalGlb],capture_res:256,..Default::default()};
+        certify_export(&run_flagship_pipeline(req).await.unwrap(),&spec,expected);
+    }
+    fs::remove_dir_all(out_dir).unwrap();
 }

@@ -104,7 +104,7 @@ fn overlapping_overhang_chart_splits_to_zero_2d_uv_overlap() {
     assert_eq!(res.submeshes.len(), 1);
     let sm = &res.submeshes[0];
     let mut tri_uvs = Vec::new();
-    for tri in sm.indices.chunks_exact(3) {
+    for tri in sm.indices.as_chunks::<3>().0 {
         let a = tri[0] as usize * 2;
         let b = tri[1] as usize * 2;
         let c = tri[2] as usize * 2;

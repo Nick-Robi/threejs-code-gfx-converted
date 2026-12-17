@@ -179,7 +179,7 @@ pub(crate) fn try_fold_near_constant_4x4(
     let mut max_c = [0u8; 4];
     let mut sum_c = [0u64; 4];
     let mut count = 0u64;
-    for px in rgba.as_raw().chunks_exact(4) {
+    for px in rgba.as_raw().as_chunks::<4>().0 {
         for c in 0..4 {
             let v = px[c];
             if v < min_c[c] {

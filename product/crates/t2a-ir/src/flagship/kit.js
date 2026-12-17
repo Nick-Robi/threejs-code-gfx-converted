@@ -160,7 +160,7 @@ function finish(c, color, type = "matte") {
   }
   if (type === "iris") {
     surface.map = irisMap(c);
-    surface.roughness = .24;
+    surface.roughness = .4;
   }
   if (type === "hair") {
     surface.vertexColors = true;
@@ -179,8 +179,10 @@ function finish(c, color, type = "matte") {
   }
   if (type === "glow") surface.emissive.set(color).multiplyScalar(1.6);
   if (c.anime) {
+    const shadeColorFactor = type === "hair" ? new c.T.Color(c.palette.hair).lerp(new c.T.Color(c.palette.hair_root), .35).multiplyScalar(.78).toArray() :
+      type === "iris" ? [.72, .76, .86] : surface.color.clone().multiplyScalar(.64).toArray();
     surface.userData.vrmMtoon = { specVersion: "1.0", shadingShiftFactor: -.08, shadingToonyFactor: .92,
-      shadeColorFactor: surface.color.clone().multiplyScalar(.64).toArray(), outlineWidthMode: "worldCoordinates",
+      shadeColorFactor, outlineWidthMode: "worldCoordinates",
       outlineWidthFactor: c.shading.outline_width, outlineColorFactor: new c.T.Color(c.palette.outline).toArray() };
   }
   c.materials.set(key, surface);

@@ -174,9 +174,11 @@ impl McpBridge {
     }
 
     pub fn start_pairing_with_ttl(&self, permission: BridgePermission, ttl: Duration) -> PairingChallenge {
+        let ttl = ttl.min(Duration::from_secs(PAIRING_TTL_SECS));
         let code = generate_uuid_v4();
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.permission = permission;
+        g.session = None;
         g.pending = Some(PendingPairing { code: code.clone(), expires_at: Instant::now() + ttl, attempts: 0 });
         PairingChallenge { code, expires_in_sec: ttl.as_secs(), permission }
     }
@@ -218,6 +220,10 @@ impl McpBridge {
         snapshot_status(&g)
     }
 
+    pub fn set_busy(&self, busy: bool) -> BridgeStatusResponse {
+        self.set_studio_busy(busy)
+    }
+
     pub fn set_studio_busy(&self, busy: bool) -> BridgeStatusResponse {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.busy = busy;
@@ -228,6 +234,7 @@ impl McpBridge {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.session = None;
         g.pending = None;
+        g.permission = BridgePermission::Inspect;
         snapshot_status(&g)
     }
 
@@ -246,10 +253,11 @@ impl McpBridge {
             return Err(BridgeError::SessionMismatch);
         }
         let action = req.action.trim().to_string();
-        let is_readonly = req.readonly.unwrap_or(matches!(
+        // WHY(invariant): Derive read-only status solely from `action` so a client `readonly` flag cannot bypass `Inspect` checks.
+        let is_readonly = matches!(
             action.as_str(),
             "inspect" | "get_state" | "status" | "ping" | "journal" | "list_journal"
-        ));
+        );
         if !is_readonly {
             if g.permission != BridgePermission::Control {
                 return Err(BridgeError::PermissionDenied("Inspect mode blocks edit commands; switch to Control mode".into()));
@@ -329,7 +337,7 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() { return false; }
     let mut diff = 0u8;
     for (&x, &y) in a.iter().zip(b.iter()) { diff |= x ^ y; }
-    diff == 0
+    std::hint::black_box(diff) == 0
 }
 
 fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {

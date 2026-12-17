@@ -138,16 +138,22 @@ fn nedo_fabric_presets_and_webgpu_payload_roundtrip() {
         let mut s = NedoClothSolver::new(&skirt.positions, &skirt.indices, &spec, 1e-5);
         let m = s.settle_drape(30, 1.0 / 60.0, [0.0, -9.81, 0.0], [2.4, 0.0, 0.0], &colliders);
         assert_eq!(m.penetrating_vertices, 0);
+        let (mean, max) = s.relative_stretch();
+        assert!(mean < 0.025 && max < 0.06, "{fabric:?} mean={mean} peak={max}");
         let drift: f32 = s.positions.iter().zip(s.rest_positions.iter())
             .map(|(a, b)| (a.x - b.x).abs()).sum::<f32>() / s.positions.len() as f32;
         (drift, s.to_webgpu_payload(&colliders))
     };
 
+    for fabric in [NedoFabricPreset::Denim, NedoFabricPreset::Tailored, NedoFabricPreset::Pleated] { run_preset(fabric); }
     let (silk_drift, payload) = run_preset(NedoFabricPreset::Silk);
     let (leather_drift, _) = run_preset(NedoFabricPreset::Leather);
     assert!(silk_drift > leather_drift, "Silk ({silk_drift}) should deflect more in wind than Leather ({leather_drift})");
 
     assert_eq!(payload.particle_count as usize, payload.particles.len());
+    assert_eq!(payload.garment_meshes, ["Skirt_Silk"]);
+    assert_eq!(payload.rest_particles.len(),payload.particles.len());
+    for (p, &i) in skirt.positions.iter().zip(&payload.vertex_to_particle) { assert_eq!(*p, payload.rest_particles[i as usize]); }
     assert!(!payload.stretch_edges.is_empty());
     assert_eq!(payload.stretch_edges.len(), payload.rest_edge_lengths.len());
     assert!(payload.bend_pairs.iter().any(|b| b.is_pleat));
@@ -305,4 +311,33 @@ fn welded_pin_reports_every_original_mesh_vertex() {
     let body = [BodyCollider::sphere("pin", [0.; 3], 0.02)];
     let metrics = cloth.settle_drape(3, 0.016, [0.; 3], [0.; 3], &body);
     assert_eq!(metrics.max_penetrating_vertices, 2);
+}
+
+#[test]
+fn closed_body_catches_buried_garments_and_off_center_crossings() {
+    use t2a_geom::nedo_solver::ObstacleSurface;
+    let mut body = ObstacleSurface::default();
+    let tet = [[0.,0.,0.],[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]];
+    for face in [[0,2,1],[0,1,3],[0,3,2],[1,2,3]] { body.push(face.map(|i| tet[i])); }
+    let inside = triangle([[0.1,0.1,0.1],[0.2,0.1,0.1],[0.1,0.2,0.1]], vec![0,1,2]);
+    assert!(inside.check_inter_layer_clearance(&body,0.0025) > 0);
+    let through = triangle([[-0.2,0.04,0.05],[3.,0.04,0.05],[-0.2,0.04,3.]],vec![]);
+    assert!(through.check_inter_layer_clearance(&body,0.0025)>0);
+    let mut brushing = triangle([[0.1,0.1,-0.001],[0.2,0.1,-0.001],[0.1,0.2,-0.001]],vec![]);
+    assert!(brushing.check_inter_layer_clearance(&body,0.0025)>0);
+    brushing.fit_surfaces(&body,&ObstacleSurface::default(),4,false);
+    assert_eq!(brushing.check_inter_layer_clearance(&body,0.0025),0);
+    assert!(brushing.positions.iter().all(|p|p.z<=-0.0025));
+}
+
+#[test]
+fn xpbd_compliance_accumulates_across_iterations() {
+    let run = |iterations| {
+        let mut cloth=triangle([[0.,0.,0.],[1.,0.,0.],[0.,1.,0.]],vec![0,1]);
+        cloth.iterations=iterations;
+        cloth.step(0.016,[0.,-9.81,0.],[0.;3],&[]);
+        cloth.positions[2]
+    };
+    let (a,b)=(run(32),run(64));
+    assert!(a.distance(b)<1e-6 && b.y<1.);
 }

@@ -134,18 +134,22 @@ fn shade_mtoon_cel(
     let transition = max(0.001, 1.0 - mat.shade_toony.w);
     let band = smoothstep(-transition, transition, ndotl + mat.optical_params.z);
     let lit_col = albedo * (rig.key_rad * 0.42 + rig.sky_col * 0.35 + vec3<f32>(0.22));
-    let shade = select(albedo * rig.shade_tint, mat.shade_toony.rgb, mat.mat_flags.w != 0u);
+    // WHY(spec): glTF VRMC_materials_mtoon shadeColorFactor modulates base texture and vertex color.
+    let tex_vcol = albedo / max(mat.base_color_factor.rgb, vec3<f32>(0.01));
+    let shade = select(albedo * rig.shade_tint, mat.shade_toony.rgb * tex_vcol, mat.mat_flags.w != 0u);
     let shade_col = shade * (rig.fill_rad * 0.36 + rig.ground_col * 0.65 + vec3<f32>(0.28));
     var col = mix(shade_col, lit_col, band) * mix(0.68, 1.0, ao);
 
     let h = normalize(v + rig.key_dir);
     let spec_thresh = mix(0.92, 0.982, 1.0 - roughness);
-    let spec_band = smoothstep(spec_thresh - 0.016, spec_thresh + 0.016, max(dot(n, h), 0.0)) * (1.0 - roughness * 0.6);
-    col = col + mix(rig.key_rad * 0.36, albedo * 1.15, metallic) * spec_band * (0.4 + 0.6 * band);
+    let spec_raw = smoothstep(spec_thresh - 0.016, spec_thresh + 0.016, max(dot(n, h), 0.0)) * (1.0 - roughness * 0.6);
+    let spec_band = min(spec_raw, mix(mix(0.18, 0.32, roughness), 1.0, metallic));
+    col = col + mix(rig.key_rad * 0.22, albedo * 1.15, metallic) * spec_band * (0.4 + 0.6 * band);
 
     let rim_term = pow(clamp(1.0 - ndotv, 0.0, 1.0), 3.0) * max(scene.shading_params.x, 0.0);
     let rim_hemi = 0.35 + 0.65 * clamp(dot(n, rig.rim_dir) * 0.5 + 0.5, 0.0, 1.0);
-    col = col + rig.rim_rad * 0.45 * rim_term * rim_hemi;
+    let rim_tint = mix(vec3<f32>(1.0), albedo, 0.35);
+    col = col + rig.rim_rad * 0.32 * rim_tint * rim_term * rim_hemi * mix(0.40, 1.0, band);
 
     return col + emissive;
 }

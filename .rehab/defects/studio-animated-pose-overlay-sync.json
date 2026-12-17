@@ -1,0 +1,26 @@
+{
+  "root_cause": "ViewportRenderer stored rest scene_pose only during load_scene while live pose updates deformed mesh vertices without updating skeleton, spring, and collider overlay transforms.",
+  "prevention": "Derive both skinned limb deformation and skeleton/spring/collider overlays from one shared animated ScenePose across T-Pose, A-Pose, Stride, and Turnaround, and capture physics_lighting.png in live A-Pose.",
+  "scope": "Audited ScenePose evaluation, overlay builders, ViewportRenderer uploads, and Studio animation callbacks across t2a-gpu and t2a-studio.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-gpu/src/lib.rs",
+    "product/crates/t2a-gpu/src/scene_pose.rs",
+    "product/crates/t2a-gpu/src/skeleton_overlay.rs",
+    "product/crates/t2a-gpu/src/viewport.rs",
+    "product/crates/t2a-gpu/tests/pose_and_mtoon.rs",
+    "product/crates/t2a-studio/src/creator_state.rs",
+    "product/crates/t2a-studio/src/wgpu_callback.rs",
+    "product/crates/t2a-studio/tests/creator_studio.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-gpu/tests/pose_and_mtoon.rs",
+    "command": "cargo test --locked --offline -p t2a-gpu --test pose_and_mtoon",
+    "failure": "Switching Studio pose to A-Pose or Stride deformed mesh vertices while bone and collider overlays stayed frozen at T-Pose.",
+    "success": "Exit 0; A-Pose arm endpoint/collider tracking error is 0.00012 mm, Stride thigh collider separation delta is 0.1459 m (0.0001 mm error), and Pass 5 physics_lighting.png captures live A-Pose.",
+    "mutation": "Uploading physics overlays from the rest pose failed animated_pose_drives_bones_and_colliders_in_lockstep cleanly.",
+    "sha256": "3f5bea697eee40347066e7b1a7494c7000044dedb841da07f570b5f7f59aeaac"
+  }
+}

@@ -4,9 +4,28 @@ import * as THREE from "three";
 import * as GPU from "three/webgpu";
 import * as TSL from "three/tsl";
 
-globalThis.__T2A_VENDOR__ = { three: THREE, "three/webgpu": GPU, "three/tsl": TSL };
-const { createWebGlDiagnosticMaterial, createWebGpuDiagnosticMaterial } = await import("../src/capture_helpers.mjs");
-const { preserveSpecularPhase } = await import("../src/material_meta.mjs");
+import { registerHooks } from "node:module";
+
+async function physicalModules() {
+  const previous = globalThis.__T2A_VENDOR__;
+  globalThis.__T2A_VENDOR__ = { three: THREE, "three/webgpu": GPU, "three/tsl": TSL };
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      const resolved = next(specifier, context);
+      if (context.parentURL?.endsWith("?physical") && specifier.startsWith("./")) resolved.url += "?physical";
+      return resolved;
+    },
+  });
+  try {
+    return await Promise.all([import("../src/capture_helpers.mjs?physical"), import("../src/material_meta.mjs?physical")]);
+  } finally {
+    hooks.deregister();
+    if (previous) globalThis.__T2A_VENDOR__ = previous;
+    else delete globalThis.__T2A_VENDOR__;
+  }
+}
+
+const [{ createWebGlDiagnosticMaterial, createWebGpuDiagnosticMaterial }, { preserveSpecularPhase }] = await physicalModules();
 const { library } = new GPU.WebGPURenderer({ canvas: { width: 1, height: 1 } });
 
 function physical(Material) {

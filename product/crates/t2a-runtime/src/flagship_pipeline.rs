@@ -5,9 +5,9 @@ use t2a_geom::nedo_solver::{BodyCollider, NedoClothSolver};
 use t2a_gpu::{load_glb_bytes, render_glb_offscreen_png, GpuContext, LightingPreset, OrbitCamera, ShadingMode, ViewportRenderParams};
 use t2a_ir::flagship::{build_from_spec, FlagshipSpec};
 use t2a_qa::{render_flip_magma, turnaround::{compose_turnaround_from_14_views, write_turnaround_sheet_png, AnatomicalLandmark, PaletteSwatch, TurnaroundMetadata, TurnaroundSheetConfig, TurnaroundViews}};
-use t2a_sandbox::{capture_glb_views, CaptureViewsOptions};
-use t2a_types::{CapturePassKind, CharacterPhysicsIr, ColliderShapeKind, ConversionOptions, EngineTarget, JiggleZoneSpec, LightingMoodSpec, NedoClothSpec, NedoFabricPreset, ParityCameraViewKind, PhysicsCollider, SpringBoneChain, SpringChainKind, SpringJointSpec, SsaaFactor, T2aError, T2aResult, TextureResolution, TinyNedoWebGpuPayload, TurnaroundSpec, VrmMtoonProfile, WardrobeSlotEntry, WardrobeZoneManifest, SCHEMA_VERSION};
-use crate::flagship_glb_qa::{extract_glb_diagnostics, extract_glb_garment, simulate_nedo_on_garment, update_flagship_manifest_and_zip, GlbTurnaroundDiagnostics};
+pub use crate::flagship_glb_qa::{measure_loaded_scene_diagnostics, measure_glb_diagnostics, MeasuredTurnaroundDiagnostics};
+use t2a_types::{CharacterPhysicsIr, ColliderShapeKind, ConversionOptions, EngineTarget, JiggleZoneSpec, LightingMoodSpec, NedoClothSpec, NedoFabricPreset, ParityCameraViewKind, PhysicsCollider, SpringBoneChain, SpringChainKind, SpringJointSpec, SsaaFactor, T2aError, T2aResult, TextureResolution, TinyNedoWebGpuPayload, TurnaroundSpec, VrmMtoonProfile, WardrobeSlotEntry, WardrobeZoneManifest, SCHEMA_VERSION};
+use crate::flagship_glb_qa::{extract_glb_diagnostics, extract_glb_garment, simulate_nedo_on_garment, ConversionStage, package_run, GlbTurnaroundDiagnostics};
 use crate::pipeline::{run_conversion_pipeline, PipelineRunRequest};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,6 +35,8 @@ impl Default for FlagshipRunRequest {
 pub struct NedoDrapeOutcome {
     pub fabric: NedoFabricPreset, pub steps: u32, pub particle_count: u32, pub welded_seams: usize,
     pub penetrations: usize, pub max_penetration_m: f32, pub mean_stretch_error: f32, pub max_velocity: f32,
+    #[serde(default)] pub body_triangle_intersections: usize, #[serde(default)] pub inter_layer_intersections: usize,
+    #[serde(default)] pub mean_relative_edge_stretch: f32, #[serde(default)] pub max_relative_edge_stretch: f32,
     pub all_finite: bool, pub duration_ms: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub report_path: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub payload_path: Option<PathBuf>,
@@ -70,7 +72,7 @@ pub struct FlagshipRunReport {
 }
 
 pub fn parse_cloth_preset(raw: &str) -> NedoFabricPreset {
-    match raw.trim().to_ascii_lowercase().as_str() { "silk" => NedoFabricPreset::Silk, "cotton" => NedoFabricPreset::Cotton, "denim" => NedoFabricPreset::Denim, "leather" => NedoFabricPreset::Leather, _ => NedoFabricPreset::Pleated }
+    match raw.trim().to_ascii_lowercase().as_str() { "tailored" => NedoFabricPreset::Tailored, "silk" => NedoFabricPreset::Silk, "cotton" => NedoFabricPreset::Cotton, "denim" => NedoFabricPreset::Denim, "leather" => NedoFabricPreset::Leather, _ => NedoFabricPreset::Pleated }
 }
 fn hex_to_rgb_u8(hex: &str) -> [u8; 3] {
     let s = hex.trim().trim_start_matches('#');
@@ -159,7 +161,8 @@ pub fn simulate_nedo_cloth(spec: &FlagshipSpec, steps: u32, wind_override: Optio
     let m = solver.settle_drape(sim_steps, 1.0 / 60.0, [0.0, -9.81, 0.0], wind, &colliders);
     if !m.all_finite || m.penetrating_vertices > 0 { return Err(T2aError::Geometry(format!("NeDO drape failed: finite={} penetrations={}", m.all_finite, m.penetrating_vertices))); }
     let payload = solver.to_webgpu_payload(&colliders);
-    Ok(NedoDrapeOutcome { fabric, steps: sim_steps, particle_count: payload.particle_count, welded_seams: payload.welded_seams.len(), penetrations: m.penetrating_vertices, max_penetration_m: m.max_penetration_m, mean_stretch_error: m.mean_stretch_error, max_velocity: m.max_velocity, all_finite: m.all_finite, duration_ms: started.elapsed().as_secs_f64() * 1000.0, report_path: None, payload_path: None, payload })
+    let (mean_relative_edge_stretch, max_relative_edge_stretch) = solver.relative_stretch();
+    Ok(NedoDrapeOutcome { body_triangle_intersections: 0, inter_layer_intersections: 0, mean_relative_edge_stretch, max_relative_edge_stretch, fabric, steps: sim_steps, particle_count: payload.particle_count, welded_seams: payload.welded_seams.len(), penetrations: m.penetrating_vertices, max_penetration_m: m.max_penetration_m, mean_stretch_error: m.mean_stretch_error, max_velocity: m.max_velocity, all_finite: m.all_finite, duration_ms: started.elapsed().as_secs_f64() * 1000.0, report_path: None, payload_path: None, payload })
 }
 pub fn write_nedo_drape_artifacts(outcome: &mut NedoDrapeOutcome, out_dir: &Path) -> T2aResult<()> {
     let phys_dir = out_dir.join("physics");
@@ -250,10 +253,26 @@ pub fn compose_calibrated_turnaround_for_spec(spec: &FlagshipSpec, views_dir: &P
     Ok(out_png.to_path_buf())
 }
 pub fn compose_calibrated_turnaround_for_glb(spec: &FlagshipSpec, glb_bytes: &[u8], views_dir: &Path, out_png: &Path) -> T2aResult<PathBuf> {
-    let (diag, (title, palette)) = (extract_glb_diagnostics(glb_bytes, spec)?, spec_turnaround_title_and_palette(spec));
-    let cfg = TurnaroundSheetConfig { metadata: TurnaroundMetadata { title, height_cm: diag.height_cm, head_ratio: diag.head_ratio, triangle_count: diag.triangle_count, bone_count: diag.bone_count as u32, degenerate_faces: diag.degenerate_faces, non_manifold_edges: diag.non_manifold_edges }, landmarks: diag.landmarks, palette, ..TurnaroundSheetConfig::default() };
-    compose_turnaround_with_cfg(views_dir, out_png, &cfg)?;
-    Ok(out_png.to_path_buf())
+    compose_calibrated_turnaround_from_scene(&load_glb_bytes(glb_bytes)?, spec, views_dir, out_png, None).map(|result| result.output_png)
+}
+pub fn compute_sheet_head_camera_bounds(diag: &MeasuredTurnaroundDiagnostics, scene_bounds_max_y: f32) -> (f32, f32, f32) {
+    let h = diag.head_height_m;
+    let top = scene_bounds_max_y.clamp(diag.body_max_y, diag.body_max_y + h * 0.35);
+    (top - 0.65 * h, 0.775 * h, h)
+}
+pub fn compose_calibrated_turnaround_from_scene(scene: &t2a_gpu::LoadedGlbScene, spec: &FlagshipSpec, views_dir: &Path, out_png: &Path,
+    head_cam_y_bounds: Option<(f64, f64)>) -> T2aResult<TurnaroundComposeResult> {
+    let (diag, (title, palette)) = (measure_loaded_scene_diagnostics(scene, spec), spec_turnaround_title_and_palette(spec));
+    let (target, half, _) = compute_sheet_head_camera_bounds(&diag, scene.bounds.max[1]);
+    let (lo, hi) = head_cam_y_bounds.unwrap_or((f64::from(target - half), f64::from(target + half)));
+    let points: Vec<_> = diag.landmarks.iter().take(3).map(|l|
+        (l.label.as_str(), f64::from(diag.body_min_y) + l.height_fraction * diag.height_cm / 100., l.label == "Chin")).collect();
+    let head_ruler_ticks = (diag.bone_count > 0).then(|| t2a_qa::turnaround::project_orthographic_ticks(lo, hi, &points));
+    let center = scene.bounds.center()[1] - diag.body_min_y;
+    let extent = scene.bounds.size().into_iter().fold(0.1, f32::max) * 0.56;
+    let body_camera_y_bounds = Some((f64::from(center - extent), f64::from(center + extent)));
+    let cfg = TurnaroundSheetConfig { metadata: TurnaroundMetadata { title, height_cm: diag.height_cm, head_ratio: diag.head_ratio, triangle_count: diag.triangle_count, bone_count: diag.bone_count as u32, degenerate_faces: diag.degenerate_faces, non_manifold_edges: diag.non_manifold_edges }, landmarks: diag.landmarks, palette, head_ruler_ticks, body_camera_y_bounds, ..TurnaroundSheetConfig::default() };
+    compose_turnaround_with_cfg(views_dir, out_png, &cfg)
 }
 fn render_cardinal_views_wgpu(glb_bytes: &[u8], out_dir: &Path, dim: u32, spec: &FlagshipSpec, diag: &GlbTurnaroundDiagnostics) -> T2aResult<()> {
     let (ctx, bounds) = (GpuContext::new_headless()?, load_glb_bytes(glb_bytes)?.bounds);
@@ -266,7 +285,8 @@ fn render_cardinal_views_wgpu(glb_bytes: &[u8], out_dir: &Path, dim: u32, spec: 
     let cardinals = [(0, 0.0_f32), (1, std::f32::consts::PI), (2, -std::f32::consts::FRAC_PI_2), (3, std::f32::consts::FRAC_PI_2)];
     for (idx, yaw) in cardinals { cam.yaw = yaw; fs::write(out_dir.join(format!("view_{idx:02}.png")), render_glb_offscreen_png(&ctx, glb_bytes, None, dim, dim, Some(&cam), &params)?)?; }
     if spec.category == "character" {
-        (cam.target, cam.ortho_half_height) = ([c[0], diag.head_center_y, c[2]], (diag.head_height_m * 0.78).max(0.08));
+        let (target_y, half, _) = compute_sheet_head_camera_bounds(diag, bounds.max[1]);
+        (cam.target, cam.ortho_half_height) = ([c[0], target_y, c[2]], half);
         for (idx, yaw) in cardinals { cam.yaw = yaw; fs::write(out_dir.join(format!("head_{idx:02}.png")), render_glb_offscreen_png(&ctx, glb_bytes, None, dim, dim, Some(&cam), &params)?)?; }
     } else {
         let top_cam = OrbitCamera { target: c, yaw: 0.0, pitch: 1.54, distance: (max_ext * 3.0).max(1.0), fov_y_rad: 24.0_f32.to_radians(), orthographic: true, ortho_half_height: (0.5 * size[0].max(size[2]) * 1.14).max(0.05), near: 0.01, far: (max_ext * 9.0).max(20.0) };
@@ -299,9 +319,15 @@ pub async fn run_flagship_pipeline(req: FlagshipRunRequest) -> T2aResult<Flagshi
     fs::write(&spec_path, serde_json::to_string_pretty(&req.spec)?)?; fs::write(&concept_path, &design.concept)?; fs::write(&model_path, &design.model)?;
     let (src, entry) = if req.detailed { (design.model, "model.js") } else { (design.concept, "concept.js") };
     let options = ConversionOptions { targets: if req.targets.is_empty() { vec![EngineTarget::CanonicalGlb] } else { req.targets.clone() }, resolution: req.resolution, ssaa_factor: req.ssaa, bake_ao: req.bake_ao, run_parity_qa: req.run_parity_qa, seed: i64::from(req.spec.seed), ..ConversionOptions::default() };
-    let (mut pipe_req, dim) = (PipelineRunRequest::new("flagship-run", src, entry, options, &req.out_dir), req.capture_res.clamp(256, 2048));
+    let stage = ConversionStage::new(&req.out_dir)?;
+    let (mut pipe_req, dim) = (PipelineRunRequest::new("flagship-run", src, entry, options, &stage.0), req.capture_res.clamp(256, 2048));
     (pipe_req.asset_name, pipe_req.enable_blender, pipe_req.capture_width, pipe_req.capture_height) = (Some(req.spec.preset.clone()), req.enable_blender, dim, dim);
-    let pipe_res = run_conversion_pipeline(pipe_req, None).await?;
+    let mut pipe_res = run_conversion_pipeline(pipe_req, None).await?;
+    stage.publish(&req.out_dir, &mut pipe_res)?;
+    if req.spec.category != "character" {
+        for f in ["canonical/asset_physics.glb", "canonical/character.vrm", "vrm/character.vrm"].map(|p| req.out_dir.join(p)) { if f.is_file() { fs::remove_file(f)?; } }
+        for d in ["physics", "physics-packs"].map(|p| req.out_dir.join(p)) { if d.is_dir() { fs::remove_dir_all(d)?; } }
+    }
     let (used_blender, glb_bytes) = (req.enable_blender && discover_blender(None).is_some(), fs::read(&pipe_res.canonical_glb_path)?);
     let diag = extract_glb_diagnostics(&glb_bytes, &req.spec)?;
     let (mut rigged_glb_path, mut vrm_path, mut vrm_valid, mut vrm_report, mut nedo_penetrations, mut nedo_payload_path, mut nedo_report_path, mut physics_pack_files) = (None, None, None, None, None, None, None, Vec::new());
@@ -325,22 +351,15 @@ pub async fn run_flagship_pipeline(req: FlagshipRunRequest) -> T2aResult<Flagshi
             let validated = validate_vrm1_glb(&vrm_out.bytes).map_err(T2aError::Validation)?;
             let out_vrm = req.out_dir.join("vrm").join("character.vrm");
             fs::create_dir_all(out_vrm.parent().unwrap())?; fs::write(&out_vrm, &vrm_out.bytes)?;
+            fs::write(req.out_dir.join("canonical/character.vrm"), &vrm_out.bytes)?;
             (vrm_path, vrm_valid, vrm_report) = (Some(out_vrm), Some(validated.valid), Some(validated));
         }
         if req.export_physics_packs { physics_pack_files = write_physics_script_bundle(&req.out_dir.join("physics-packs"), &render_physics_script_bundle(&req.spec.preset, &physics, &physics.wardrobe, nedo_out.as_ref().map(|o| &o.payload))?)?; }
     }
     let turnaround_sheet_path = if req.render_turnaround {
-        let views_dir = match [req.out_dir.join("qa-work").join("ref"), req.out_dir.join("qa-work").join("reference"), req.out_dir.join("preview")]
-            .into_iter().find(|d| d.join("lit").join("view_00.png").is_file() || d.join("view_00.png").is_file())
-        {
-            Some(d) => d,
-            None => {
-                let (fb, sc, dc, gc, dg) = (req.out_dir.join("turnaround").join("views"), req.spec.clone(), req.out_dir.join("turnaround").join("views"), glb_bytes.clone(), diag.clone());
-                let wgpu_res = tokio::task::spawn_blocking(move || render_cardinal_views_wgpu(&gc, &dc, dim, &sc, &dg)).await.map_err(|e| T2aError::Gpu(format!("turnaround render panicked: {e}")))?;
-                if wgpu_res.is_err() { capture_glb_views(&pipe_res.canonical_glb_path, &fb, &CaptureViewsOptions { width: dim, height: dim, passes: Some(vec![CapturePassKind::Lit]), ..CaptureViewsOptions::default() }).await?; }
-                fb
-            }
-        };
+        let views_dir = stage.0.join("views");
+        let (sc, dc, gc, dg) = (req.spec.clone(), views_dir.clone(), glb_bytes.clone(), diag.clone());
+        tokio::task::spawn_blocking(move || render_cardinal_views_wgpu(&gc, &dc, dim, &sc, &dg)).await.map_err(|e| T2aError::Gpu(format!("turnaround render panicked: {e}")))??;
         let sheet_out = req.out_dir.join("turnaround").join("turnaround_sheet.png");
         compose_calibrated_turnaround_for_glb(&req.spec, &glb_bytes, &views_dir, &sheet_out)?;
         Some(sheet_out)
@@ -353,6 +372,6 @@ pub async fn run_flagship_pipeline(req: FlagshipRunRequest) -> T2aResult<Flagshi
         material_count: pipe_res.asset_ir.material_bake.materials.len(), bone_count: diag.bone_count, summary: design.summary, duration_ms: started.elapsed().as_secs_f64() * 1000.0,
     };
     fs::write(req.out_dir.join("flagship_report.json"), serde_json::to_string_pretty(&report)?)?;
-    update_flagship_manifest_and_zip(&req.out_dir, &pipe_res.manifest)?;
+    package_run(&report, pipe_res.manifest)?;
     Ok(report)
 }

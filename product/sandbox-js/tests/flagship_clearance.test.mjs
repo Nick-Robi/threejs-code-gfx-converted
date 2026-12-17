@@ -1,8 +1,50 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
+
+const scripts = {
+  character: ["character_body", "character_hair", "character_wardrobe"],
+  building: ["world_building"], vehicle: ["world_vehicle_prop"], prop: ["world_vehicle_prop"], material: ["material_3d"],
+};
+export const cases = {
+  building: ["cyber_shrine", "japanese_pavilion", "gothic_sanctuary", "modern_atelier"],
+  vehicle: ["gt_hypercar", "mecha_strider", "vintage_fighter"],
+  prop: ["ornate_lantern", "katana_rack"],
+  material: ["mossy_cobblestone", "forest_floor", "cutaway_brick", "scifi_hull", "anime_plaid"],
+};
+export const swaps = [
+  ["layered_bob", "beret", "tactical_crop", "off_shoulder_jacket", "asymmetric_pleated_skirt", "sneakers", "thigh_pouch"],
+  ["long_flowing", "ribbon", "blazer", "cape", "pleated_skirt", "loafers", "none"],
+  ["twin_tails", "headphones", "hoodie", "vest", "cargo_pants", "combat_boots", "backpack"],
+  ["high_ponytail", "cap", "tech_jacket", "trench_coat", "shorts", "sneakers", "katana"],
+  ["wolf_cut", "none", "sweater", "none", "slacks", "loafers", "choker_belt"],
+  ["short_spiky", "catears", "cuirass", "cape", "pleated_skirt", "greaves", "none"],
+];
+export const names = ["hair_style", "headwear", "top", "outerwear", "bottom", "footwear", "accessory"];
+export const factories = {};
+for (const [category, files] of Object.entries(scripts)) {
+  const source = ["kit", ...files].map(name =>
+    readFileSync(new URL("../../crates/t2a-ir/src/flagship/" + name + ".js", import.meta.url), "utf8")).join("\n");
+  assert.doesNotMatch(source, /\b(?:eval|fetch|document|window|require|import|export)\b|Math\.random/);
+  assert.ok(Buffer.byteLength(source) < 126 * 1024);
+  const module = await import("data:text/javascript," + encodeURIComponent(source + "\nexport { buildFlagshipAsset };"));
+  factories[category] = module.buildFlagshipAsset;
+}
+
+const measured = new Set();
+function verifyGap(a, b, minimum) {
+  const hash = createHash("sha256");
+  for (const { geometry } of [a, b]) hash.update(geometry.attributes.position.array).update(geometry.index.array);
+  const key = minimum + hash.digest("hex");
+  if (measured.has(key)) return;
+  assert.ok(!a.geometry.boundsTree.intersectsGeometry(b.geometry, new THREE.Matrix4()), a.name + " intersects " + b.name);
+  const near = a.geometry.boundsTree.closestPointToGeometry(b.geometry, new THREE.Matrix4(), {}, null, minimum, minimum);
+  assert.ok(!near || near.distance >= minimum, a.name + " / " + b.name + " gap " + near?.distance);
+  measured.add(key);
+}
 
 export function verifyFit(root) {
   const identity = new THREE.Matrix4();
@@ -23,6 +65,22 @@ export function verifyFit(root) {
     }
   }
   const top = surfaces(["Top"]), outer = surfaces(["Outerwear"]), lower = surfaces(["Bottom"]);
+  const panels = lower.filter(m => /skirt$|^(slacks|trousers|cargo_pants|shorts)[LR]$/.test(m.name));
+  assert.ok(panels.length && (panels.length === 2 || panels[0].name.endsWith("skirt")));
+  for (const key of ["Torso", "LeftLeg", "RightLeg", "LeftInstep", "RightInstep"]) assert.ok(body.some(m => m.name === key), key);
+  const worn = surfaces(["Accessory"]).filter(m => /^(Strap|Pouch)/.test(m.name));
+  for (const panel of panels) {
+    for (const mesh of body.filter(m => /^(Torso|(Left|Right)(Leg|Instep|Foot))$/.test(m.name))) verifyGap(panel, mesh, .004);
+    const adjacent = panel.name.endsWith("skirt") ? ["Belt", "Buckle", "Sash", "BeltCord"] :
+      /^(slacks|trousers)/.test(panel.name) ? ["Yoke", "Shaft_L", "Shaft_R"] : [];
+    for (const key of adjacent) {
+      const mesh = root.getObjectByName(key);
+      if (!mesh && (key === "BeltCord" || (key === "Sash" && !panel.name.startsWith("asymmetric")))) continue;
+      assert.ok(mesh?.isMesh, key);
+      verifyGap(panel, mesh, .005);
+    }
+    if (/^(slacks|trousers)/.test(panel.name)) for (const item of worn) verifyGap(panel, item, .008);
+  }
   const checks = [[body, garments], [hair, layers], [top, outer], [[...top, ...outer], lower],
     [surfaces(["Accessory"]), [...top, ...outer, ...lower]]];
   for (const [skins, clothing] of checks) {
@@ -128,14 +186,20 @@ function verifyShrine(scene, t) {
   }
 }
 
-const characters = [
-  { preset: "anime_vanguard", art_style: "anime", seed: 23 },
+export const characters = [
+  { preset: "anime_vanguard", art_style: "anime", seed: 657689895, height: 1.68, head_ratio: 6.55 },
   { preset: "anime_shrine_maiden", art_style: "anime", seed: 2338942982,
     wardrobe: { hair_style: "twin_tails", headwear: "catears", top: "hoodie", outerwear: "cape",
       bottom: "pleated_skirt", footwear: "combat_boots", accessory: "katana" } },
-  { preset: "realistic_atelier", art_style: "realistic", seed: 2781682471,
+  { preset: "realistic_atelier", art_style: "realistic", seed: 2994500455, height: 1.75, head_ratio: 7.5,
     wardrobe: { hair_style: "wolf_cut", headwear: "none", top: "blazer", outerwear: "none",
       bottom: "slacks", footwear: "loafers", accessory: "none" } },
+  { label: "anime_swapped", preset: "anime_vanguard", art_style: "anime", seed: 657689895, height: 1.68, head_ratio: 6.55,
+    wardrobe: { hair_style: "twin_tails", headwear: "beret", top: "blazer", outerwear: "cape",
+      bottom: "slacks", footwear: "sneakers", accessory: "thigh_pouch" }, shading: { lighting_mood: "sunset" } },
+  ...swaps.slice(1).map((values, i) => ({ preset: i === 3 ? "realistic_atelier" : i === 0 ? "anime_shrine_maiden" : "anime_vanguard",
+    art_style: i === 3 ? "realistic" : "anime", seed: i + 24,
+    label: values[0], wardrobe: Object.fromEntries(names.map((name, k) => [name, values[k]])) })),
 ];
 
 function tileHash(scene) {
@@ -179,6 +243,17 @@ function verifyProfile(scene) {
 }
 
 function mutationTests(factories) {
+  test("slacks reject a misplaced strap, pouch, boot cuff or leg", () => {
+    const scene = factories.character(THREE, { category: "character", ...characters[3] }, true);
+    verifyFit(scene);
+    for (const [name, dx, dy] of [["Strap743", -.012, 0], ["Pouch", -.013, 0], ["Shaft_L", 0, .01], ["LeftLeg", .009, 0]]) {
+      const mesh = scene.getObjectByName(name), original = mesh.geometry;
+      mesh.geometry = original.clone().translate(dx, dy, 0);
+      assert.throws(() => verifyFit(scene), new RegExp("slacksL.*" + name));
+      mesh.geometry = original;
+    }
+    verifyFit(scene);
+  });
   test("orbital depth and accessory guards reject displaced surfaces", () => {
     const scene = factories.character(THREE, { category: "character", ...characters[1] }, true);
     verifyProfile(scene);
@@ -222,7 +297,29 @@ function mutationTests(factories) {
   });
 }
 
-export function clearanceTests(factories, materials) {
+function clearanceTests() {
+  test("hero framing fits all corners of flat, tall and wide assets", async () => {
+    const globals = { __T2A_VENDOR__: { three: THREE }, window: globalThis, HTMLCanvasElement: class {} };
+    const added = Object.keys(globals).filter(k => !(k in globalThis));
+    for (const k of added) globalThis[k] = globals[k];
+    try {
+      const { buildHeroCamera } = await import("../src/capture.mjs");
+      for (const size of [[2, .25, 2], [.5, 1.7, .4], [4, 1, 1.7]]) for (const aspect of [1, .6, 1.8]) {
+        const bounds = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(3, 2, -5), new THREE.Vector3(...size));
+        const camera = buildHeroCamera(bounds, aspect);
+        let edge = 0;
+        for (let i = 0; i < 8; i++) {
+          const p = new THREE.Vector3(...["x", "y", "z"].map((axis, j) => (i & (1 << j) ? bounds.max : bounds.min)[axis]));
+          p.project(camera);
+          assert.ok(Math.abs(p.x) < .90 && Math.abs(p.y) < .90 && Math.abs(p.z) < 1, p.toArray().join());
+          edge = Math.max(edge, Math.abs(p.x), Math.abs(p.y));
+        }
+        assert.ok(Math.abs(edge - .86) < 1e-6, String(edge));
+      }
+    } finally {
+      for (const k of added) delete globalThis[k];
+    }
+  });
   mutationTests(factories);
   for (const detailed of [false, true]) {
     const level = detailed ? "model" : "concept";
@@ -249,17 +346,20 @@ export function clearanceTests(factories, materials) {
       verifyCar(factories.vehicle(THREE, { category: "vehicle", preset: "gt_hypercar" }, detailed), t));
     test("shrine terrace clearance " + level, t =>
       verifyShrine(factories.building(THREE, { category: "building", preset: "cyber_shrine" }, detailed), t));
-    for (const spec of characters) test("fit corners " + spec.preset + " " + level, () => {
-      for (const build of ["broad", "slim"]) for (let mask = 0; mask < 16; mask++) {
-        const proportions = Object.fromEntries(["chest", "shoulder", "hip", "waist"].map((k, i) =>
+    for (const spec of characters) test("fit corners " + (spec.label ?? spec.preset) + " " + level, () => {
+      for (const build of ["broad", "slim", "regular", "athletic"]) for (let mask = 0; mask <= 16; mask++) {
+        const proportions = mask === 16 ? {} : Object.fromEntries(["chest", "shoulder", "hip", "waist"].map((k, i) =>
           [k, mask & (1 << i) ? 1.30 : .75]));
         const scene = factories.character(THREE, { ...spec, category: "character", build, proportions }, detailed);
+        if ((spec.wardrobe?.accessory ?? "thigh_pouch") === "thigh_pouch") {
+          for (const key of ["Strap670", "Strap743", "Pouch"]) assert.ok(scene.getObjectByName(key)?.isMesh, key);
+        }
         try { verifyFit(scene); }
         catch (error) { throw new Error(JSON.stringify({ build, proportions }) + " " + error.message, { cause: error }); }
       }
     });
   }
-  for (const preset of materials) test(preset + " responds to each palette and surface control", () => {
+  for (const preset of cases.material) test(preset + " responds to each palette and surface control", () => {
     const hashes = new Set();
     const edits = [{}, ...["primary", "secondary", "accent"].map(k => ({ palette: { [k]: "#1adccc" } })),
       ...["winter", "gilded", "overgrown", "weathered"].map(world_variant => ({ world_variant }))];
@@ -272,3 +372,5 @@ export function clearanceTests(factories, materials) {
     }
   });
 }
+
+if (!new URL(import.meta.url).searchParams.has("helpers")) clearanceTests();

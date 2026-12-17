@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 
+use glam::{Mat4, Vec3};
 use serde_json::{json, Map, Value};
 use t2a_types::VrmMtoonProfile;
 
@@ -135,12 +136,6 @@ pub(crate) fn apply_mtoon_profiles(root: &mut Value, mtoon_profiles: &[VrmMtoonP
     applied
 }
 
-fn has_existing_morph_targets(root: &Value) -> bool {
-    root.get("meshes").and_then(Value::as_array).is_some_and(|ms| ms.iter().any(|m| {
-        m.get("primitives").and_then(Value::as_array).is_some_and(|ps| ps.iter().any(|p| p.get("targets").and_then(Value::as_array).is_some_and(|t| !t.is_empty())))
-    }))
-}
-
 fn find_face_mesh_index(root: &Value) -> Option<usize> {
     let (nodes, meshes) = (root.get("nodes").and_then(Value::as_array)?, root.get("meshes").and_then(Value::as_array)?);
     let (mats, skins) = (root.get("materials").and_then(Value::as_array), root.get("skins").and_then(Value::as_array));
@@ -153,7 +148,7 @@ fn find_face_mesh_index(root: &Value) -> Option<usize> {
         let Some(prims) = meshes.get(mi).and_then(|m| m.get("primitives")).and_then(Value::as_array) else { continue; };
         if prims.is_empty() || !prims.iter().all(|p| p.get("attributes").and_then(|a| a.get("POSITION")).and_then(Value::as_u64).is_some()) { continue; }
         let combined = format!("{} {}", node.get("name").and_then(Value::as_str).unwrap_or(""), meshes[mi].get("name").and_then(Value::as_str).unwrap_or("")).to_ascii_lowercase();
-        let excluded = ["hair", "hat", "beret", "headwear", "cap", "ribbon", "ear", "auricle", "concha", "tragus", "iris", "sclera", "lash", "brow", "lip", "cupid", "skirt", "coat", "shoe", "boot", "pouch", "leg", "arm", "hand", "foot", "digit", "palm"]
+        let excluded = feature(&combined).is_some() || ["hair", "hat", "beret", "headwear", "cap", "ribbon", "ear", "auricle", "concha", "tragus", "iris", "sclera", "lash", "brow", "lip", "cupid", "skirt", "coat", "shoe", "boot", "pouch", "leg", "arm", "hand", "foot", "digit", "palm"]
             .iter().any(|k| combined.contains(k));
         let uses_skin = prims.iter().any(|p| {
             p.get("material").and_then(Value::as_u64).and_then(|i| mats.and_then(|ms| ms.get(i as usize)))
@@ -171,101 +166,144 @@ fn find_face_mesh_index(root: &Value) -> Option<usize> {
     best.map(|(_, mi)| mi)
 }
 
-fn read_vec3_positions(root: &Value, bin: &[u8], acc_idx: usize) -> Result<Vec<[f32; 3]>, String> {
-    let acc = root.get("accessors").and_then(Value::as_array).and_then(|a| a.get(acc_idx)).ok_or("missing POSITION accessor")?;
-    if acc.get("componentType").and_then(Value::as_u64) != Some(5126) || acc.get("type").and_then(Value::as_str) != Some("VEC3") {
-        return Err("POSITION accessor must be F32 VEC3".into());
-    }
-    let count = acc.get("count").and_then(Value::as_u64).ok_or("missing accessor count")? as usize;
-    let bv_idx = acc.get("bufferView").and_then(Value::as_u64).ok_or("missing accessor bufferView")? as usize;
-    let bv = root.get("bufferViews").and_then(Value::as_array).and_then(|v| v.get(bv_idx)).ok_or("missing bufferView")?;
-    let base = bv.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize + acc.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
-    let stride = bv.get("byteStride").and_then(Value::as_u64).unwrap_or(12) as usize;
-    let mut out = Vec::with_capacity(count);
-    for i in 0..count {
-        let off = base + i * stride;
-        if off + 12 > bin.len() { return Err("POSITION accessor out of BIN bounds".into()); }
-        let p = [0, 4, 8].map(|d| f32::from_le_bytes(bin[off + d..off + d + 4].try_into().unwrap()));
-        if !p.iter().all(|v| v.is_finite()) { return Err("non-finite vertex in face POSITION".into()); }
-        out.push(p);
-    }
-    Ok(out)
+#[derive(Clone, Copy, PartialEq)]
+enum Part { Face, White, Eye, Lash, Crease, Lid, Brow, Mouth }
+
+fn feature(name: &str) -> Option<Part> {
+    let has = |keys: &[&str]| keys.iter().any(|k| name.contains(k));
+    if has(&["eyelet", "hair", "headwear", "eyewear", "eyeglass"]) { return None; }
+    Some(if has(&["brow"]) { Part::Brow } else if has(&["lash"]) { Part::Lash }
+        else if has(&["lidcrease"]) { Part::Crease } else if has(&["eyelid","upperlid","lowerlid"]) { Part::Lid }
+        else if has(&["sclera"]) { Part::White } else if has(&["iris","pupil","cornea","eye","highlight"]) { Part::Eye }
+        else if has(&["lip","cupid","mouth"]) && !has(&["clip"]) { Part::Mouth } else { return None })
 }
 
-fn morph_delta(preset: &str, p: [f32; 3], lo: [f32; 3], hi: [f32; 3]) -> [f32; 3] {
-    if preset == "neutral" { return [0.0, 0.0, 0.0]; }
-    let (cx, rx) = (0.5 * (lo[0] + hi[0]), (0.5 * (hi[0] - lo[0])).max(1e-3));
-    let (hy, cz, rz) = ((hi[1] - lo[1]).max(1e-3), 0.5 * (lo[2] + hi[2]), (0.5 * (hi[2] - lo[2])).max(1e-3));
-    let (nx, ny) = (((p[0] - cx) / rx).clamp(-1.5, 1.5), ((p[1] - lo[1]) / hy).clamp(0.0, 1.0));
-    let front = if hi[2] - lo[2] < 1e-4 { 1.0 } else { (((p[2] - cz) / rz + 0.15) / 0.85).clamp(0.0, 1.0) };
-    let amp = hy.clamp(0.02, 0.30);
-    let g = |u: f32, v: f32| (-u * u - v * v).exp();
-    let (le, re) = (front * g((nx - 0.40) / 0.28, (ny - 0.42) / 0.14), front * g((nx + 0.40) / 0.28, (ny - 0.42) / 0.14));
-    let mo = front * g(nx / 0.30, (ny - 0.16) / 0.11);
-    let mc = front * (g((nx - 0.26) / 0.16, (ny - 0.17) / 0.10) + g((nx + 0.26) / 0.16, (ny - 0.17) / 0.10));
-    let ck = front * (g((nx - 0.48) / 0.24, (ny - 0.30) / 0.14) + g((nx + 0.48) / 0.24, (ny - 0.30) / 0.14));
-    let jaw = front * ((0.24 - ny) / 0.24).clamp(0.0, 1.0) * g(nx / 0.52, (ny - 0.12) / 0.16);
-    let sgn = if nx >= 0.0 { 1.0 } else { -1.0 };
-    match preset {
-        "blink" => [0.0, -(le + re) * 0.032 * amp, (le + re) * 0.008 * amp],
-        "blinkLeft" => [0.0, -le * 0.032 * amp, le * 0.008 * amp],
-        "blinkRight" => [0.0, -re * 0.032 * amp, re * 0.008 * amp],
-        "happy" => [sgn * mc * 0.014 * amp, (mc * 0.024 + ck * 0.016) * amp, ck * 0.012 * amp],
-        "aa" => [0.0, -(mo * 0.042 + jaw * 0.028) * amp, -mo * 0.010 * amp],
-        "ih" => [sgn * mc * 0.022 * amp, -mo * 0.014 * amp, mo * 0.004 * amp],
-        "ou" => [-nx * mo * 0.022 * amp, -mo * 0.024 * amp, mo * 0.024 * amp],
-        "ee" => [sgn * mc * 0.026 * amp, (mc * 0.008 - mo * 0.018) * amp, 0.0],
-        "oh" => [-nx * mo * 0.014 * amp, -(mo * 0.036 + jaw * 0.020) * amp, mo * 0.018 * amp],
-        _ => [0.0, 0.0, 0.0],
+struct Face { lo: Vec3, hi: Vec3, eyes: [glam::Vec4; 2] }
+
+impl Face {
+    fn delta(&self, preset: &str, part: Part, p: Vec3) -> Vec3 {
+        if preset == "neutral" { return Vec3::ZERO; }
+        let mid = (self.lo + self.hi) * 0.5;
+        let size = (self.hi - self.lo).max(Vec3::splat(1e-4));
+        let x = (p.x - mid.x) * 2.0 / size.x;
+        let y = (p.y - self.lo.y) / size.y;
+        let amp = size.y.clamp(0.02, 0.30);
+        let front = if size.z <= 1e-4 { 1.0 } else { ((p.z - mid.z) * 4.0 / size.z).clamp(0.0, 1.0) };
+        let eye = self.eyes[usize::from(x < 0.0)];
+        let u = ((p.x - mid.x).abs() - eye.x) / eye.z;
+        let v = (p.y - eye.y) / eye.w;
+        let g = |a: f32, b: f32| (-a*a - b*b).exp();
+        let socket = front * g(0.8*u, 0.55*v);
+        if preset.starts_with("blink") {
+            if (preset == "blinkLeft" && x < 0.0) || (preset == "blinkRight" && x >= 0.0) { return Vec3::ZERO; }
+            let arc = (1.0 - u*u).max(0.0);
+            let seam = eye.y + eye.w * (0.20*u - 0.24*arc);
+            let dy = seam - p.y;
+            let lid = front * (1.0 - (u.abs()-0.70).max(0.0)*1.45).max(0.0) * (1.0 - (v.abs()-1.0).max(0.0)*0.80).max(0.0);
+            let (rise, lift) = match part {
+                Part::Eye | Part::White => (dy * 0.65, (self.hi.z - 0.22*amp - p.z).min(-0.075*amp)),
+                Part::Lash => (dy * 0.97, 0.020*amp*arc + 0.001),
+                Part::Lid => (dy * 0.98, 0.015*amp*arc),
+                Part::Crease => (dy * 0.65, 0.012*amp*arc),
+                Part::Brow => (-eye.w * 0.08, 0.001),
+                Part::Face => (dy * 0.94 * lid, amp * 0.012 * lid),
+                Part::Mouth => (0.0, 0.0),
+            };
+            return Vec3::new(0.0, rise, lift);
+        }
+        let mo = front * g(x/0.30, (y-0.16)/0.11);
+        let mc = front * g((x.abs()-0.24)/0.16, (y-0.17)/0.10);
+        let cheek = front * g((x.abs()-0.48)/0.24, (y-0.30)/0.14);
+        let jaw = front * ((0.24-y)/0.24).clamp(0.0,1.0) * g(x/0.52, (y-0.12)/0.16);
+        let (width, opening, forward, smile, raise) = match preset {
+            "happy" => (0.014, 0.0, 0.0, 0.024, 0.009),
+            "aa" => (0.0, 0.042, -0.010, 0.0, 0.003),
+            "ih" => (0.022, 0.014, 0.004, 0.0, 0.002),
+            "ou" => (-0.022, 0.024, 0.024, 0.0, -0.002),
+            "ee" => (0.026, 0.018, 0.0, 0.008, 0.004),
+            "oh" => (-0.014, 0.036, 0.018, 0.0, 0.005),
+            _ => return Vec3::ZERO,
+        };
+        let spread = if width < 0.0 { x*mo } else { (x*10.0).clamp(-1.0,1.0)*mc };
+        Vec3::new(width*spread, smile*(mc + 0.65*cheek) + raise*socket - opening*(mo + 0.60*jaw), forward*mo + smile*0.5*cheek) * amp
     }
 }
 
-pub(crate) fn synthesize_vrm_face_morphs(root: &mut Value, bin: &mut Vec<u8>) -> Result<(), String> {
-    if has_existing_morph_targets(root) { return Ok(()); }
-    let Some(mesh_idx) = find_face_mesh_index(root) else { return Ok(()); };
-    let pos_accs: Vec<usize> = root["meshes"][mesh_idx]["primitives"].as_array().ok_or("missing face primitives")?
-        .iter().map(|p| p["attributes"]["POSITION"].as_u64().ok_or("missing face POSITION").map(|v| v as usize)).collect::<Result<_, _>>()?;
-    let prim_positions: Vec<Vec<[f32; 3]>> = pos_accs.iter().map(|&ai| read_vec3_positions(root, bin, ai)).collect::<Result<_, _>>()?;
-    let mut prim_targets: Vec<Vec<Value>> = vec![Vec::with_capacity(CORE_MORPH_PRESETS.len()); prim_positions.len()];
-    for (pi, verts) in prim_positions.iter().enumerate() {
-        if verts.is_empty() { continue; }
-        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
-        for &v in verts { for k in 0..3 { lo[k] = lo[k].min(v[k]); hi[k] = hi[k].max(v[k]); } }
-        for &preset in CORE_MORPH_PRESETS {
-            bin.resize(bin.len() + ((4 - (bin.len() % 4)) % 4), 0);
-            let (byte_offset, mut dlo, mut dhi) = (bin.len(), [f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
-            for &v in verts {
-                let d = morph_delta(preset, v, lo, hi);
-                for k in 0..3 {
-                    let c = if d[k].is_finite() { d[k] } else { 0.0 };
-                    dlo[k] = dlo[k].min(c); dhi[k] = dhi[k].max(c);
-                    bin.extend_from_slice(&c.to_le_bytes());
+fn bounds(pts: impl Iterator<Item = Vec3>) -> (Vec3, Vec3) {
+    pts.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo,hi),p| (lo.min(p),hi.max(p)))
+}
+
+pub(crate) fn synthesize_vrm_face_morphs(root: &mut Value, bin: &mut Vec<u8>, doc: &gltf::Document) -> Result<(), String> {
+    let Some(head) = find_face_mesh_index(root) else { return Ok(()) };
+    fn visit(node: gltf::Node<'_>, parent: Mat4, worlds: &mut [Mat4]) {
+        let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
+        worlds[node.index()] = world;
+        for child in node.children() { visit(child, world, worlds); }
+    }
+    let mut worlds = vec![Mat4::IDENTITY; doc.nodes().len()];
+    for scene in doc.scenes() { for node in scene.nodes() { visit(node, Mat4::IDENTITY, &mut worlds); } }
+    let mut parts = std::collections::BTreeMap::new();
+    for node in doc.nodes() {
+        let Some(mesh) = node.mesh() else { continue };
+        let name = format!("{} {}", node.name().unwrap_or(""), mesh.name().unwrap_or("")).to_ascii_lowercase();
+        let Some(part) = (if mesh.index() == head { Some(Part::Face) } else { feature(&name) }) else { continue };
+        let world = worlds[node.index()];
+        let mut prims = Vec::new();
+        for prim in mesh.primitives() {
+            let acc = prim.get(&gltf::Semantic::Positions).ok_or("missing face POSITION")?;
+            if acc.data_type() != gltf::accessor::DataType::F32 || acc.dimensions() != gltf::accessor::Dimensions::Vec3 {
+                return Err("face POSITION must be F32 VEC3".into());
+            }
+            let pos = prim.reader(|_| Some(bin.as_slice())).read_positions().ok_or("unreadable face POSITION")?;
+            let pts: Vec<_> = pos.map(|p| world.transform_point3(Vec3::from_array(p))).collect();
+            if pts.is_empty() || pts.iter().any(|p| !p.is_finite()) { return Err("invalid face POSITION".into()); }
+            prims.push(pts);
+        }
+        parts.insert(mesh.index(), (part, world.inverse(), prims));
+    }
+    let (lo,hi) = bounds(parts.get(&head).ok_or("missing face mesh")?.2.iter().flatten().copied());
+    let cx = (lo.x + hi.x) * 0.5;
+    let eyes = [false,true].map(|right| {
+        for kind in [Part::White, Part::Eye] {
+            let (a,b) = bounds(parts.values().filter(|v| v.0 == kind).flat_map(|v| v.2.iter().flatten()).copied().filter(|p| (p.x < cx) == right));
+            if b.x > a.x && b.y > a.y { return glam::Vec4::new(((a.x+b.x)*0.5-cx).abs(), (a.y+b.y)*0.5, (b.x-a.x)*0.5, (b.y-a.y)*0.5); }
+        }
+        let size = (hi-lo).max(Vec3::splat(0.001));
+        glam::Vec4::new(0.20*size.x,lo.y+0.42*size.y,0.15*size.x,0.07*size.y)
+    });
+    let face = Face { lo,hi,eyes };
+    for (mi,(part,inverse,prims)) in parts {
+        if root["meshes"][mi]["primitives"][0]["targets"].as_array().is_some_and(|t| !t.is_empty()) { continue; }
+        let (min,max) = bounds(prims.iter().flatten().copied());
+        let names: Vec<_> = CORE_MORPH_PRESETS.iter().copied().filter(|&key| match key {
+            "neutral" => part == Part::Face,
+            "blink" | "blinkLeft" | "blinkRight" => part != Part::Mouth && (key != "blinkLeft" || max.x >= cx) && (key != "blinkRight" || min.x < cx),
+            _ => true,
+        }).collect();
+        for (pi,pts) in prims.iter().enumerate() {
+            let mut targets = Vec::new();
+            for preset in &names {
+                let offset = bin.len();
+                let (mut min,mut max) = (Vec3::INFINITY,Vec3::NEG_INFINITY);
+                for &p in pts {
+                    let d = inverse.transform_vector3(face.delta(preset,part,p));
+                    if !d.is_finite() { return Err("non-finite morph delta".into()); }
+                    min = min.min(d); max = max.max(d);
+                    for f in d.to_array() { bin.extend_from_slice(&f.to_le_bytes()); }
                 }
+                let views = root["bufferViews"].as_array_mut().ok_or("missing bufferViews")?;
+                let view = views.len();
+                views.push(json!({"buffer":0, "byteOffset":offset, "byteLength":pts.len()*12, "target":34962}));
+                let accs = root["accessors"].as_array_mut().ok_or("missing accessors")?;
+                targets.push(json!({"POSITION":accs.len()}));
+                accs.push(json!({"bufferView":view, "componentType":5126, "count":pts.len(), "type":"VEC3", "min":min, "max":max}));
             }
-            let bvs = root.as_object_mut().unwrap().entry("bufferViews").or_insert_with(|| json!([])).as_array_mut().unwrap();
-            let bv_idx = bvs.len();
-            bvs.push(json!({ "buffer": 0, "byteOffset": byte_offset, "byteLength": verts.len() * 12, "target": 34962, "name": format!("BV_VRM_Morph_{preset}_{pi}") }));
-            let accs = root.as_object_mut().unwrap().entry("accessors").or_insert_with(|| json!([])).as_array_mut().unwrap();
-            let acc_idx = accs.len();
-            accs.push(json!({ "bufferView": bv_idx, "byteOffset": 0, "componentType": 5126, "count": verts.len(), "type": "VEC3", "min": dlo, "max": dhi, "name": format!("VRM_Morph_{preset}_{pi}") }));
-            prim_targets[pi].push(json!({ "POSITION": acc_idx }));
+            root["meshes"][mi]["primitives"][pi]["targets"] = json!(targets);
         }
+        root["meshes"][mi]["weights"] = json!(vec![0.0; names.len()]);
+        root["meshes"][mi]["extras"]["targetNames"] = json!(names);
     }
-    bin.resize(bin.len() + ((4 - (bin.len() % 4)) % 4), 0);
-    if let Some(buf0) = root.get_mut("buffers").and_then(Value::as_array_mut).and_then(|b| b.first_mut()).and_then(Value::as_object_mut) {
-        buf0.insert("byteLength".into(), json!(bin.len()));
-    }
-    if let Some(mesh_obj) = root.get_mut("meshes").and_then(Value::as_array_mut).and_then(|ms| ms.get_mut(mesh_idx)).and_then(Value::as_object_mut) {
-        if let Some(prims) = mesh_obj.get_mut("primitives").and_then(Value::as_array_mut) {
-            for (p, targets) in prims.iter_mut().zip(prim_targets) {
-                if let Some(po) = p.as_object_mut() { po.insert("targets".into(), json!(targets)); }
-            }
-        }
-        mesh_obj.insert("weights".into(), json!(vec![0.0f32; CORE_MORPH_PRESETS.len()]));
-        if let Some(eo) = mesh_obj.entry("extras").or_insert_with(|| Value::Object(Map::new())).as_object_mut() {
-            eo.insert("targetNames".into(), json!(CORE_MORPH_PRESETS));
-        }
-    }
+    root["buffers"][0]["byteLength"] = json!(bin.len());
     Ok(())
 }
 

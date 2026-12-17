@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import argparse
 import base64
 import json
@@ -7,6 +6,8 @@ import struct
 import time
 import zlib
 from pathlib import Path
+
+import numpy as np
 
 
 def build_skirt_grid(rings: int, cols: int, waist_r: float, hem_r: float, length: float):
@@ -37,276 +38,317 @@ def build_skirt_grid(rings: int, cols: int, waist_r: float, hem_r: float, length
                 tris.append((i, k, j))
                 tris.append((j, k, m))
     edges = [e for batch in color_batches for e in batch]
-    batches = [b for b in color_batches if b]
+    batches = color_edges_greedy(edges) if cols % 2 else [b for b in color_batches if b]
     return verts, pins, edges, batches, len(tris)
 
 
 def color_edges_greedy(edges):
-    batches = []
-    used_sets = []
+    batches, occupied = [], []
     for u, v in edges:
-        placed = False
-        for batch, used in zip(batches, used_sets):
+        for batch, used in zip(batches, occupied):
             if u not in used and v not in used:
                 batch.append((u, v))
-                used.add(u)
-                used.add(v)
-                placed = True
+                used.update((u, v))
                 break
-        if not placed:
+        else:
             batches.append([(u, v)])
-            used_sets.append({u, v})
+            occupied.append({u, v})
     return batches
 
 
-def extract_garment_from_glb(glb_path: Path, mesh_filter: str):
-    data = glb_path.read_bytes()
-    magic, version, _ = struct.unpack_from("<4sII", data, 0)
-    if magic != b"glTF" or version != 2:
-        raise ValueError(f"Not a valid GLB v2 file: {glb_path}")
-    json_len, json_type = struct.unpack_from("<II", data, 12)
-    if json_type != 0x4E4F534A:
-        raise ValueError("Missing GLB JSON chunk")
-    doc = json.loads(data[20 : 20 + json_len].decode("utf-8"))
-    bin_off = 20 + json_len
-    bin_len, bin_type = struct.unpack_from("<II", data, bin_off)
-    if bin_type != 0x004E4942:
-        raise ValueError("Missing GLB BIN chunk")
-    blob = data[bin_off + 8 : bin_off + 8 + bin_len]
+def node_matrix(node):
+    if "matrix" in node:
+        return np.array(node["matrix"], dtype=float).reshape(4, 4).T
+    x, y, z, w = node.get("rotation", (0, 0, 0, 1))
+    matrix = np.eye(4)
+    matrix[:3, :3] = [
+        [1 - 2*(y*y + z*z), 2*(x*y - z*w), 2*(x*z + y*w)],
+        [2*(x*y + z*w), 1 - 2*(x*x + z*z), 2*(y*z - x*w)],
+        [2*(x*z - y*w), 2*(y*z + x*w), 1 - 2*(x*x + y*y)],
+    ]
+    matrix[:3, :3] *= node.get("scale", (1, 1, 1))
+    matrix[:3, 3] = node.get("translation", (0, 0, 0))
+    return matrix
 
-    def read_accessor(idx: int):
-        acc = doc["accessors"][idx]
-        bv = doc["bufferViews"][acc["bufferView"]]
-        offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
-        count = acc["count"]
-        comp = acc["componentType"]
-        kind = acc["type"]
-        n = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[kind]
-        fmt = {5126: "f", 5123: "H", 5125: "I"}[comp]
-        stride = bv.get("byteStride") or struct.calcsize("<" + fmt * n)
-        out = []
-        for i in range(count):
-            vals = struct.unpack_from("<" + fmt * n, blob, offset + i * stride)
-            out.append(vals[0] if n == 1 else list(vals))
-        return out
 
+def garment_nodes(doc, mesh_filter):
     tokens = [t.strip().lower() for t in mesh_filter.split(",") if t.strip()]
-    chosen = None
-    for mesh in doc.get("meshes", []):
-        name = str(mesh.get("name", "")).lower()
-        if any(tok in name for tok in tokens):
-            chosen = mesh
-            break
-    if chosen is None:
-        raise ValueError(f"No mesh matching '{mesh_filter}' in {glb_path}")
+    nodes, matches = doc["nodes"], []
+    def visit(index, parent, part):
+        node = nodes[index]
+        world = parent @ node_matrix(node)
+        label = node.get("name", "").lower()
+        if label.startswith("t2a_part_"):
+            part = label[9:]
+        if "mesh" in node:
+            mesh = doc["meshes"][node["mesh"]]
+            name = mesh.get("name") or node.get("name") or f"mesh_{node['mesh']}"
+            key = name.lower() + " " + label
+            lower = any(s in key for s in ("skirt", "slacks", "trousers", "pants", "shorts"))
+            outer = any(s in key for s in ("cape", "outerwear", "jacket", "trench_coat", "vest"))
+            rank = (0 if part == "bottom" else 1) if lower else 2 if outer else 3
+            if any(t in key or (t.removeprefix("t2a_part_") == part and (part != "bottom" or lower)) for t in tokens):
+                rank = 0
+            elif tokens:
+                rank = 3
+            if rank < 3:
+                matches.append((rank, name, mesh, world))
+        for child in node.get("children", ()):
+            visit(child, world, part)
 
-    prim = chosen["primitives"][0]
-    raw_verts = read_accessor(prim["attributes"]["POSITION"])
-    raw_idx = read_accessor(prim["indices"])
-    weld_map = {}
-    verts = []
-    remap = []
-    for p in raw_verts:
-        key = (round(p[0] * 1e4), round(p[1] * 1e4), round(p[2] * 1e4))
-        if key not in weld_map:
-            weld_map[key] = len(verts)
-            verts.append(p)
-        remap.append(weld_map[key])
-
-    edge_set = set()
-    tri_count = len(raw_idx) // 3
-    for t in range(0, len(raw_idx) - 2, 3):
-        a, b, c = remap[raw_idx[t]], remap[raw_idx[t + 1]], remap[raw_idx[t + 2]]
-        for u, v in ((a, b), (b, c), (c, a)):
-            if u != v:
-                edge_set.add((min(u, v), max(u, v)))
-    ys = [p[1] for p in verts]
-    y_max, y_min = max(ys), min(ys)
-    pin_band = y_max - max(0.02, 0.14 * (y_max - y_min))
-    pins = [i for i, p in enumerate(verts) if p[1] >= pin_band]
-    edges = sorted(edge_set)
-    batches = color_edges_greedy(edges)
-    return verts, pins, edges, batches, tri_count, chosen.get("name", "garment")
+    roots = (doc["scenes"][doc.get("scene", 0)]["nodes"] if doc.get("scenes") else
+             sorted(set(range(len(nodes))) - {c for n in nodes for c in n.get("children", ())}))
+    for root in roots:
+        visit(root, np.eye(4), "")
+    if not matches:
+        raise ValueError(f"No garment matching {mesh_filter or 'bottom or outerwear'}")
+    best = min(m[0] for m in matches)
+    return [m[1:] for m in matches if m[0] == best]
 
 
-def pack_glb_garment_b64(glb_path: Path, mesh_filter: str) -> str:
-    verts, pins, edges, _, tri_count, name = extract_garment_from_glb(glb_path, mesh_filter)
-    payload = {
-        "n": name,
-        "t": tri_count,
-        "v": [[round(c * 10000) for c in p] for p in verts],
-        "p": pins,
-        "e": edges,
-    }
-    raw = zlib.compress(json.dumps(payload, separators=(",", ":")).encode("utf-8"), level=9)
-    return base64.b64encode(raw).decode("ascii")
+def extract_garment_from_glb(glb_path: Path, mesh_filter: str = ""):
+    data = glb_path.read_bytes()
+    magic, version, size, json_len, kind = struct.unpack_from("<4sIIII", data)
+    end = 20 + json_len
+    if (magic, version, size, kind) != (b"glTF", 2, len(data), 0x4E4F534A):
+        raise ValueError(f"Not a GLB v2 file: {glb_path}")
+    doc = json.loads(data[20:end])
+    length, kind = struct.unpack_from("<II", data, end)
+    if kind != 0x004E4942:
+        raise ValueError("Missing GLB BIN chunk")
+    blob = memoryview(data)[end + 8:end + 8 + length]
+
+    def read(idx):
+        acc = doc["accessors"][idx]
+        view = doc["bufferViews"][acc["bufferView"]]
+        offset = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        dtype = np.dtype({5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}[acc["componentType"]])
+        width = {"SCALAR": 1, "VEC3": 3}[acc["type"]]
+        strides = (view.get("byteStride", width * dtype.itemsize), dtype.itemsize)
+        return np.ndarray((acc["count"], width), dtype, blob, offset, strides)
+
+    verts, pins, names, edges, count = [], [], [], set(), 0
+    for name, mesh, world in garment_nodes(doc, mesh_filter):
+        weld, start = {}, len(verts)
+        for prim in mesh["primitives"]:
+            if prim.get("mode", 4) != 4:
+                raise ValueError(f"Expected garment triangles in {name}")
+            points = read(prim["attributes"]["POSITION"]) @ world[:3, :3].T + world[:3, 3]
+            indices = read(prim["indices"]).ravel() if "indices" in prim else np.arange(len(points))
+            remap = []
+            for p in points:
+                key = tuple(np.rint(p * 1e4))
+                if key not in weld:
+                    weld[key] = len(verts)
+                    verts.append(p.tolist())
+                remap.append(weld[key])
+            faces = np.asarray(remap)[indices].reshape(-1, 3)
+            count += len(faces)
+            for a, b, c in faces.tolist():
+                edges.update((min(u, v), max(u, v)) for u, v in ((a, b), (b, c), (c, a)) if u != v)
+        heights = [p[1] for p in verts[start:]]
+        top = max(heights)
+        band = top - max(.02, .14 * (top - min(heights)))
+        pins.extend(i for i, h in enumerate(heights, start) if h >= band)
+        names.append(name)
+    edges = sorted(edges)
+    return verts, pins, edges, color_edges_greedy(edges), count, names
+
+
+def pack_glb_garment_b64(glb_path: Path, mesh_filter: str = "") -> str:
+    verts, pins, edges, _, count, names = extract_garment_from_glb(glb_path, mesh_filter)
+    payload = {"n": names, "t": count, "v": np.rint(np.array(verts) * 1e4).astype(int).tolist(), "p": pins, "e": edges}
+    return base64.b64encode(zlib.compress(json.dumps(payload, separators=(",", ":")).encode(), 9)).decode()
 
 
 def unpack_garment_b64(encoded: str):
-    doc = json.loads(zlib.decompress(base64.b64decode(encoded)).decode("utf-8"))
-    verts = [[c / 10000.0 for c in p] for p in doc["v"]]
-    edges = [(int(u), int(w)) for u, w in doc["e"]]
-    return verts, [int(i) for i in doc["p"]], edges, color_edges_greedy(edges), int(doc["t"]), str(doc["n"])
+    doc = json.loads(zlib.decompress(base64.b64decode(encoded)))
+    verts = (np.array(doc["v"]) / 1e4).tolist()
+    edges = [tuple(edge) for edge in doc["e"]]
+    names = doc["n"] if isinstance(doc["n"], list) else [doc["n"]]
+    return verts, doc["p"], edges, color_edges_greedy(edges), doc["t"], names
 
 
-def run_torch_nedo(
-    rings: int,
-    cols: int,
-    steps: int,
-    substeps: int,
-    input_glb: str = "",
-    garment_b64: str = "",
-    mesh_filter: str = "skirt,bottom,slacks,cape",
-):
-    import torch
+def lengths(delta):
+    return ((delta * delta).sum(axis=1) ** .5).clip(1e-8, None)
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu"
-    vram_gb = (
-        round(torch.cuda.get_device_properties(0).total_memory / (1024 ** 3), 2)
-        if device.type == "cuda"
-        else 0.0
-    )
 
-    source_mode = "parametric_skirt"
-    garment_name = "procedural_pleated_skirt"
+def solve_color(pos, batch, lambdas, alpha_tilde):
+    mask, i, j, wi, wj, rest = batch
+    delta = pos[i] - pos[j]
+    dist = lengths(delta)
+    grad = delta / dist[:, None]
+    c_val = dist - rest
+    d_lam = -(c_val + alpha_tilde * lambdas[mask]) / (wi + wj + alpha_tilde).clip(1e-12, None)
+    lambdas[mask] += d_lam
+    pos[i] += (wi * d_lam)[:, None] * grad
+    pos[j] -= (wj * d_lam)[:, None] * grad
+
+
+def body_capsules(verts, names):
+    p = np.asarray(verts)
+    top, bottom = p[:, 1].max(), p[:, 1].min()
+    span = max(.25, top - bottom)
+    cx, _, cz = p[p[:, 1] == top].mean(axis=0)
+    pants = any(any(t in n.lower() for t in ("slacks", "trousers", "pants")) for n in names)
+    if pants:
+        for side in (-1, 1):
+            hip, knee = [cx + side*.09, top, cz], [cx + side*.083, top - .41*span, cz + .014]
+            ankle = [cx + side*.081, bottom, cz - .008]
+            yield hip, knee, .046
+            yield knee, ankle, .031
+        return
+    yield [cx, top - .08*span, cz], [cx, top - .38*span, cz], .088 if names else .126
+    for side in (-1, 1):
+        yield [cx + side*.084, top - .34*span, cz], [cx + side*.088, bottom - .06, cz + .01], .058 if names else .078
+
+
+def capsule_offset(pos, a, ab):
+    proj = (((pos - a) * ab).sum(axis=1) / (ab * ab).sum()).clip(0, 1)
+    return pos - (a + proj[:, None] * ab)
+
+
+def run_torch_nedo(rings, cols, steps, substeps, input_glb="", garment_b64="", mesh_filter="", compliance=1e-6):
+    if min(steps, substeps) < 1 or not math.isfinite(compliance) or compliance < 0:
+        raise ValueError("Expected positive step counts and finite nonnegative compliance")
+    try:
+        import torch as xp
+    except ImportError:
+        xp = np
+    cuda = xp is not np and xp.cuda.is_available()
+    device = "cuda" if cuda else "cpu"
+    def tensor(data, dtype=xp.float32):
+        return np.asarray(data, dtype) if xp is np else xp.as_tensor(data, device=device, dtype=dtype)
+
     if garment_b64:
-        verts, pins, edges, batches, tri_count, garment_name = unpack_garment_b64(garment_b64)
-        source_mode = "glb_garment"
+        verts, pins, edges, batches, count, names = unpack_garment_b64(garment_b64)
     elif input_glb:
-        verts, pins, edges, batches, tri_count, garment_name = extract_garment_from_glb(
-            Path(input_glb), mesh_filter
-        )
-        source_mode = "glb_garment"
+        verts, pins, edges, batches, count, names = extract_garment_from_glb(Path(input_glb), mesh_filter)
     else:
-        verts, pins, edges, batches, tri_count = build_skirt_grid(rings, cols, 0.14, 0.28, 0.42)
-
-    x0 = torch.tensor(verts, dtype=torch.float32, device=device)
-    x = x0.clone()
-    v = torch.zeros_like(x)
-    pin_mask = torch.zeros(x.shape[0], dtype=torch.bool, device=device)
-    pin_mask[pins] = True
-    inv_mass = (~pin_mask).float().unsqueeze(1)
-
-    e_idx = torch.tensor(edges, dtype=torch.long, device=device)
-    e_rest = torch.linalg.norm(x0[e_idx[:, 0]] - x0[e_idx[:, 1]], dim=1).clamp_min(1e-5)
-
-    gpu_batches = []
+        verts, pins, edges, batches, count = build_skirt_grid(rings, cols, .14, .28, .42)
+        names = []
+    rest = tensor(verts)
+    pos, velocity = rest, xp.zeros_like(rest)
+    weights = xp.ones_like(rest[:, 0])
+    weights[pins] = 0
+    i, j = tensor([edge for batch in batches for edge in batch], xp.int64).T
+    rest_lengths = lengths(rest[i] - rest[j])
+    lambdas = xp.zeros_like(rest_lengths)
+    colors, start = [], 0
     for batch in batches:
-        ba = torch.tensor([u for u, _ in batch], dtype=torch.long, device=device)
-        bb = torch.tensor([w for _, w in batch], dtype=torch.long, device=device)
-        br = torch.linalg.norm(x0[ba] - x0[bb], dim=1, keepdim=True).clamp_min(1e-5)
-        wa = inv_mass[ba]
-        wb = inv_mass[bb]
-        wsum = (wa + wb).clamp_min(1e-6)
-        gpu_batches.append((ba, bb, br, wa / wsum, wb / wsum))
-
-    y_hi = float(x0[:, 1].max().item())
-    y_lo = float(x0[:, 1].min().item())
-    span = max(0.25, y_hi - y_lo)
-    pelvis_r = 0.088 if source_mode == "glb_garment" else 0.126
-    thigh_r = 0.058 if source_mode == "glb_garment" else 0.078
-    capsules = [
-        (torch.tensor([0.0, y_hi - 0.08 * span, 0.0], device=device), torch.tensor([0.0, y_hi - 0.38 * span, 0.0], device=device), pelvis_r),
-        (torch.tensor([-0.084, y_hi - 0.34 * span, 0.0], device=device), torch.tensor([-0.088, y_lo - 0.06, 0.01], device=device), thigh_r),
-        (torch.tensor([0.084, y_hi - 0.34 * span, 0.0], device=device), torch.tensor([0.088, y_lo - 0.06, 0.01], device=device), thigh_r),
-    ]
-
-    dt = 1.0 / 60.0
-    sub_dt = dt / max(1, substeps)
-    gravity = torch.tensor([0.0, -9.81, 0.0], device=device)
-    wind = torch.tensor([1.2, 0.0, 0.6], device=device)
-    max_penetrations_all_frames = 0
-    max_penetration_m_all_frames = 0.0
-    max_stretch_ratio_all_frames = 0.0
-    t0 = time.perf_counter()
-
-    with torch.no_grad():
-        sway_vec = torch.zeros(3, device=device)
-        for step in range(steps):
-            sway_vec = torch.tensor([0.015 * math.sin(step * 0.25), 0.0, 0.0], device=device)
-            wind_step = wind * (0.6 + 0.4 * math.sin(step * 0.18))
-            for _ in range(substeps):
-                x_prev = x
-                x_cur = x + sub_dt * v + (sub_dt * sub_dt) * (gravity + wind_step) * inv_mass
-                x_cur[pin_mask] = x0[pin_mask] + sway_vec
-
-                for _ in range(10):
-                    for ba, bb, br, fa, fb in gpu_batches:
-                        diff = x_cur[ba] - x_cur[bb]
-                        dist = torch.linalg.norm(diff, dim=1, keepdim=True).clamp_min(1e-6)
-                        corr = (dist - br) * (diff / dist)
-                        x_cur[ba] = x_cur[ba] - fa * corr
-                        x_cur[bb] = x_cur[bb] + fb * corr
-
-                    for a0, b0, rad in capsules:
-                        a, b = a0 + sway_vec, b0 + sway_vec
-                        ab = b - a
-                        ab_len2 = torch.dot(ab, ab).clamp_min(1e-6)
-                        proj = torch.clamp(((x_cur - a) * ab).sum(dim=1, keepdim=True) / ab_len2, 0.0, 1.0)
-                        closest = a + proj * ab
-                        delta_c = x_cur - closest
-                        d = torch.linalg.norm(delta_c, dim=1, keepdim=True).clamp_min(1e-6)
-                        hit = d < rad
-                        push = torch.where(hit, closest + (delta_c / d) * (rad + 0.002), x_cur)
-                        x_cur = torch.where(pin_mask.unsqueeze(1), x_cur, push)
-
-                v = 0.99 * (x_cur - x_prev) / sub_dt
-                x = x_cur
-
-            frame_pens = 0
-            frame_max_pen = 0.0
-            for a0, b0, rad in capsules:
-                a, b = a0 + sway_vec, b0 + sway_vec
-                ab = b - a
-                ab_len2 = torch.dot(ab, ab).clamp_min(1e-6)
-                proj = torch.clamp(((x - a) * ab).sum(dim=1, keepdim=True) / ab_len2, 0.0, 1.0)
-                d = torch.linalg.norm(x - (a + proj * ab), dim=1)
-                pen = (rad - d).clamp_min(0.0)
-                frame_pens += int((pen > 1e-4).sum().item())
-                frame_max_pen = max(frame_max_pen, float(pen.max().item()))
-            max_penetrations_all_frames = max(max_penetrations_all_frames, frame_pens)
-            max_penetration_m_all_frames = max(max_penetration_m_all_frames, frame_max_pen)
-
-            frame_ratio = (
-                (torch.linalg.norm(x[e_idx[:, 0]] - x[e_idx[:, 1]], dim=1) - e_rest).abs() / e_rest
-            ).mean().item()
-            max_stretch_ratio_all_frames = max(max_stretch_ratio_all_frames, float(frame_ratio))
-
-        mean_rest_edge = float(e_rest.mean().item())
-        final_stretch_err = float(
-            (torch.linalg.norm(x[e_idx[:, 0]] - x[e_idx[:, 1]], dim=1) - e_rest).abs().mean().item()
-        )
-        final_stretch_ratio = float(
-            ((torch.linalg.norm(x[e_idx[:, 0]] - x[e_idx[:, 1]], dim=1) - e_rest).abs() / e_rest)
-            .mean()
-            .item()
-        )
-        finite_ok = bool(torch.isfinite(x).all().item())
-
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        mask = slice(start, start + len(batch))
+        a, b = i[mask], j[mask]
+        colors.append((mask, a, b, weights[a], weights[b], rest_lengths[mask]))
+        start += len(batch)
+    capsules = [(tensor(a), tensor(b) - tensor(a), r) for a, b, r in body_capsules(verts, names)]
+    dt_sub = 1 / (60 * substeps)
+    alpha_tilde = compliance / (dt_sub * dt_sub)
+    peak = tensor(0.)
+    max_count, max_depth, stretch = 0, 0., 0.
+    start_time = time.perf_counter()
+    for frame in range(steps):
+        sway = tensor([.015 * math.sin(frame * .25), 0, 0])
+        wind = .6 + .4 * math.sin(frame * .18)
+        force = tensor([1.2 * wind, -9.81, .6 * wind])
+        for _ in range(substeps):
+            prev = pos
+            pos = prev + velocity * dt_sub + force * (dt_sub ** 2) * weights[:, None]
+            pos[pins] = rest[pins] + sway
+            lambdas[:] = 0
+            for _ in range(10):
+                for color in colors:
+                    solve_color(pos, color, lambdas, alpha_tilde)
+                peak = xp.maximum(peak, abs(lambdas).max())
+                for a, ab, radius in capsules:
+                    delta = capsule_offset(pos, a + sway, ab)
+                    dist = lengths(delta)
+                    correction = xp.where(dist < radius, (radius + .002) / dist - 1, 0.)
+                    pos += (correction * weights)[:, None] * delta
+            velocity = .99 * (pos - prev) / dt_sub
+        penetrations = 0
+        for a, ab, radius in capsules:
+            depth = radius - lengths(capsule_offset(pos, a + sway, ab))
+            penetrations += int((depth > .0001).sum().item())
+            max_depth = max(max_depth, depth.max().item())
+        max_count = max(max_count, penetrations)
+        error = abs(lengths(pos[i] - pos[j]) - rest_lengths)
+        ratio = (error / rest_lengths).mean().item()
+        stretch = max(stretch, ratio)
+    elapsed = (time.perf_counter() - start_time) * 1000
+    finite = bool(xp.isfinite(pos).all().item()) and math.isfinite(peak.item())
     return {
-        "ok": finite_ok and max_penetrations_all_frames == 0 and max_stretch_ratio_all_frames <= 0.02,
-        "source_mode": source_mode,
-        "garment_name": garment_name,
-        "device": str(device),
-        "gpu_name": gpu_name,
-        "vram_gb": vram_gb,
-        "particles": int(x.shape[0]),
-        "triangles": int(tri_count),
-        "color_batches": len(gpu_batches),
-        "steps": steps,
-        "substeps": substeps,
-        "elapsed_ms": round(elapsed_ms, 2),
-        "ms_per_frame": round(elapsed_ms / max(1, steps), 3),
-        "penetrations": max_penetrations_all_frames,
-        "max_penetration_m": round(max_penetration_m_all_frames, 6),
-        "mean_rest_edge_m": round(mean_rest_edge, 6),
-        "mean_stretch_err_m": round(final_stretch_err, 6),
-        "mean_stretch_err_ratio": round(final_stretch_ratio, 6),
-        "max_stretch_err_ratio_all_frames": round(max_stretch_ratio_all_frames, 6),
-        "finite": finite_ok,
+        "ok": finite and max_count == 0 and stretch <= .02, "finite": finite,
+        "source_mode": "glb_garment" if names else "parametric_skirt",
+        "garment_name": ",".join(names) or "procedural_pleated_skirt", "extracted_meshes": names,
+        "device": device, "gpu_name": xp.cuda.get_device_name(0) if cuda else "cpu",
+        "vram_gb": round(xp.cuda.get_device_properties(0).total_memory / 1024**3, 2) if cuda else 0.,
+        "particles": len(verts), "particle_count": len(verts), "triangles": count, "color_batches": len(colors),
+        "steps": steps, "substeps": substeps, "elapsed_ms": round(elapsed, 2), "ms_per_frame": round(elapsed / steps, 3),
+        "penetrations": max_count, "max_penetration_m": max_depth, "xpbd_compliance": compliance,
+        "max_abs_lambda": peak.item(), "max_frame_mean_stretch_pct": 100 * stretch,
+        "mean_rest_edge_m": rest_lengths.mean().item(), "mean_stretch_err_m": error.mean().item(),
+        "mean_stretch_err_ratio": ratio, "max_stretch_err_ratio_all_frames": stretch,
     }
+
+
+def synthetic_two_mesh_glb(path: Path):
+    v = struct.pack("<24f", -.1, .9, 0, -.05, .9, 0, -.1, .5, 0, -.05, .5, 0, .05, .9, 0, .1, .9, 0, .05, .5, 0, .1, .5, 0)
+    b = v + struct.pack("<12H", 0, 2, 1, 1, 2, 3, 0, 2, 1, 1, 2, 3)
+    b += b"\x00" * ((-len(b)) % 4)
+    doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+           "nodes": [{"name": "T2A_Part_Bottom", "children": [1, 2]}, {"name": "slacksL", "mesh": 0}, {"name": "slacksR", "mesh": 1}],
+           "meshes": [{"name": n, "primitives": [{"attributes": {"POSITION": i}, "indices": i + 2}]} for i, n in enumerate(("slacksL", "slacksR"))],
+           "buffers": [{"byteLength": len(b)}],
+           "bufferViews": [{"buffer": 0, "byteOffset": o, "byteLength": l} for o, l in ((0, 48), (48, 48), (96, 12), (108, 12))],
+           "accessors": [{"bufferView": i, "componentType": 5126 if i < 2 else 5123, "count": 4 if i < 2 else 6,
+                          "type": "VEC3" if i < 2 else "SCALAR"} for i in range(4)]}
+    js = json.dumps(doc).encode()
+    js += b" " * ((-len(js)) % 4)
+    hdr = struct.pack("<III", 0x46546C67, 2, 28 + len(js) + len(b))
+    path.write_bytes(hdr + struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(b), 0x004E4942) + b)
+
+
+def self_test():
+    import tempfile
+    repo = Path(__file__).resolve().parents[1]
+    root = next((p for p in (repo / "out/hillclimb/pass5", repo / "out/hillclimb/pass4") if (p / "anime_vanguard/canonical/asset.glb").exists()), None)
+    results = {}
+    with tempfile.TemporaryDirectory() as td:
+        syn = Path(td) / "syn_slacks.glb"
+        synthetic_two_mesh_glb(syn)
+        sv, sp, se, sb, sc, sn = extract_garment_from_glb(syn)
+        if len(sv) != 8 or sorted(sn) != ["slacksL", "slacksR"] or sc != 4:
+            raise AssertionError(("synthetic", len(sv), sn, sc))
+        results["synthetic_slacks"] = {"particle_count": len(sv), "extracted_meshes": sn}
+    for key in (("anime_vanguard", "anime_swapped", "realistic_atelier") if root else ()):
+        path = root / key / "canonical/asset.glb"
+        verts, pins, edges, batches, count, names = extract_garment_from_glb(path)
+        skirt = key == "anime_vanguard"
+        if len(verts) != (1408 if skirt else 1680) or (not skirt and sorted(names) != ["slacksL", "slacksR"]):
+            raise AssertionError((key, len(verts), names))
+        if skirt and (len(names) != 1 or "skirt" not in names[0].lower()):
+            raise AssertionError(names)
+        if any(len({v for edge in batch for v in edge}) != 2 * len(batch) for batch in batches):
+            raise AssertionError("Conflicting color batch")
+        packed = unpack_garment_b64(pack_glb_garment_b64(path))
+        if packed[1:] != (pins, edges, batches, count, names):
+            raise AssertionError("Packed garment topology changed")
+        results[key] = {"particle_count": len(verts), "extracted_meshes": names}
+    trials = []
+    for compliance in (1e-7, 1e-6, 1e-2):
+        pos = np.array([[0., 0., 0.], [1.1, 0., 0.]])
+        batch = (slice(None), [0], [1], np.zeros(1), np.ones(1), np.ones(1))
+        lambdas = np.zeros(1)
+        alpha = compliance / (1 / 480)**2
+        for _ in range(10):
+            solve_color(pos, batch, lambdas, alpha)
+        stretch = float(pos[1, 0] - 1)
+        if not math.isclose(stretch, .1 * alpha / (1 + alpha)) or not abs(lambdas[0]) > 0:
+            raise AssertionError((stretch, lambdas))
+        trials.append({"xpbd_compliance": compliance, "stretch": stretch, "max_abs_lambda": float(abs(lambdas[0]))})
+    if not trials[0]["stretch"] < trials[1]["stretch"] < trials[2]["stretch"]:
+        raise AssertionError(trials)
+    print(json.dumps({"ok": True, "garments": results, "constraints": trials}, indent=2))
 
 
 def main():
@@ -319,8 +361,12 @@ def main():
     parser.add_argument("--garment-b64", type=str, default="")
     parser.add_argument("--pack-glb", type=str, default="")
     parser.add_argument("--emit-colab-runner", type=str, default="")
-    parser.add_argument("--mesh-filter", type=str, default="skirt,bottom,slacks,cape")
+    parser.add_argument("--mesh-filter", "--garment-part", default="")
+    parser.add_argument("--compliance", type=float, default=1e-6)
+    parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
+    if args.self_test:
+        return self_test()
     if args.emit_colab_runner and args.input_glb:
         b64 = pack_glb_garment_b64(Path(args.input_glb), args.mesh_filter)
         src = Path(__file__).read_text(encoding="utf-8")
@@ -334,15 +380,8 @@ def main():
     if args.pack_glb:
         print(pack_glb_garment_b64(Path(args.pack_glb), args.mesh_filter))
         return
-    report = run_torch_nedo(
-        args.rings,
-        args.cols,
-        args.steps,
-        args.substeps,
-        input_glb=args.input_glb,
-        garment_b64=args.garment_b64,
-        mesh_filter=args.mesh_filter,
-    )
+    report = run_torch_nedo(args.rings, args.cols, args.steps, args.substeps, args.input_glb,
+                            args.garment_b64, args.mesh_filter, args.compliance)
     print(json.dumps(report, indent=2))
     if not report["ok"]:
         raise SystemExit(1)

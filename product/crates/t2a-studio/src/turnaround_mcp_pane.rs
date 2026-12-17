@@ -63,9 +63,7 @@ impl CreatorStudioState {
         });
     }
 
-    pub fn generate_pairing_code(&mut self) -> String {
-        self.generate_pairing_code_with_ttl(Duration::from_secs(300))
-    }
+    pub fn generate_pairing_code(&mut self) -> String { self.generate_pairing_code_with_ttl(Duration::from_secs(300)) }
 
     pub fn generate_pairing_code_with_ttl(&mut self, ttl: Duration) -> String {
         let ttl = ttl.min(Duration::from_secs(300));
@@ -319,8 +317,7 @@ pub fn show_bridge(ctx: &Context, state: &mut StudioState, backend: &StudioBacke
     if modal.should_close() { c.mcp_open = false; }
     if undo {
         if let Some((spec, _)) = c.bridge.undo.pop() {
-            c.spec = spec;
-            c.colors.clear();
+            (c.spec, _) = (spec, c.colors.clear());
             c.audit("Local undo", "Restored design");
             refresh(state, backend, true);
         }
@@ -331,19 +328,21 @@ pub fn show_turnaround(ui: &mut Ui, state: &mut StudioState, backend: &StudioBac
     let p = palette_for(state.theme_grade);
     ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         heading(ui, state, IconKind::Camera, "8-view turnaround");
-        let s = &state.creator.spec;
-        let character = s.category == "character" && state.is_creator_source();
-        if character {
-            ui.heading(format!("{:.1} cm   ·   {:.2} heads", s.height * 100., s.head_ratio));
-            ui.horizontal_wrapped(|ui| { for (name, cm) in state.landmarks() { ui.monospace(format!("{name} {cm:.1}")); } });
+        let diag = state.measured_scene_diagnostics();
+        let character = diag.as_ref().is_some_and(|d| d.bone_count > 0)
+            || (state.creator.spec.category == "character" && state.is_creator_source());
+        if let Some(d) = diag.as_ref().filter(|_| character) {
+            ui.heading(format!("{:.1} cm   ·   {:.2} heads", d.height_cm, d.head_ratio));
+            ui.horizontal_wrapped(|ui| { for (name, cm) in state.landmarks_from_diagnostics(Some(d)) { ui.monospace(format!("{name} {cm:.1}")); } });
         }
-        if state.is_creator_source() { crate::wardrobe_panel::strip(ui, &s.palette, character); }
+        if state.is_creator_source() { crate::wardrobe_panel::strip(ui, &state.creator.spec.palette, character); }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             crate::physics_lighting_panel::draw_export_badges(ui, state, character);
-            let topology = state.shared_scene.as_ref().map_or("Topology pending".into(), |scene| {
-                format!("{} triangles", scene.primitives.iter().map(|v| v.indices.len() / 3).sum::<usize>())
-            });
+            let topology = diag.as_ref().map_or_else(|| "Topology pending".into(), |d| format!(
+                "{} tris · {} joints · {} degen · {} non-manifold",
+                d.triangle_count, d.bone_count, d.degenerate_faces, d.non_manifold_edges
+            ));
             badge_chip(ui, &topology, p.bg_card, p.ink_primary, p.border);
         });
         ui.horizontal_wrapped(|ui| {

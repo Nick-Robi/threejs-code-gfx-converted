@@ -4,7 +4,7 @@ use t2a_qa::turnaround::{
     compose_silhouette_diff, compose_turnaround_from_14_views, compose_turnaround_sheet,
     compose_turnaround_sheet_png, default_anatomical_landmarks, detect_foreground_bounds,
     JointMarker2D, PaletteSwatch, SkeletonOverlay2D, TurnaroundMetadata, TurnaroundSheetConfig,
-    TurnaroundViews,
+    TurnaroundViews, project_orthographic_ticks,
 };
 use t2a_types::ParityCameraViewKind;
 
@@ -56,7 +56,7 @@ fn turnaround_sheet_composites_calibrated_png_with_rulers_skeleton_and_swatches(
     };
     let cfg = TurnaroundSheetConfig {
         metadata: TurnaroundMetadata { title: "Anime Hero VRM Calibration".into(), height_cm: 168.0, head_ratio: 6.55, triangle_count: 11_420, bone_count: 54, degenerate_faces: 0, non_manifold_edges: 0 },
-        head_tile_size: 160, body_tile_width: 160, body_tile_height: 300,
+        head_ruler_ticks: None, body_camera_y_bounds: None, head_tile_size: 160, body_tile_width: 160, body_tile_height: 300,
         landmarks: default_anatomical_landmarks(), front_skeleton: Some(skeleton.clone()), side_skeleton: Some(skeleton),
         palette: vec![PaletteSwatch { name: "Hair Navy".into(), rgb: [28, 42, 74] }, PaletteSwatch { name: "Coat Teal".into(), rgb: [20, 126, 128] }, PaletteSwatch { name: "Accent Gold".into(), rgb: [219, 164, 66] }],
     };
@@ -178,4 +178,24 @@ fn silhouette_diff_computes_exact_iou_and_cyan_red_overlap_colors() {
     let perfect = compose_silhouette_diff(&ref_img, &ref_img).expect("perfect diff");
     assert!((perfect.iou - 1.0).abs() < 1e-9 && perfect.ref_only_pixels == 0 && perfect.test_only_pixels == 0);
     assert!(compose_silhouette_diff(&ref_img, &rgba_rect(32, 32, 0, 0, 10, 10)).is_err());
+}
+
+#[test]
+fn camera_padding_preserves_head_and_body_guide_alignment() {
+    let fg = [228, 103, 79];
+    let sprite = padded_sprite_rgb(400, 400, [12, 15, 25], fg, [110, 48, 290, 295]);
+    let views = TurnaroundViews { head_front: Some(sprite.clone()), body_front: Some(sprite), ..Default::default() };
+    let ticks = project_orthographic_ticks(1., 1.5, &[("Crown", 1.44, false), ("Eyeline", 1.28, false), ("Chin", 1.13, true)]);
+    let cfg = TurnaroundSheetConfig {
+        head_ruler_ticks: Some(ticks), body_camera_y_bounds: Some((-0.52, 1.48)),
+        metadata: TurnaroundMetadata { height_cm: 124., ..Default::default() }, ..Default::default()
+    };
+    let sheet = compose_turnaround_sheet(&views, &cfg);
+    for (y, height) in [(136, 280), (478, 360)] {
+        let (_, crown, _, chin, pixels) = measure_tile_fg_bounds(&sheet, 144, y, 368, height, fg);
+        assert!(pixels > 5000);
+        for (row, tick, guide) in [(crown, [214, 224, 238], [74, 100, 138]), (chin, [125, 168, 224], [125, 168, 224])] {
+            assert!((row-2..=row+2).any(|r| sheet.get_pixel(128, r).0 == tick && sheet.get_pixel(145, r).0 == guide), "guide missing near {row}");
+        }
+    }
 }

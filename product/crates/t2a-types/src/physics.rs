@@ -48,13 +48,14 @@ pub struct PhysicsCollider {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
-pub enum NedoFabricPreset { Silk, Cotton, Denim, Leather, Pleated }
+pub enum NedoFabricPreset { Silk, Cotton, Denim, Leather, Pleated, Tailored }
 
 impl NedoFabricPreset {
     pub const fn params(self) -> [f32; 4] {
         match self {
             Self::Silk => [0.32, 0.06, 0.82, 0.04],
             Self::Cotton => [0.55, 0.22, 0.88, 0.08],
+            Self::Tailored => [0.68, 0.48, 0.95, 0.12],
             Self::Denim => [0.85, 0.62, 0.96, 0.14],
             Self::Leather => [0.95, 0.78, 0.98, 0.18],
             Self::Pleated => [0.60, 0.54, 0.92, 0.10],
@@ -229,11 +230,42 @@ pub struct TinyNedoBendPair {
     pub is_pleat: bool,
 }
 
+pub struct NedoConnectivity(Vec<u32>);
+impl NedoConnectivity {
+    pub fn new(vertices: usize) -> Self { Self((0..vertices as u32).collect()) }
+    fn root(&mut self, mut v: usize) -> u32 {
+        while self.0[v] as usize != v {
+            self.0[v] = self.0[self.0[v] as usize];
+            v = self.0[v] as usize;
+        }
+        v as u32
+    }
+    pub fn connect(&mut self, [a,b]: [u32;2]) {
+        if a.max(b) as usize >= self.0.len() { return; }
+        let (u,v) = (self.root(a as usize),self.root(b as usize));
+        self.0[u.max(v) as usize] = u.min(v);
+    }
+    pub fn groups(mut self) -> (Vec<u32>, Vec<Vec<u32>>) {
+        let (mut ids,mut groups) = (vec![u32::MAX;self.0.len()],Vec::new());
+        for i in 0..ids.len() {
+            let root = self.root(i) as usize;
+            if root == i { ids[i] = groups.len() as u32; groups.push(Vec::new()); }
+            ids[i] = ids[root];
+            groups[ids[i] as usize].push(i as u32);
+        }
+        (ids,groups)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TinyNedoWebGpuPayload {
     pub version: String,
     pub mesh_name: String,
+    #[serde(default)]
+    pub garment_meshes: Vec<String>,
+    #[serde(default)]
+    pub rest_particles: Vec<Vec3>,
     pub particle_count: u32,
     pub vertex_to_particle: Vec<u32>,
     pub particles: Vec<Vec3>,

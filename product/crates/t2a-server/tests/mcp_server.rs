@@ -68,25 +68,44 @@ async fn mcp_stdio_full_lifecycle_strict_jsonrpc_and_pairing_security() {
     let mut reader = BufReader::new(client_out);
 
     let parse_err = send_raw(&mut writer, &mut reader, "{not-valid-json").await;
-    assert_eq!(parse_err["error"]["code"], ERR_PARSE);
+    assert_eq!((parse_err["id"].is_null(), parse_err["error"]["code"].as_i64()), (true, Some(ERR_PARSE)));
     assert_eq!(send_raw(&mut writer, &mut reader, "123").await["error"]["code"], ERR_INVALID_REQUEST);
+    let empty_obj = send_raw(&mut writer, &mut reader, "{}").await;
+    assert_eq!((empty_obj["id"].is_null(), empty_obj["error"]["code"].as_i64()), (true, Some(ERR_INVALID_REQUEST)));
     let bad_ver = send_rpc(&mut writer, &mut reader, json!({ "jsonrpc": "1.0", "id": 91, "method": "ping" })).await;
     assert_eq!((bad_ver["id"].as_i64(), bad_ver["error"]["code"].as_i64()), (Some(91), Some(ERR_INVALID_REQUEST)));
     let no_method = send_rpc(&mut writer, &mut reader, json!({ "jsonrpc": "2.0", "id": 92 })).await;
     assert_eq!((no_method["id"].as_i64(), no_method["error"]["code"].as_i64()), (Some(92), Some(ERR_INVALID_REQUEST)));
+    for bad_id in [json!(true), json!([]), json!({})] {
+        let resp = send_rpc(&mut writer, &mut reader, json!({ "jsonrpc": "2.0", "id": bad_id, "method": "ping" })).await;
+        assert_eq!((resp["id"].is_null(), resp["error"]["code"].as_i64()), (true, Some(ERR_INVALID_REQUEST)));
+    }
+    for (req_id, bad_params) in [(json!(93), json!(null)), (json!("req-94"), json!(42)), (json!(95), json!("bad")), (json!(96), json!(true))] {
+        let resp = send_rpc(&mut writer, &mut reader, json!({ "jsonrpc": "2.0", "id": req_id, "method": "ping", "params": bad_params })).await;
+        assert_eq!((resp["id"].clone(), resp["error"]["code"].as_i64()), (req_id, Some(ERR_INVALID_REQUEST)));
+    }
 
     let init = send_rpc(&mut writer, &mut reader, json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} })).await;
     assert_eq!(init["result"]["protocolVersion"], MCP_PROTOCOL_VERSION);
     writer.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").await.expect("notify");
     writer.flush().await.expect("flush");
     assert!(send_rpc(&mut writer, &mut reader, json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" })).await["error"].is_null());
+    assert!(send_rpc(&mut writer, &mut reader, json!({ "jsonrpc": "2.0", "id": "ping-str", "method": "ping" })).await["error"].is_null());
+    assert!(send_rpc(&mut writer, &mut reader, json!({ "jsonrpc": "2.0", "id": "ping-obj", "method": "ping", "params": {} })).await["error"].is_null());
 
     let tools = send_rpc(&mut writer, &mut reader, json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" })).await;
-    let names: Vec<&str> = tools["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
+    let tool_arr = tools["result"]["tools"].as_array().expect("tools");
+    let names: Vec<&str> = tool_arr.iter().filter_map(|t| t["name"].as_str()).collect();
     assert_eq!(names.len(), 10);
     for expected in ["t2a_design_from_prompt", "t2a_customize_character", "t2a_generate_material_3d", "t2a_render_turnaround", "t2a_translate_export", "t2a_inspect_asset", "t2a_verify_quality", "t2a_studio_pair", "t2a_studio_command", "t2a_run_nedo_cloth"] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
+    let pair_schema = tool_arr.iter().find(|t| t["name"] == "t2a_studio_pair").expect("pair schema");
+    let pair_props = pair_schema["inputSchema"]["properties"].as_object().expect("pair props");
+    assert!(!pair_props.contains_key("code") && !pair_props.contains_key("pairingCode") && !pair_props.contains_key("permission"));
+    assert!(pair_props.contains_key("nonce") && pair_props.contains_key("proofHex"));
+    let pair_actions: Vec<&str> = pair_props["action"]["enum"].as_array().expect("enum").iter().filter_map(Value::as_str).collect();
+    assert!(!pair_actions.contains(&"start") && pair_actions.contains(&"pair"));
     let guide = send_rpc(&mut writer, &mut reader, json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": { "uri": GUIDE_RESOURCE_URI } })).await;
     assert!(guide["result"]["contents"][0]["text"].as_str().expect("guide").contains("T2A_Assembly"));
     let prompt_res = send_rpc(&mut writer, &mut reader, json!({ "jsonrpc": "2.0", "id": 5, "method": "prompts/get", "params": { "name": "three2asset_authoring_guide", "arguments": { "subject": "cyber ranger" } } })).await;
@@ -109,8 +128,17 @@ async fn mcp_stdio_full_lifecycle_strict_jsonrpc_and_pairing_security() {
     assert!(mat_ceil["result"]["structuredContent"]["model"].as_str().expect("ceil").contains("root.rotation.x = Math.PI"));
     assert_ne!(mat_floor["result"]["structuredContent"]["sourceHash"], mat_wall["result"]["structuredContent"]["sourceHash"]);
 
-    let start_pair = call_tool(&mut writer, &mut reader, 13, "t2a_studio_pair", json!({ "action": "start", "permission": "inspect" })).await;
-    let code = start_pair["result"]["structuredContent"]["code"].as_str().expect("code").to_string();
+    let reject_start = call_tool(&mut writer, &mut reader, 13, "t2a_studio_pair", json!({ "action": "start", "permission": "Control" })).await;
+    let reject_start_plain = call_tool(&mut writer, &mut reader, 130, "t2a_studio_pair", json!({ "action": "start" })).await;
+    let reject_code = call_tool(&mut writer, &mut reader, 131, "t2a_studio_pair", json!({ "action": "pair", "code": "123456" })).await;
+    let reject_pcode = call_tool(&mut writer, &mut reader, 132, "t2a_studio_pair", json!({ "action": "pair", "pairingCode": "123456" })).await;
+    let reject_perm_field = call_tool(&mut writer, &mut reader, 133, "t2a_studio_pair", json!({ "action": "pair", "permission": "control", "nonce": "nonce-0001", "proofHex": "00".repeat(32) })).await;
+    for r in [&reject_start, &reject_start_plain, &reject_code, &reject_pcode, &reject_perm_field] { assert_eq!(r["result"]["isError"], true); }
+    assert!(reject_start["result"]["content"][0]["text"].as_str().expect("msg").contains("managed locally by Studio"));
+    assert!(reject_code["result"]["content"][0]["text"].as_str().expect("msg").contains("never send plaintext pairing code"));
+    assert_eq!((state.mcp_bridge.status().permission, state.mcp_bridge.status().has_pending_code), (BridgePermission::Inspect, false));
+
+    let code = state.mcp_bridge.start_pairing(BridgePermission::Inspect).code;
     assert_eq!(call_tool(&mut writer, &mut reader, 14, "t2a_studio_pair", json!({ "action": "pair", "role": "bridge", "nonce": "nonce-0001", "proofHex": "00".repeat(32) })).await["result"]["isError"], true);
     let nonce = "nonce-valid-001";
     let good_pair = call_tool(&mut writer, &mut reader, 15, "t2a_studio_pair", json!({ "action": "pair", "role": "bridge", "nonce": nonce, "proofHex": compute_role_proof(&code, BridgeRole::Bridge, nonce) })).await;
@@ -120,7 +148,7 @@ async fn mcp_stdio_full_lifecycle_strict_jsonrpc_and_pairing_security() {
     assert_eq!(call_tool(&mut writer, &mut reader, 16, "t2a_studio_pair", json!({ "action": "pair", "role": "bridge", "nonce": "nonce-replay-002", "proofHex": compute_role_proof(&code, BridgeRole::Bridge, "nonce-replay-002") })).await["result"]["isError"], true);
 
     assert_eq!(call_tool(&mut writer, &mut reader, 17, "t2a_studio_command", json!({ "action": "inspect" })).await["result"]["isError"], true);
-    assert_eq!(call_tool(&mut writer, &mut reader, 18, "t2a_studio_command", json!({ "sessionId": session_id, "action": "set_lighting", "payload": { "lighting": "golden-hour" } })).await["result"]["isError"], true);
+    assert_eq!(call_tool(&mut writer, &mut reader, 18, "t2a_studio_command", json!({ "sessionId": session_id, "action": "set_lighting", "payload": { "lighting": "golden-hour" }, "readonly": true })).await["result"]["isError"], true);
     assert_eq!(call_tool(&mut writer, &mut reader, 19, "t2a_studio_control", json!({ "sessionId": session_id, "action": "inspect" })).await["result"]["isError"], false);
 
     let reject_perm = call_tool(&mut writer, &mut reader, 20, "t2a_studio_pair", json!({ "action": "set_permission", "permission": "control" })).await;
@@ -129,9 +157,9 @@ async fn mcp_stdio_full_lifecycle_strict_jsonrpc_and_pairing_security() {
     assert!(reject_perm["result"]["content"][0]["text"].as_str().expect("msg").contains("managed locally by Studio"));
 
     state.mcp_bridge.set_permission(BridgePermission::Control);
-    state.mcp_bridge.set_studio_busy(true);
+    state.mcp_bridge.set_busy(true);
     assert_eq!(call_tool(&mut writer, &mut reader, 22, "t2a_studio_command", json!({ "sessionId": session_id, "action": "set_lighting", "payload": { "lighting": "night-neon" } })).await["result"]["isError"], true);
-    state.mcp_bridge.set_studio_busy(false);
+    state.mcp_bridge.set_busy(false);
     let edit_ok = call_tool(&mut writer, &mut reader, 23, "t2a_studio_command", json!({ "sessionId": session_id, "action": "set_lighting", "payload": { "lighting": "night-neon" } })).await;
     assert_eq!((edit_ok["result"]["isError"].as_bool(), edit_ok["result"]["structuredContent"]["journalLen"].as_u64()), (Some(false), Some(1)));
     let undo_ok = call_tool(&mut writer, &mut reader, 24, "t2a_studio_command", json!({ "sessionId": session_id, "action": "undo" })).await;
@@ -161,16 +189,22 @@ async fn mcp_flagship_nedo_outdir_turnaround_validation_and_translate_export() {
     assert!(nedo_dir.join("physics").join("tiny_nedo_webgpu.json").is_file());
     assert!(nedo_dir.join("physics").join("nedo_report.json").is_file());
 
+    let missing_dir = cfg.data_dir.join("missing_views");
     let views_dir = cfg.data_dir.join("views");
     let out_png = cfg.data_dir.join("turnaround_sheet.png");
+    assert_eq!(call_tool(&mut writer, &mut reader, 20, "t2a_render_turnaround", json!({ "viewsDir": missing_dir.to_string_lossy() })).await["result"]["isError"], true, "nonexistent viewsDir without outputPng must fail");
+    assert_eq!(call_tool(&mut writer, &mut reader, 21, "t2a_render_turnaround", json!({ "viewsDir": missing_dir.to_string_lossy(), "outputPng": out_png.to_string_lossy() })).await["result"]["isError"], true, "nonexistent viewsDir with outputPng must fail");
     std::fs::create_dir_all(&views_dir).expect("views dir");
+    assert_eq!(call_tool(&mut writer, &mut reader, 22, "t2a_render_turnaround", json!({ "viewsDir": views_dir.to_string_lossy() })).await["result"]["isError"], true, "empty viewsDir without outputPng must fail");
     let empty_sheet = call_tool(&mut writer, &mut reader, 2, "t2a_render_turnaround", json!({ "viewsDir": views_dir.to_string_lossy(), "outputPng": out_png.to_string_lossy() })).await;
-    assert_eq!(empty_sheet["result"]["isError"], true, "empty viewsDir must fail");
+    assert_eq!(empty_sheet["result"]["isError"], true, "empty viewsDir with outputPng must fail");
 
     let png = minimal_rgb_png(8, 8, [90, 140, 210]);
-    for name in ["view_00.png", "view_01.png", "view_02.png", "view_03.png", "head_00.png", "head_01.png", "head_02.png", "head_03.png"] {
-        std::fs::write(views_dir.join(name), &png).expect("write view");
-    }
+    for name in ["view_00.png", "view_01.png", "view_02.png", "view_03.png"] { std::fs::write(views_dir.join(name), &png).expect("write cardinal view"); }
+    let valid_no_out = call_tool(&mut writer, &mut reader, 23, "t2a_render_turnaround", json!({ "viewsDir": views_dir.to_string_lossy() })).await;
+    assert_eq!(valid_no_out["result"]["isError"], false);
+    assert_eq!(valid_no_out["result"]["structuredContent"]["capturedViews"].as_array().expect("views").len(), 4);
+    for name in ["head_00.png", "head_01.png", "head_02.png", "head_03.png"] { std::fs::write(views_dir.join(name), &png).expect("write head view"); }
     let sheet = call_tool(&mut writer, &mut reader, 3, "t2a_render_turnaround", json!({
         "viewsDir": views_dir.to_string_lossy(), "outputPng": out_png.to_string_lossy(),
         "heightCm": 170.0, "headRatio": 6.8, "boneCount": 104, "title": "MCP Sheet"
@@ -208,26 +242,53 @@ async fn mcp_http_loopback_routes_bruteforce_throttle_and_rfc4231_hmac() {
 
     let ch2 = bridge.start_pairing(BridgePermission::Control);
     let _paired = bridge.pair(PairRequest { role: BridgeRole::Bridge, nonce: "good-nonce-01".into(), proof_hex: compute_role_proof(&ch2.code, BridgeRole::Bridge, "good-nonce-01") }).expect("pair");
+    let ch3 = bridge.start_pairing(BridgePermission::Inspect);
+    assert!(matches!(bridge.pair(PairRequest { role: BridgeRole::Bridge, nonce: "good-nonce-01".into(), proof_hex: compute_role_proof(&ch3.code, BridgeRole::Bridge, "good-nonce-01") }), Err(BridgeError::InvalidNonce(_))));
+    let _paired2 = bridge.pair(PairRequest { role: BridgeRole::Bridge, nonce: "good-nonce-02".into(), proof_hex: compute_role_proof(&ch3.code, BridgeRole::Bridge, "good-nonce-02") }).expect("pair 2");
     let missing_sid = bridge.execute_command(BridgeCommandRequest { session_id: None, action: "inspect".into(), payload: Value::Null, readonly: Some(true) }).await.unwrap_err();
     assert_eq!(missing_sid, BridgeError::SessionMismatch);
 
     let cfg = temp_config("http");
     let data_dir = cfg.data_dir.clone();
     let srv = start_server(cfg).await.expect("start server");
-    let (status_code, deny_perm) = http_json_status(srv.addr, "POST", "/api/mcp/pair", Some(json!({ "action": "set_permission", "permission": "control" }))).await;
-    assert_eq!(status_code, 403);
-    assert!(deny_perm["error"]["message"].as_str().unwrap_or("").contains("managed locally by Studio"));
-    let (busy_code, _) = http_json_status(srv.addr, "POST", "/api/mcp/pair", Some(json!({ "action": "set_busy", "busy": true }))).await;
-    assert_eq!(busy_code, 403);
+    for forbidden_body in [
+        json!({ "action": "start" }),
+        json!({ "action": "start", "permission": "Control" }),
+        json!({ "permission": "Control" }),
+        json!({ "action": "set_permission", "permission": "control" }),
+        json!({ "action": "set_busy", "busy": true }),
+    ] {
+        let (st, resp) = http_json_status(srv.addr, "POST", "/api/mcp/pair", Some(forbidden_body)).await;
+        assert_eq!(st, 403);
+        assert!(resp.get("code").is_none());
+        assert!(resp["error"]["message"].as_str().unwrap_or("").contains("managed locally by Studio"));
+        assert_eq!((srv.state.mcp_bridge.status().permission, srv.state.mcp_bridge.status().has_pending_code), (BridgePermission::Inspect, false));
+    }
+    for code_body in [json!({ "action": "pair", "code": "123456" }), json!({ "code": "123456" }), json!({ "action": "pair", "pairingCode": "123456" })] {
+        let (st, resp) = http_json_status(srv.addr, "POST", "/api/mcp/pair", Some(code_body)).await;
+        assert_eq!(st, 400);
+        assert!(resp["error"]["message"].as_str().unwrap_or("").contains("never send plaintext pairing code"));
+    }
 
-    let (_, start) = http_json_status(srv.addr, "POST", "/api/mcp/pair", Some(json!({ "action": "start", "permission": "control" }))).await;
-    let code = start["code"].as_str().expect("code");
-    let (_, paired) = http_json_status(srv.addr, "POST", "/api/mcp/pair", Some(json!({ "action": "pair", "role": "bridge", "nonce": "http-nonce-0001", "proofHex": compute_role_proof(code, BridgeRole::Bridge, "http-nonce-0001") }))).await;
+    let inspect_ch = srv.state.mcp_bridge.start_pairing(BridgePermission::Inspect);
+    let (insp_st, insp_pair) = http_json_status(srv.addr, "POST", "/api/mcp/pair", Some(json!({ "action": "pair", "role": "bridge", "nonce": "http-inspect-01", "proofHex": compute_role_proof(&inspect_ch.code, BridgeRole::Bridge, "http-inspect-01") }))).await;
+    assert_eq!((insp_st, insp_pair["paired"].as_bool(), insp_pair["permission"].as_str()), (200, Some(true), Some("inspect")));
+    assert_eq!(insp_pair["studioProofHex"], compute_role_proof(&inspect_ch.code, BridgeRole::Studio, "http-inspect-01"));
+    let insp_sid = insp_pair["sessionId"].as_str().expect("inspect sid");
+    let (block_st, _) = http_json_status(srv.addr, "POST", "/api/mcp/command", Some(json!({ "sessionId": insp_sid, "action": "set_scene", "payload": { "activeScene": "blocked.js" } }))).await;
+    assert_eq!(block_st, 403);
+
+    let ctrl_ch = srv.state.mcp_bridge.start_pairing(BridgePermission::Control);
+    let (ctrl_st, paired) = http_json_status(srv.addr, "POST", "/api/mcp/pair", Some(json!({ "action": "pair", "role": "bridge", "nonce": "http-nonce-0001", "proofHex": compute_role_proof(&ctrl_ch.code, BridgeRole::Bridge, "http-nonce-0001") }))).await;
+    assert_eq!((ctrl_st, paired["permission"].as_str()), (200, Some("control")));
+    assert_eq!(paired["studioProofHex"], compute_role_proof(&ctrl_ch.code, BridgeRole::Studio, "http-nonce-0001"));
     let sid = paired["sessionId"].as_str().expect("sid");
     let (cmd_status, cmd) = http_json_status(srv.addr, "POST", "/api/mcp/command", Some(json!({ "sessionId": sid, "action": "set_scene", "payload": { "activeScene": "anime_hero.js" } }))).await;
     assert_eq!((cmd_status, cmd["ok"].as_bool(), cmd["journalLen"].as_u64()), (200, Some(true), Some(1)));
     let (no_sid_status, _) = http_json_status(srv.addr, "POST", "/api/mcp/command", Some(json!({ "action": "inspect" }))).await;
     assert_eq!(no_sid_status, 401);
+    let (disc_st, disc) = http_json_status(srv.addr, "POST", "/api/mcp/pair", Some(json!({ "action": "disconnect" }))).await;
+    assert_eq!((disc_st, disc["paired"].as_bool(), disc["permission"].as_str()), (200, Some(false), Some("inspect")));
     srv.shutdown();
     let _ = std::fs::remove_dir_all(&data_dir);
 }

@@ -4,7 +4,7 @@ use t2a_ir::{analyze_code_capabilities, build_recommended_options, design::{draf
 use t2a_runtime::{compose_turnaround_from_dir, run_flagship_pipeline, simulate_nedo_cloth, verify_glb_against_reference, write_nedo_drape_artifacts, FlagshipRunRequest, TurnaroundComposeRequest, VerifyGlbRequest};
 use t2a_types::{EngineTarget, JobEnqueueRequest, T2aError, T2aResult, TextureResolution};
 use tokio::{io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader}, net::TcpStream};
-use crate::mcp_bridge::{compute_role_proof, constant_time_eq, generate_uuid_v4, BridgeCommandRequest, BridgePermission, BridgeRole, PairRequest};
+use crate::mcp_bridge::{BridgeCommandRequest, BridgeRole, PairRequest};
 use crate::mcp_protocol::{get_mcp_prompt, mcp_prompt_definitions, mcp_resource_definitions, mcp_tool_definitions, read_mcp_resource, JsonRpcRequest, JsonRpcResponse, McpToolCallResult, ERR_INVALID_PARAMS, ERR_INVALID_REQUEST, ERR_METHOD_NOT_FOUND, ERR_PARSE, JSONRPC_VERSION, MCP_PROTOCOL_VERSION, MCP_SERVER_NAME};
 use crate::server::{AppState, ServerConfig};
 
@@ -15,11 +15,16 @@ pub async fn run_mcp_stdio(config: ServerConfig) -> T2aResult<()> {
 fn parse_strict_jsonrpc(raw: &str) -> Result<JsonRpcRequest, Box<JsonRpcResponse>> {
     let val: Value = serde_json::from_str(raw).map_err(|err| Box::new(JsonRpcResponse::err(Value::Null, ERR_PARSE, format!("parse error: {err}"), None)))?;
     let Some(obj) = val.as_object() else { return Err(Box::new(JsonRpcResponse::err(Value::Null, ERR_INVALID_REQUEST, "invalid JSON-RPC request: expected object", None))); };
-    let err_id = obj.get("id").cloned().unwrap_or(Value::Null);
+    let id_opt = match obj.get("id") {
+        None => None,
+        Some(v @ (Value::String(_) | Value::Number(_) | Value::Null)) => Some(v.clone()),
+        Some(_) => return Err(Box::new(JsonRpcResponse::err(Value::Null, ERR_INVALID_REQUEST, "invalid JSON-RPC request: id must be a string, number, or null", None))),
+    };
+    let err_id = id_opt.clone().unwrap_or(Value::Null);
     if obj.get("jsonrpc").and_then(Value::as_str) != Some(JSONRPC_VERSION) { return Err(Box::new(JsonRpcResponse::err(err_id, ERR_INVALID_REQUEST, "invalid JSON-RPC request: jsonrpc must be '2.0'", None))); }
     let Some(method) = obj.get("method").and_then(Value::as_str).filter(|m| !m.trim().is_empty()) else { return Err(Box::new(JsonRpcResponse::err(err_id, ERR_INVALID_REQUEST, "invalid JSON-RPC request: method must be a non-empty string", None))); };
-    if let Some(p) = obj.get("params") { if !(p.is_object() || p.is_array() || p.is_null()) { return Err(Box::new(JsonRpcResponse::err(err_id, ERR_INVALID_REQUEST, "invalid JSON-RPC request: params must be an object or array", None))); } }
-    Ok(JsonRpcRequest { jsonrpc: JSONRPC_VERSION.into(), id: obj.get("id").cloned(), method: method.into(), params: obj.get("params").cloned() })
+    if let Some(p) = obj.get("params") { if !(p.is_object() || p.is_array()) { return Err(Box::new(JsonRpcResponse::err(err_id, ERR_INVALID_REQUEST, "invalid JSON-RPC request: params must be an object or array", None))); } }
+    Ok(JsonRpcRequest { jsonrpc: JSONRPC_VERSION.into(), id: id_opt, method: method.into(), params: obj.get("params").cloned() })
 }
 pub async fn run_mcp_stdio_io<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(state: Arc<AppState>, mut reader: R, mut writer: W) -> T2aResult<()> {
     let mut line = String::new();
@@ -37,8 +42,10 @@ pub async fn run_mcp_stdio_io<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(st
     Ok(())
 }
 pub async fn handle_rpc_request(state: &Arc<AppState>, req: JsonRpcRequest) -> Option<JsonRpcResponse> {
+    if matches!(req.id, Some(Value::Bool(_) | Value::Array(_) | Value::Object(_))) { return Some(JsonRpcResponse::err(Value::Null, ERR_INVALID_REQUEST, "id must be a string, number, or null", None)); }
     if req.jsonrpc != JSONRPC_VERSION { return Some(JsonRpcResponse::err(req.id.unwrap_or(Value::Null), ERR_INVALID_REQUEST, "jsonrpc must be '2.0'", None)); }
     if req.method.trim().is_empty() { return Some(JsonRpcResponse::err(req.id.unwrap_or(Value::Null), ERR_INVALID_REQUEST, "method must be a non-empty string", None)); }
+    if req.params.as_ref().is_some_and(|p| !(p.is_object() || p.is_array())) { return Some(JsonRpcResponse::err(req.id.unwrap_or(Value::Null), ERR_INVALID_REQUEST, "params must be an object or array", None)); }
     if req.id.is_none() || req.method == "notifications/initialized" { return None; }
     let (id, params) = (req.id.unwrap_or(Value::Null), req.params.unwrap_or(Value::Null));
     let resp = match req.method.as_str() {
@@ -172,6 +179,23 @@ fn tool_generate_material_3d(args: &Value) -> Result<Value, String> {
     let (analysis, source_hash) = (analyze_code_capabilities(&model, "material_3d.js").map_err(|e| e.to_string())?, hash_source_code(&model, "material_3d.js").map_err(|e| e.to_string())?);
     Ok(json!({ "preset": preset, "orientation": orientation, "spec": design.spec, "summary": design.summary, "layers": ["T2A_Layer_Base", "T2A_Layer_Mid", "T2A_Layer_Top"], "concept": concept, "model": model, "sourceCode": model, "sourceHash": source_hash, "analysis": analysis }))
 }
+fn validate_turnaround_views_dir(views_dir: &Path) -> Result<Vec<String>, String> {
+    if !views_dir.is_dir() { return Err(format!("turnaround viewsDir does not exist or is not a directory: {}", views_dir.display())); }
+    let roots = [views_dir.join("lit"), views_dir.to_path_buf()];
+    let slots = [
+        ["view_00.png", "front.png", "ortho_front.png"], ["view_01.png", "back.png", "ortho_back.png"],
+        ["view_02.png", "left.png", "ortho_left.png"], ["view_03.png", "right.png", "ortho_right.png"],
+    ];
+    let mut found = Vec::with_capacity(4);
+    for names in slots {
+        let Some(path) = roots.iter().flat_map(|r| names.iter().map(move |n| r.join(n))).find(|p| p.is_file()) else { continue; };
+        let bytes = std::fs::read(&path).map_err(|e| format!("unreadable turnaround view {}: {e}", path.display()))?;
+        if bytes.len() < 33 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") { return Err(format!("invalid PNG turnaround view: {}", path.display())); }
+        found.push(path.to_string_lossy().into_owned());
+    }
+    if found.len() < 4 { return Err(format!("turnaround requires 4 cardinal PNG views (view_00.png..view_03.png) in {}, found {}", views_dir.display(), found.len())); }
+    Ok(found)
+}
 async fn tool_render_turnaround(state: &Arc<AppState>, args: &Value) -> Result<Value, String> {
     let height_cm = args.get("heightCm").and_then(Value::as_f64).unwrap_or(168.0).clamp(50.0, 300.0);
     let head_ratio = args.get("headRatio").and_then(Value::as_f64).unwrap_or(6.55).clamp(2.0, 10.0);
@@ -188,10 +212,16 @@ async fn tool_render_turnaround(state: &Arc<AppState>, args: &Value) -> Result<V
     } else if let Some(src) = args.get("sourceCode").and_then(Value::as_str) {
         analyze_code_capabilities(src, "turnaround.js").map_err(|e| e.to_string())?;
     }
+    let validated_views_dir = if let Some(raw_vd) = args.get("viewsDir") {
+        let vd = raw_vd.as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or("viewsDir must be a non-empty directory path")?;
+        let valid_paths = validate_turnaround_views_dir(Path::new(vd))?;
+        if captured_views.is_empty() { captured_views = valid_paths; }
+        Some(PathBuf::from(vd))
+    } else { None };
     let mut payload = json!({ "title": title, "heightCm": height_cm, "headRatio": head_ratio, "headTicksMm": [0, (head_mm * 171.0 / 257.0).round(), head_mm.round()], "views": ["OrthoFront", "OrthoLeft", "OrthoRight", "OrthoBack"], "landmarks": landmarks, "capturedViews": captured_views });
-    if let (Some(vd), Some(out_png)) = (args.get("viewsDir").and_then(Value::as_str), args.get("outputPng").and_then(Value::as_str)) {
+    if let (Some(vd), Some(out_png)) = (validated_views_dir, args.get("outputPng").and_then(Value::as_str)) {
         let res = compose_turnaround_from_dir(&TurnaroundComposeRequest {
-            views_dir: PathBuf::from(vd), output_png: PathBuf::from(out_png), title: title.into(), height_cm, head_ratio,
+            views_dir: vd, output_png: PathBuf::from(out_png), title: title.into(), height_cm, head_ratio,
             triangle_count: args.get("triangleCount").and_then(Value::as_u64).unwrap_or(0) as u32,
             bone_count: args.get("boneCount").and_then(Value::as_u64).unwrap_or(0) as u32, palette: Vec::new(),
         }).map_err(|e| e.to_string())?;
@@ -283,38 +313,39 @@ async fn forward_studio_tcp(addr: &str, tool: &str, args: &Value) -> Result<Valu
     Ok(resp.get("result").cloned().unwrap_or(resp))
 }
 async fn tool_studio_pair(state: &Arc<AppState>, args: &Value) -> Result<Value, String> {
-    let action = args.get("action").and_then(Value::as_str).unwrap_or("status");
-    if matches!(action, "set_permission" | "set_busy") { return Err("permission and busy state are managed locally by Studio".into()); }
+    let obj = args.as_object().ok_or("t2a_studio_pair arguments must be a JSON object")?;
+    if obj.contains_key("code") || obj.contains_key("pairingCode") || obj.contains_key("pairing_code") {
+        return Err("never send plaintext pairing code over MCP; compute proofHex locally using HMAC-SHA256".into());
+    }
+    let action = match obj.get("action") {
+        Some(Value::String(s)) => s.as_str(),
+        Some(_) => return Err("action must be a string".into()),
+        None => "status",
+    };
+    if obj.contains_key("permission") || obj.contains_key("busy") || matches!(action, "start" | "set_permission" | "set_busy") {
+        return Err("pairing challenge issuance, permission, and busy state are managed locally by Studio".into());
+    }
     if let Some(addr) = native_studio_tcp_addr() {
         return match action {
             "pair" => {
-                let proof = args.get("proofHex").and_then(Value::as_str).filter(|s| !s.trim().is_empty());
-                let code = args.get("code").and_then(Value::as_str).filter(|s| !s.trim().is_empty());
-                if let Some(proof_hex) = proof {
-                    let nonce = args.get("nonce").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).ok_or("nonce is required with proofHex")?;
-                    forward_studio_tcp(&addr, "t2a_studio_pair", &json!({ "action": "pair", "nonce": nonce, "proofHex": proof_hex })).await
-                } else if let Some(secret) = code {
-                    let nonce = generate_uuid_v4();
-                    let proof_hex = compute_role_proof(secret, BridgeRole::Bridge, &nonce);
-                    let res = forward_studio_tcp(&addr, "t2a_studio_pair", &json!({ "action": "pair", "nonce": nonce, "proofHex": proof_hex })).await?;
-                    let expected = compute_role_proof(secret, BridgeRole::Studio, &nonce);
-                    let got = res.get("studioProofHex").and_then(Value::as_str).ok_or("Studio response missing studioProofHex")?;
-                    if !constant_time_eq(expected.as_bytes(), got.trim().to_ascii_lowercase().as_bytes()) { return Err("Studio mutual HMAC-SHA256 studioProofHex verification failed".into()); }
-                    Ok(res)
-                } else { Err("code or nonce+proofHex is required for pair".into()) }
+                let nonce = obj.get("nonce").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("nonce is required")?;
+                let proof_hex = obj.get("proofHex").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("proofHex is required")?;
+                forward_studio_tcp(&addr, "t2a_studio_pair", &json!({ "action": "pair", "nonce": nonce, "proofHex": proof_hex })).await
             }
-            "start" | "status" | "disconnect" => forward_studio_tcp(&addr, "t2a_studio_pair", args).await,
+            "status" | "disconnect" => forward_studio_tcp(&addr, "t2a_studio_pair", &json!({ "action": action })).await,
             other => Err(format!("unsupported pair action '{other}'")),
         };
     }
-    let parse_perm = |v: Option<&Value>| v.and_then(|x| serde_json::from_value::<BridgePermission>(x.clone()).ok());
     let val = match action {
-        "start" => serde_json::to_value(state.mcp_bridge.start_pairing(parse_perm(args.get("permission")).unwrap_or(BridgePermission::Inspect))),
-        "pair" => serde_json::to_value(state.mcp_bridge.pair(PairRequest {
-            role: args.get("role").and_then(|v| serde_json::from_value::<BridgeRole>(v.clone()).ok()).unwrap_or(BridgeRole::Bridge),
-            nonce: args.get("nonce").and_then(Value::as_str).ok_or("nonce is required")?.into(),
-            proof_hex: args.get("proofHex").and_then(Value::as_str).ok_or("proofHex is required")?.into(),
-        }).map_err(|e| e.to_string())?),
+        "pair" => {
+            let role = match obj.get("role") {
+                Some(v) => serde_json::from_value::<BridgeRole>(v.clone()).map_err(|_| "invalid role; expected 'bridge' or 'studio'")?,
+                None => BridgeRole::Bridge,
+            };
+            let nonce = obj.get("nonce").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("nonce is required")?;
+            let proof_hex = obj.get("proofHex").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("proofHex is required")?;
+            serde_json::to_value(state.mcp_bridge.pair(PairRequest { role, nonce: nonce.into(), proof_hex: proof_hex.into() }).map_err(|e| e.to_string())?)
+        }
         "disconnect" => serde_json::to_value(state.mcp_bridge.disconnect()),
         "status" => serde_json::to_value(state.mcp_bridge.status()),
         other => return Err(format!("unsupported pair action '{other}'")),

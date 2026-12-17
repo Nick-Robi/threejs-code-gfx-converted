@@ -201,7 +201,8 @@ pub fn write_vrm1_glb(
         return Err(T2aError::Validation("VRM 1.0 forbids EXT_meshopt_compression; never run gltfpack on VRM inputs".into()));
     }
     let mut bin: Vec<u8> = chunks.bin.unwrap_or(&[]).to_vec();
-    synthesize_vrm_face_morphs(&mut root, &mut bin).map_err(T2aError::Export)?;
+    let doc = gltf::Gltf::from_slice(chunks.json).map_err(|e| T2aError::Validation(e.to_string()))?;
+    synthesize_vrm_face_morphs(&mut root, &mut bin, &doc).map_err(T2aError::Export)?;
     let nodes = root.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default();
     let (exact, norm) = build_node_lookup(&nodes);
 
@@ -279,9 +280,32 @@ pub fn write_vrm1_glb(
     Ok(VrmExportOutput { bytes, report })
 }
 
+fn validate_morph_bounds(doc: &gltf::Gltf) -> Result<(), String> {
+    for prim in doc.meshes().flat_map(|m| m.primitives()) {
+        let reader = prim.reader(|_| doc.blob.as_deref());
+        for (target, (delta, _, _)) in prim.morph_targets().zip(reader.read_morph_targets()) {
+            let Some(acc) = target.positions() else { continue };
+            let delta = delta.ok_or("unreadable morph POSITION")?;
+            if delta.len() != prim.get(&gltf::Semantic::Positions).ok_or("missing POSITION")?.count() {
+                return Err("morph vertex count mismatch".into());
+            }
+            let (mut lo, mut hi) = (glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY);
+            for v in delta.map(glam::Vec3::from_array) {
+                if !v.is_finite() { return Err("non-finite morph POSITION".into()); }
+                lo = lo.min(v); hi = hi.max(v);
+            }
+            for (bound, expected) in [(acc.min(), lo), (acc.max(), hi)] {
+                let value = bound.and_then(|v| serde_json::from_value::<[f32; 3]>(v).ok());
+                if value != Some(expected.to_array()) { return Err(format!("morph POSITION {} has incorrect bounds", acc.index())); }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_vrm1_glb(bytes: &[u8]) -> Result<VrmValidationReport, String> {
     let chunks = parse_glb_chunks(bytes)?;
-    gltf::Gltf::from_slice(bytes).map_err(|e| format!("gltf::Gltf::from_slice failed: {e}"))?;
+    let doc = gltf::Gltf::from_slice(bytes).map_err(|e| format!("gltf::Gltf::from_slice failed: {e}"))?;
     let root: Value = serde_json::from_slice(chunks.json).map_err(|e| format!("invalid JSON chunk: {e}"))?;
     let mut issues = Vec::new();
     let has_meshopt = contains_meshopt(&root);
@@ -340,6 +364,7 @@ pub fn validate_vrm1_glb(bytes: &[u8]) -> Result<VrmValidationReport, String> {
         mats.iter().filter(|m| m.get("extensions").and_then(|e| e.get("VRMC_materials_mtoon")).and_then(|mt| mt.get("specVersion")).and_then(Value::as_str) == Some("1.0")).count()
     }).unwrap_or(0);
     validate_vrm_expressions_and_mtoon(&root, node_count, &mut issues);
+    validate_morph_bounds(&doc)?;
     let has_t2a_physics = exts.and_then(|e| e.get("T2A_physics")).is_some();
 
     if !issues.is_empty() { return Err(issues.join("; ")); }

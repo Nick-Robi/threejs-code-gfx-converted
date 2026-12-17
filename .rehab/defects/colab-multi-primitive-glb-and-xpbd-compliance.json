@@ -1,0 +1,20 @@
+{
+  "root_cause": "colab_nedo_and_turnaround_sweep.py stopped after the first matching garment mesh (extracting 840 instead of 1680 slacks particles or selecting cape) and performed PBD projection without XPBD compliance or accumulated Lagrange multipliers.",
+  "prevention": "Prioritize T2A_Part_Bottom garments, merge all matching primitives with offset indices across nested transforms, implement true XPBD with per-constraint lambdas and alpha_tilde = compliance / dt_sub^2, and gate via --self-test.",
+  "scope": "Audited GLB garment extraction, packing/unpacking, and solver steps in scripts/colab_nedo_and_turnaround_sweep.py plus live Colab Tesla T4 CUDA runs.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "scripts/colab_nedo_and_turnaround_sweep.py",
+    "scripts/test_colab_nedo_sweep.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_colab_nedo_sweep.py",
+    "command": "python -IB -m unittest discover -s scripts -p \"test_colab_nedo_sweep.py\" -v",
+    "failure": "Extractor yielded 840 particles (slacksL only) or cape on anime_swapped, and solver lacked XPBD compliance and accumulated lambda terms.",
+    "success": "Exit 0; extracts 1408 Vanguard skirt and 1680 slacksL+slacksR particles, verifies monotonic XPBD compliance, and passed live Colab T4 CUDA runs (0 penetrations, 0.251% and 0.336% max stretch).",
+    "mutation": "Restoring first-mesh-only extraction failed at 840 particles and removing accumulated lambda failed the analytical XPBD check.",
+    "sha256": "7015f398699c3075dfee7d22b45e730e00de75517d1c62948fc2d9e31fad7050"
+  }
+}

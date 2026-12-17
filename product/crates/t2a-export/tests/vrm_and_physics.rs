@@ -13,7 +13,6 @@ use t2a_types::{
     PivotNormalization, SkeletonExtractionMethod, SkeletonIr, SkeletonNodeIr, SkeletonNodeKind, TinyNedoCollider,
     TinyNedoWebGpuPayload, TransformTrs, UpAxis, VrmMtoonProfile, SCHEMA_VERSION,
 };
-
 fn make_mat(id: &str, name: &str, px: [u8; 4]) -> EncodedMaterialTextures {
     let enc = |rgba: [u8; 4]| { let mut b = Cursor::new(Vec::new()); RgbaImage::from_pixel(4, 4, Rgba(rgba)).write_to(&mut b, ImageFormat::Png).unwrap(); b.into_inner() };
     let textures = BTreeMap::from([(BakeChannelKind::BaseColor, enc(px)), (BakeChannelKind::Normal, enc([128, 128, 255, 255])), (BakeChannelKind::Orm, enc([255, 160, 0, 255]))]);
@@ -29,7 +28,6 @@ fn make_mat(id: &str, name: &str, px: [u8; 4]) -> EncodedMaterialTextures {
         textures_by_channel: textures, max_emissive_channel: 0.0, emissive_strength: 1.0, coverage_ratio: 1.0, dispersion: None,
     }
 }
-
 fn make_submesh(id: &str, name: &str, node_id: &str, mat_id: &str, y0: f32) -> ConditionedSubmeshData {
     ConditionedSubmeshData {
         id: id.into(), name: name.into(), source_node_id: node_id.into(), material_id: mat_id.into(),
@@ -43,7 +41,6 @@ fn make_submesh(id: &str, name: &str, node_id: &str, mat_id: &str, y0: f32) -> C
         skin_bone_node_ids: vec!["hips".into()], skin_inverse_bind_matrices: None,
     }
 }
-
 fn make_skel_node(id: &str, name: &str, parent: Option<&str>, kind: SkeletonNodeKind, local: TransformTrs, wm: Mat4, meshes: Vec<String>) -> SkeletonNodeIr {
     let (s, r, t) = wm.to_scale_rotation_translation();
     let wt = TransformTrs { position: t.to_array(), rotation: r.normalize().to_array(), scale: s.to_array() };
@@ -53,7 +50,6 @@ fn make_skel_node(id: &str, name: &str, parent: Option<&str>, kind: SkeletonNode
         pivot_origin: t.to_array(), mesh_ids: meshes, primitive_spine_id: None, determinant: wm.determinant(), negative_scale: wm.determinant() < 0.0,
     }
 }
-
 fn build_humanoid_nodes() -> Vec<SkeletonNodeIr> {
     let mut names: Vec<&str> = VRM1_HUMANOID_BONES.to_vec();
     names.extend(["HairBack_0", "HairBack_1", "HairLeft_0", "HairLeft_1", "SkirtBack_0", "SkirtBack_1", "ChestJiggle_L", "ChestJiggle_R"]);
@@ -64,7 +60,6 @@ fn build_humanoid_nodes() -> Vec<SkeletonNodeIr> {
         make_skel_node(b, b, parent, SkeletonNodeKind::BoneHint, local, Mat4::from_translation(Vec3::new(0.0, y, 0.0)), Vec::new())
     }).collect()
 }
-
 fn make_skeleton_ir(root_id: &str, nodes: Vec<SkeletonNodeIr>) -> SkeletonIr {
     SkeletonIr {
         schema_version: SCHEMA_VERSION.into(), root_node_id: root_id.into(), extraction_method: SkeletonExtractionMethod::Hybrid,
@@ -75,7 +70,6 @@ fn make_skeleton_ir(root_id: &str, nodes: Vec<SkeletonNodeIr>) -> SkeletonIr {
         nodes, primitive_spines: Vec::new(), curve_skeleton_joints: Vec::new(), symmetry_pairs: Vec::new(),
     }
 }
-
 fn build_full_humanoid_canonical_glb() -> Vec<u8> {
     let skel = make_skeleton_ir("hips", build_humanoid_nodes());
     let submeshes = vec![
@@ -93,26 +87,16 @@ fn build_full_humanoid_canonical_glb() -> Vec<u8> {
         generator: Some("Three2Asset/Test"), include_source_uv: false,
     }).expect("canonical GLB generation").bytes
 }
-
 fn extract_json_chunk(glb: &[u8]) -> Value {
     let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
     serde_json::from_slice(&glb[20..20 + json_len]).expect("parse GLB JSON")
 }
-
 fn repack_glb_with_json(glb: &[u8], root: &Value) -> Vec<u8> {
-    let old_jlen = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
-    let bin_tail = &glb[20 + old_jlen..];
-    let mut jb = serde_json::to_vec(root).unwrap();
-    jb.resize(jb.len() + ((4 - (jb.len() % 4)) % 4), 0x20);
-    let total = 20 + jb.len() + bin_tail.len();
-    let mut out = Vec::with_capacity(total);
-    out.extend_from_slice(b"glTF"); out.extend_from_slice(&2u32.to_le_bytes()); out.extend_from_slice(&(total as u32).to_le_bytes());
-    out.extend_from_slice(&(jb.len() as u32).to_le_bytes()); out.extend_from_slice(b"JSON"); out.extend_from_slice(&jb); out.extend_from_slice(bin_tail);
-    out
+    let mut doc = gltf::binary::Glb::from_slice(glb).unwrap();
+    doc.json = serde_json::to_vec(root).unwrap().into();
+    doc.to_vec().unwrap()
 }
-
 fn count_mesh_descendants(node: gltf::Node<'_>) -> usize { usize::from(node.mesh().is_some()) + node.children().map(count_mesh_descendants).sum::<usize>() }
-
 fn collect_world_matrices(node: gltf::Node<'_>, parent: Mat4, out: &mut HashMap<String, Mat4>) {
     let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
     if let Some(n) = node.name() { out.insert(n.to_string(), world); }
@@ -130,13 +114,11 @@ fn vrm1_writer_emits_valid_vrm_with_humanoid_springs_mtoon_and_t2a_physics() {
     let json_len = u32::from_le_bytes(out.bytes[12..16].try_into().unwrap()) as usize;
     assert_eq!(json_len % 4, 0);
     assert!(out.bytes[20..20 + json_len].iter().rev().take_while(|&&b| b == 0x20).count() < 4);
-
     let parsed = gltf::Gltf::from_slice(&out.bytes).expect("gltf::Gltf::from_slice must parse .vrm");
     assert!(parsed.nodes().count() >= VRM1_HUMANOID_BONES.len());
     let report = validate_vrm1_glb(&out.bytes).expect("validate_vrm1_glb must pass");
     assert!(report.valid && report.spec_version == "1.0" && report.required_bones_present && report.has_t2a_physics && !report.has_meshopt_compression);
     assert_eq!((report.humanoid_bone_count, report.spring_chain_count, report.spring_joint_count, report.collider_count, report.mtoon_material_count), (VRM1_HUMANOID_BONES.len(), 4, 8, 5, 3));
-
     let root = extract_json_chunk(&out.bytes);
     let nodes = root["nodes"].as_array().unwrap();
     let hb = root["extensions"]["VRMC_vrm"]["humanoid"]["humanBones"].as_object().unwrap();
@@ -162,28 +144,18 @@ fn vrm1_rejects_meshopt_corrupt_expressions_and_mtoon_collapse() {
     let mut meshopt = extract_json_chunk(&canonical);
     meshopt["extensionsUsed"] = json!(["EXT_meshopt_compression"]);
     assert!(write_vrm1_glb(&repack_glb_with_json(&canonical, &meshopt), &physics, &physics.mtoon_profiles, &meta).is_err());
-
     let valid = write_vrm1_glb(&canonical, &physics, &physics.mtoon_profiles, &meta).unwrap();
-    let mut poisoned = extract_json_chunk(&valid.bytes);
-    poisoned["extensionsUsed"].as_array_mut().unwrap().push(json!("EXT_meshopt_compression"));
-    assert!(validate_vrm1_glb(&repack_glb_with_json(&valid.bytes, &poisoned)).is_err());
-
-    let mut bad_idx = extract_json_chunk(&valid.bytes);
-    bad_idx["extensions"]["VRMC_vrm"]["humanoid"]["humanBones"]["hips"]["node"] = json!(99999);
-    assert!(validate_vrm1_glb(&repack_glb_with_json(&valid.bytes, &bad_idx)).is_err());
-
-    let mut empty_binds = extract_json_chunk(&valid.bytes);
-    empty_binds["extensions"]["VRMC_vrm"]["expressions"]["preset"]["angry"] = json!({ "isBinary": false, "morphTargetBinds": [] });
-    assert!(validate_vrm1_glb(&repack_glb_with_json(&valid.bytes, &empty_binds)).is_err());
-
-    let mut bad_target = extract_json_chunk(&valid.bytes);
-    bad_target["extensions"]["VRMC_vrm"]["expressions"]["preset"]["blink"]["morphTargetBinds"][0]["index"] = json!(999);
-    assert!(validate_vrm1_glb(&repack_glb_with_json(&valid.bytes, &bad_target)).is_err());
-
-    let mut bad_node = extract_json_chunk(&valid.bytes);
-    bad_node["extensions"]["VRMC_vrm"]["expressions"]["preset"]["blink"]["morphTargetBinds"][0]["node"] = json!(9999);
-    assert!(validate_vrm1_glb(&repack_glb_with_json(&valid.bytes, &bad_node)).is_err());
-
+    let reject = |edit: fn(&mut Value)| {
+        let mut root = extract_json_chunk(&valid.bytes);
+        edit(&mut root);
+        assert!(validate_vrm1_glb(&repack_glb_with_json(&valid.bytes, &root)).is_err());
+    };
+    reject(|r| r["extensionsUsed"].as_array_mut().unwrap().push(json!("EXT_meshopt_compression")));
+    reject(|r| r["extensions"]["VRMC_vrm"]["humanoid"]["humanBones"]["hips"]["node"] = json!(99999));
+    reject(|r| r["extensions"]["VRMC_vrm"]["expressions"]["preset"]["angry"] = json!({"isBinary":false, "morphTargetBinds":[]}));
+    reject(|r| r["extensions"]["VRMC_vrm"]["expressions"]["preset"]["blink"]["morphTargetBinds"][0]["index"] = json!(999));
+    reject(|r| r["extensions"]["VRMC_vrm"]["expressions"]["preset"]["blink"]["morphTargetBinds"][0]["node"] = json!(9999));
+    reject(|r| { let i = r["meshes"][0]["primitives"][0]["targets"][0]["POSITION"].as_u64().unwrap() as usize; r["accessors"][i]["max"][1] = json!(1.0); });
     let mut collapsed = extract_json_chunk(&valid.bytes);
     let m0 = collapsed["materials"][0]["extensions"]["VRMC_materials_mtoon"].clone();
     for m in collapsed["materials"].as_array_mut().unwrap() { m["extensions"]["VRMC_materials_mtoon"] = m0.clone(); }
@@ -221,7 +193,6 @@ fn glb_writer_preserves_t2a_part_hierarchy_and_embed_t2a_physics() {
         asset_name: "FlagshipHero", submeshes: &submeshes, materials: &materials, skeleton: &skel,
         generator: Some("Three2Asset/Test"), include_source_uv: false,
     }).expect("write_canonical_glb with T2A_Part_* hierarchy");
-
     let doc = gltf::Gltf::from_slice(&glb.bytes).expect("parse canonical GLB");
     let mut world_by_name = HashMap::new();
     for s in doc.scenes() { for n in s.nodes() { collect_world_matrices(n, Mat4::IDENTITY, &mut world_by_name); } }
@@ -230,13 +201,11 @@ fn glb_writer_preserves_t2a_part_hierarchy_and_embed_t2a_physics() {
     }
     let hair_mesh_node = doc.nodes().find(|n| n.mesh().is_some() && n.name().is_some_and(|s| s.starts_with("Scalp"))).unwrap();
     assert!(world_by_name[hair_mesh_node.name().unwrap()].abs_diff_eq(Mat4::IDENTITY, 1e-4));
-
     let physics = CharacterPhysicsIr::default_anime_humanoid();
     let phys_glb = embed_t2a_physics_glb(&glb.bytes, &physics).expect("embed_t2a_physics_glb");
     let phys_json = extract_json_chunk(&phys_glb);
     assert!(phys_json["extensionsUsed"].as_array().unwrap().iter().any(|v| v == "T2A_physics"));
     assert!(phys_json["extensions"]["T2A_physics"]["springs"].as_array().unwrap().len() >= 4);
-
     let vrm = write_vrm1_glb(&glb.bytes, &physics, &physics.mtoon_profiles, &VrmMetadata::default()).expect("VRM from hierarchy");
     let vrm_doc = gltf::Gltf::from_slice(&vrm.bytes).unwrap();
     for part in ["T2A_Part_Body", "T2A_Part_Hair", "T2A_Part_Headwear", "T2A_Part_Bottom"] {
@@ -269,7 +238,6 @@ fn vrm1_mtoon_matches_sanitized_names_and_omits_presets_without_face() {
     assert!(s_skin[0] > s_skin[2] && s_skin != s_fab1 && s_hair != s_skin && s_hair != s_fab1 && s_fab2 != s_fab1 && s_metal != s_fab1);
     assert_eq!(mats[4]["extensions"]["VRMC_materials_mtoon"]["outlineWidthMode"].as_str(), Some("none"));
     assert_eq!(mats[4]["extensions"]["VRMC_materials_mtoon"]["outlineWidthFactor"].as_f64(), Some(0.0));
-
     let box_glb = write_canonical_glb(&CanonicalGlbInput { asset_name: "MetalCrate", submeshes: &[make_submesh("b", "CrateMesh", "hips", "mb", 0.0)], materials: &[make_mat("mb", "metal#888888", [136, 136, 136, 255])], skeleton: &skel, generator: None, include_source_uv: false }).unwrap();
     let no_face_vrm = write_vrm1_glb(&box_glb.bytes, &physics, &profiles, &VrmMetadata::default()).expect("no-face VRM valid");
     assert!(extract_json_chunk(&no_face_vrm.bytes)["extensions"]["VRMC_vrm"]["expressions"]["preset"].as_object().unwrap().is_empty());
@@ -280,13 +248,13 @@ fn physics_scripts_verify_unity_godot_ue5_python_and_web_node() {
     let physics = CharacterPhysicsIr::default_anime_humanoid();
     let payload = TinyNedoWebGpuPayload {
         version: "1.0.0".into(), mesh_name: "Skirt_Pleated".into(), particle_count: 2, vertex_to_particle: vec![0, 1],
+        garment_meshes: vec!["Skirt_Pleated".into()], rest_particles: vec![[0.0, 0.9, 0.15], [0.0, 0.6, 0.22]],
         particles: vec![[0.0, 0.9, 0.15], [0.0, 0.6, 0.22]], welded_seams: Vec::new(), stretch_edges: vec![[0, 1]],
         rest_edge_lengths: vec![0.308], bend_pairs: Vec::new(), pins: vec![0],
         fabric_params: physics.cloth_specs[0].fabric.params(), clearance_m: 0.004, iterations: 6,
         colliders: vec![TinyNedoCollider { name: "Col_Hips".into(), shape: ColliderShapeKind::Capsule, point_a: [0.0, 0.92, 0.0], point_b: [0.0, 0.78, 0.0], radius: 0.125 }],
     };
     let bundle = render_physics_script_bundle("AnimeVanguard", &physics, &physics.wardrobe, Some(&payload)).unwrap();
-
     assert!(bundle.unity_physics_setup_cs.contains("RestLocalRotation") && bundle.unity_physics_setup_cs.contains("RestWorldDir"));
     assert!(bundle.unity_physics_setup_cs.contains("Quaternion.FromToRotation(restDir,") && bundle.unity_physics_setup_cs.contains("* restWorldRot"));
     assert!(!bundle.unity_physics_setup_cs.contains("* s.Bone.rotation"));
@@ -294,76 +262,119 @@ fn physics_scripts_verify_unity_godot_ue5_python_and_web_node() {
     assert!(bundle.godot_physics_setup_gd.contains("get_bone_rest") && bundle.godot_physics_setup_gd.contains("_project_colliders"));
     assert!(bundle.godot_physics_setup_gd.contains("_skeleton.set_bone_pose_rotation(bone_idx,"));
     assert!(bundle.godot_physics_setup_gd.contains("func set_wardrobe_zone_visible") && bundle.godot_physics_setup_gd.contains("MeshInstance3D"));
-
     let out_dir = std::env::temp_dir().join(format!("t2a_physics_b06_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out_dir);
     assert_eq!(write_physics_script_bundle(&out_dir, &bundle).unwrap().len(), 6);
-
     let py_check = r#"import importlib.util, sys
 spec = importlib.util.spec_from_file_location("t2a_ue5", sys.argv[1]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
-class Vec:
-    def __init__(self, x, y, z): self.x, self.y, self.z = x, y, z
-class Elem: pass
-class Agg:
-    def __init__(self): self.sphyl_elems, self.sphere_elems = [], []
-class Body:
-    def __init__(self): self.p = {"bone_name": "", "agg_geom": Agg()}
+from types import SimpleNamespace as Obj
+class Props:
+    def __init__(self, **props): self.p = props
     def get_editor_property(self, k): return self.p[k]
     def set_editor_property(self, k, v): self.p[k] = v
-class PhysAsset:
-    def __init__(self): self.p = {"skeletal_body_setups": []}
-    def get_editor_property(self, k): return self.p[k]
-    def set_editor_property(self, k, v): self.p[k] = v
-class SkelMesh:
-    def __init__(self, pa): self.pa = pa
-    def get_editor_property(self, k): return self.pa if k == "physics_asset" else None
-class UE:
-    Vector = Vec; KSphylElem = Elem; KSphereElem = Elem; SkeletalBodySetup = Body; logs, tags, saved = [], {}, []
-    @staticmethod
-    def log(m): UE.logs.append(m)
-    class EditorAssetLibrary:
-        assets = {}
-        @staticmethod
-        def load_asset(p): return UE.EditorAssetLibrary.assets.get(p)
-        @staticmethod
-        def set_metadata_tag(a, k, v): UE.tags[k] = v
-        @staticmethod
-        def save_loaded_asset(a): UE.saved.append(a)
-pa = PhysAsset(); sm = SkelMesh(pa); UE.EditorAssetLibrary.assets = {"/Game/Three2Asset/AnimeVanguard": sm, "/Game/Three2Asset/AnimeVanguard_PhysicsAsset": pa}
+pa = Props(skeletal_body_setups=[]); sm = Props(physics_asset=pa)
+def body(): return Props(bone_name="", agg_geom=Obj(sphyl_elems=[], sphere_elems=[]))
+UE = Obj(Vector=lambda *v: Obj(x=v[0], y=v[1], z=v[2]), KSphylElem=Obj, KSphereElem=Obj, SkeletalBodySetup=body, logs=[], tags={}, saved=[])
+UE.log = UE.logs.append
+UE.EditorAssetLibrary = Obj(load_asset=lambda p: UE.EditorAssetLibrary.assets.get(p), set_metadata_tag=lambda a,k,v: UE.tags.update({k:v}), save_loaded_asset=UE.saved.append)
+UE.EditorAssetLibrary.assets = {"/Game/Three2Asset/AnimeVanguard": sm, "/Game/Three2Asset/AnimeVanguard_PhysicsAsset": pa}
 res = mod.run_physics_setup("/Game/Three2Asset", ue=UE, manifest_path=sys.argv[2])
 assert res["appliedColliders"] == 5 and res["appliedTags"] == 4
 assert sum(len(b.p["agg_geom"].sphyl_elems) for b in pa.p["skeletal_body_setups"]) == 4 and sum(len(b.p["agg_geom"].sphere_elems) for b in pa.p["skeletal_body_setups"]) == 1
 UE.EditorAssetLibrary.assets = {}
-for fn in [lambda: mod.run_physics_setup("/Game/Three2Asset", ue=UE, manifest_path=sys.argv[2]), lambda: mod.apply_physics_to_assets({"colliders": [{"name": "c", "boneName": "hips", "shape": "sphere", "offset": [0,0,0], "radius": 0.1}]}, SkelMesh(None), None, UE)]:
+for fn in [lambda: mod.run_physics_setup("/Game/Three2Asset", ue=UE, manifest_path=sys.argv[2]), lambda: mod.apply_physics_to_assets({"colliders": [{"name": "c", "boneName": "hips", "shape": "sphere", "offset": [0,0,0], "radius": 0.1}]}, Props(physics_asset=None), None, UE)]:
     try: fn(); raise AssertionError("expected RuntimeError")
     except RuntimeError: pass
 "#;
     let py_out = Command::new("python").arg("-c").arg(py_check)
         .arg(out_dir.join("t2a_ue5_physics_import.py")).arg(out_dir.join("t2a_ue5_physics_manifest.json")).output().expect("python UE5 check");
     assert!(py_out.status.success(), "UE5 python check failed: {}", String::from_utf8_lossy(&py_out.stderr));
-
-    let js_check = r#"import { pathToFileURL } from "node:url";
-const m = await import(pathToFileURL(process.argv[1]).href);
-if (!m.TINY_NEDO_WGSL.includes("relax_constraints") || !m.TINY_NEDO_WGSL.includes("colliders") || !m.TINY_NEDO_WGSL.includes("pos[i].w > 0.5")) throw new Error("WGSL missing solver passes");
-const dispatches = [], mockDevice = {
-  queue: { writeBuffer() {}, submit() {} }, createBuffer: (o) => ({ ...o, destroy() {} }), createShaderModule: (o) => o, createBindGroupLayout: (o) => o, createPipelineLayout: (o) => o,
-  createComputePipeline: (o) => ({ entryPoint: o.compute.entryPoint }), createBindGroup: (o) => o,
-  createCommandEncoder: () => ({ beginComputePass: () => ({ setPipeline(p) { dispatches.push(p.entryPoint); }, setBindGroup() {}, dispatchWorkgroups() {}, end() {} }), finish: () => ({}) }),
-};
-const disp = m.createTinyNedoWebGpuDispatcher(mockDevice); disp.dispatch(1 / 60); disp.destroy();
-if (dispatches[0] !== "integrate" || dispatches.filter((x) => x === "relax_constraints").length < 6 || dispatches.at(-1) !== "finalize_vel") throw new Error("bad dispatch: " + dispatches.join(","));
-let normalsRecomputed = 0; const skirtPos = { array: new Float32Array([0, 0.9, 0.15, 0, 0.6, 0.22]), count: 2, needsUpdate: false };
-const skirtMesh = { name: "Skirt_Pleated", isMesh: true, visible: true, geometry: { attributes: { position: skirtPos }, computeVertexNormals() { normalsRecomputed++; } } };
-const h1 = { name: "Hair_Lock_0", isMesh: true, visible: true }, h2 = { name: "Hair_Lock_1", isMesh: true, visible: true }, bodyMesh = { name: "Body_Base", isMesh: true, visible: true };
-const root = { name: "T2A_Assembly", children: [{ name: "T2A_Part_Hair", visible: true, children: [h1, h2] }, { name: "T2A_Part_Bottom", visible: true, children: [skirtMesh] }, { name: "T2A_Part_Body", visible: true, children: [bodyMesh] }] };
-if (m.setWardrobeZoneVisible(root, "Hair", false) !== 2 || h1.visible || h2.visible) throw new Error("failed hiding Hair");
-if (m.setWardrobeZoneVisible(root, "hair_style", true) !== 2 || !h1.visible || !h2.visible) throw new Error("failed showing Hair");
-if (m.setWardrobeZoneVisible(root, "body", false) !== 0 || !bodyMesh.visible || m.setWardrobeZoneVisible(root, "nonexistent", false) !== 0) throw new Error("bad wardrobe edge cases");
-const rt = new m.TinyNedoClothRuntime(m.T2A_TINY_NEDO_PAYLOAD, root); for (let k = 0; k < 5; k++) rt.step(1 / 60);
-if (Math.abs(skirtPos.array[1] - 0.9) > 1e-6 || !Number.isFinite(skirtPos.array[4]) || Math.abs(skirtPos.array[4] - 0.6) < 1e-4) throw new Error("cloth solver did not update mesh vertices");
-if (!skirtPos.needsUpdate || normalsRecomputed < 5) throw new Error("mesh buffer not marked dirty or normals not updated");
-"#;
-    let node_out = Command::new("node").arg("--input-type=module").arg("-e").arg(js_check).arg(out_dir.join("t2a_tiny_nedo_runtime.mjs")).output().expect("node TinyNedo check");
+    let node_out = Command::new("node").arg("../../sandbox-js/tests/web_nedo_runtime.test.mjs").arg(out_dir.join("t2a_tiny_nedo_runtime.mjs")).output().expect("node TinyNedo check");
     let _ = std::fs::remove_dir_all(&out_dir);
-    assert!(node_out.status.success(), "Web node check failed: {}", String::from_utf8_lossy(&node_out.stderr));
+    assert!(node_out.status.success(), "Web node check failed: {} {}", String::from_utf8_lossy(&node_out.stdout), String::from_utf8_lossy(&node_out.stderr));
+}
+
+fn multi_mesh_face() -> Vec<u8> {
+    let mut parts = vec![make_submesh("face", "FaceSculpt", "head", "skin", 1.4)];
+    for (side, x) in [("Left", 0.045), ("Right", -0.045)] {
+        for (part, w, y, h, z) in [("Sclera",0.020,1.5,0.014,0.103),("Iris",0.011,1.5,0.011,0.105),
+            ("UpperLash",0.019,1.514,0.001,0.106),("LowerLash",0.019,1.486,0.001,0.106),("Brow",0.017,1.53,0.002,0.1),
+            ("EyeHighlight",0.002,1.505,0.002,0.107),("Lip",0.011,1.44,0.002,0.101)] {
+            let name = format!("{side}{part}");
+            let mut mesh = make_submesh(&name, &name, "head", "skin", 0.0);
+            for p in mesh.positions.as_chunks_mut::<3>().0 { p[0] = x + p[0] * w / 0.12; p[1] = y + (p[1] - 0.12) * h / 0.12; p[2] = z; }
+            parts.push(mesh);
+        }
+    }
+    write_canonical_glb(&CanonicalGlbInput { asset_name: "Face", submeshes: &parts, materials: &[make_mat("skin","Skin",[255;4])],
+        skeleton: &make_skeleton_ir("hips",build_humanoid_nodes()), generator: None, include_source_uv: false }).unwrap().bytes
+}
+fn eye_samples(doc: &gltf::Gltf, binds: &[Value]) -> ([usize;2], [usize;2]) {
+    let (mut world, mut triangles) = (HashMap::new(), Vec::new());
+    for scene in doc.scenes() { for node in scene.nodes() { collect_world_matrices(node, Mat4::IDENTITY, &mut world); } }
+    for node in doc.nodes() {
+        let Some(mesh) = node.mesh() else { continue };
+        let name = mesh.name().unwrap();
+        let layer = if name.contains("Iris") { 1 } else if name.contains("Sclera") || name.contains("Highlight") { 2 }
+            else if name.contains("FaceSculpt") { 0 } else if ["Lash","Lid","Brow","Head"].iter().any(|s| name.contains(s)) { 3 } else { continue };
+        for prim in mesh.primitives() {
+            let reader = prim.reader(|_| doc.blob.as_deref());
+            let mut pts: Vec<_> = reader.read_positions().unwrap().map(Vec3::from_array).collect();
+            for b in binds.iter().filter(|b| b["node"] == node.index()) {
+                let delta = reader.read_morph_targets().nth(b["index"].as_u64().unwrap() as usize).unwrap().0.unwrap();
+                assert_eq!(delta.len(), pts.len());
+                for (p,d) in pts.iter_mut().zip(delta) { *p += Vec3::from_array(d) * b["weight"].as_f64().unwrap() as f32; }
+            }
+            for p in &mut pts { *p = world[node.name().unwrap()].transform_point3(*p) * 6000.0; assert!(p.is_finite()); }
+            for t in reader.read_indices().unwrap().into_u32().collect::<Vec<_>>().as_chunks::<3>().0 {
+                triangles.push((layer, t.map(|i| pts[i as usize])));
+            }
+        }
+    }
+    let eyes = triangles.iter().filter(|(k,_)| matches!(k,1|2)).flat_map(|(_,t)| t.iter().copied());
+    let lo = eyes.clone().reduce(Vec3::min).unwrap().floor();
+    let size = (eyes.reduce(Vec3::max).unwrap().ceil() - lo).as_uvec3();
+    let mut depth = vec![[f32::NEG_INFINITY;4]; (size.x * size.y) as usize];
+    for (layer, tri) in triangles {
+        let [a,b,c] = tri.map(|p| p - lo);
+        let (u,v) = (b-a,c-a);
+        let det = u.cross(v).z;
+        if det.abs() < 1e-7 { continue; }
+        let min = a.min(b).min(c).as_uvec3();
+        let max = a.max(b).max(c).ceil().as_uvec3().min(size);
+        for y in min.y..max.y { for x in min.x..max.x {
+            let q = Vec3::new(x as f32 + 0.5,y as f32 + 0.5,0.0) - a;
+            let (s,t) = (q.cross(v).z / det, u.cross(q).z / det);
+            if s >= 0.0 && t >= 0.0 && s+t <= 1.0 {
+                let d = &mut depth[(y*size.x+x) as usize][layer];
+                *d = d.max(a.z + s*u.z + t*v.z);
+            }
+        } }
+    }
+    let (mut visible,mut exposed) = ([0;2],[0;2]);
+    for (i,[skin,iris,white,lid]) in depth.into_iter().enumerate() {
+        let side = usize::from(lo.x + (i % size.x as usize) as f32 + 0.5 < 0.0);
+        visible[side] += usize::from(iris > skin.max(white).max(lid));
+        exposed[side] += usize::from(iris.max(white) > skin);
+    }
+    (visible, exposed)
+}
+#[test]
+fn full_blink_occludes_each_eye_in_front_projection() {
+    let physics = CharacterPhysicsIr::default_anime_humanoid();
+    for name in ["fixture","anime_vanguard","anime_swapped","realistic_atelier"] {
+        let path = format!("../../../out/hillclimb/pass4/{name}/canonical/asset.glb");
+        let bytes = if name == "fixture" { multi_mesh_face() } else if std::path::Path::new(&path).exists() { std::fs::read(path).unwrap() } else { continue };
+        let out = write_vrm1_glb(&bytes,&physics,&physics.mtoon_profiles,&VrmMetadata::default()).unwrap();
+        let doc = gltf::Gltf::from_slice(&out.bytes).unwrap();
+        let presets = &extract_json_chunk(&out.bytes)["extensions"]["VRMC_vrm"]["expressions"]["preset"];
+        for key in ["happy","aa","ih","ou","ee","oh"] {
+            assert!(presets[key]["morphTargetBinds"].as_array().unwrap().len() >= 15, "{name} {key} missing facial part");
+        }
+        for (key,closed) in [("rest",[false,false]),("blink",[true,true]),("blinkLeft",[true,false]),("blinkRight",[false,true])] {
+            let (iris, exposed) = eye_samples(&doc, if key == "rest" { &[] } else { presets[key]["morphTargetBinds"].as_array().unwrap() });
+            println!("{name} {key} iris={iris:?} uncovered={exposed:?}");
+            for i in 0..2 { if closed[i] { assert_eq!((iris[i],exposed[i]),(0,0)); } else { assert!(iris[i] > 100); } }
+        }
+    }
 }

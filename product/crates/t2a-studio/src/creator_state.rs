@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
-use t2a_gpu::{LightingPreset, LoadedGlbScene, MeshVertex, ShadingMode};
+use t2a_gpu::{LightingPreset, LoadedGlbScene, LoadedMaterial, MeshVertex, PoseMotionParams, ShadingMode};
 use t2a_ir::flagship::{build_from_spec, FlagshipSpec};
+use t2a_runtime::flagship_pipeline::{measure_loaded_scene_diagnostics, MeasuredTurnaroundDiagnostics};
 use t2a_types::CharacterPhysicsIr;
 use tokio::sync::oneshot;
 
@@ -18,15 +20,7 @@ pub enum GeneratorBackend {
     ColabG4,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CharacterPose {
-    TPose,
-    #[default]
-    APose,
-    Idle,
-    Stride,
-    ShakeTest,
-}
+pub use t2a_gpu::PreviewPose as CharacterPose;
 
 pub struct McpLogEntry {
     pub action: String,
@@ -71,6 +65,7 @@ pub struct CreatorStudioState {
     pub(crate) vrm_valid: bool,
     pub(crate) preview_revision: Option<u64>,
     pub(crate) colors: BTreeMap<String, String>,
+    pub(crate) measured_diag: Option<(usize, u64, String, u32, MeasuredTurnaroundDiagnostics)>,
 }
 
 impl Default for CreatorStudioState {
@@ -109,14 +104,56 @@ impl Default for CreatorStudioState {
             vrm_valid: false,
             preview_revision: None,
             colors: BTreeMap::new(),
+            measured_diag: None,
         }
     }
+}
+
+pub fn scene_with_canonical_material_names(scene: &LoadedGlbScene) -> LoadedGlbScene {
+    let materials = scene.materials.iter().map(|m| LoadedMaterial {
+        name: m.name.rsplit('/').next().unwrap_or(&m.name).to_owned(),
+        scene_pose: m.scene_pose.clone(),
+        ..Default::default()
+    }).collect();
+    LoadedGlbScene { primitives: scene.primitives.clone(), materials, bounds: scene.bounds }
+}
+
+pub fn measure_scene_diagnostics(scene: &LoadedGlbScene, spec: &FlagshipSpec) -> MeasuredTurnaroundDiagnostics {
+    measure_loaded_scene_diagnostics(&scene_with_canonical_material_names(scene), spec)
 }
 
 impl StudioState {
     pub fn is_creator_source(&self) -> bool {
         !self.creator.source.is_empty() && self.source_code == self.creator.source
             && self.active_file_tab.is_none() && self.extra_files.is_empty()
+    }
+
+    pub fn install_preview_scene(&mut self, scene: Arc<LoadedGlbScene>) {
+        self.shared_scene = Some(scene);
+        self.scene_revision = self.scene_revision.wrapping_add(1).max(1);
+        self.creator.preview_revision = Some(self.scene_revision);
+        self.creator.measured_diag = None;
+    }
+
+    pub fn measured_scene_diagnostics(&mut self) -> Option<MeasuredTurnaroundDiagnostics> {
+        let scene = self.shared_scene.as_ref()?;
+        let ptr = Arc::as_ptr(scene) as usize;
+        let ratio_bits = self.creator.spec.head_ratio.to_bits();
+        if let Some((p, rev, ref cat, bits, ref diag)) = self.creator.measured_diag {
+            if p == ptr && rev == self.scene_revision && *cat == self.creator.spec.category && bits == ratio_bits {
+                return Some(diag.clone());
+            }
+        }
+        let diag = measure_scene_diagnostics(scene, &self.creator.spec);
+        self.creator.measured_diag = Some((ptr, self.scene_revision, self.creator.spec.category.clone(), ratio_bits, diag.clone()));
+        Some(diag)
+    }
+
+    pub fn landmarks_from_diagnostics(&self, diag: Option<&MeasuredTurnaroundDiagnostics>) -> Vec<(String, f32)> {
+        if let Some(d) = diag.filter(|d| !d.landmarks.is_empty()) {
+            return d.landmarks.iter().map(|l| (l.label.clone(), (l.height_fraction * d.height_cm) as f32)).collect();
+        }
+        self.landmarks().into_iter().map(|(label, cm)| (label.to_owned(), cm)).collect()
     }
 
     pub(crate) fn landmarks(&self) -> Vec<(&'static str, f32)> {
@@ -191,6 +228,7 @@ pub fn apply_flagship_to_workspace(state: &mut StudioState) -> bool {
     state.creator.vrm_verified = None;
     state.creator.nedo_penetrations = None;
     state.creator.last_export_dir = None;
+    state.creator.measured_diag = None;
     if first {
         state.creator.preview = None;
         state.install_design_source(&file, source);
@@ -210,33 +248,19 @@ pub fn apply_flagship_to_workspace(state: &mut StudioState) -> bool {
     true
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Motion {
-    pub pose: CharacterPose,
-    pub phase: f32,
-    pub stiffness: f32,
-    pub jiggle: f32,
-    pub wind: [f32; 3],
-    pub drag: f32,
-    pub cloth: f32,
-    pub height: f32,
-    pub shoulder: f32,
-    pub chin: f32,
-}
-
 impl CreatorStudioState {
-    pub(crate) fn motion(&self) -> Motion {
+    pub(crate) fn motion(&self) -> PoseMotionParams {
         let s = &self.spec;
         let p = &s.physics;
         let width = match s.build.as_str() {
             "broad" => 1.14, "athletic" => 1.055, "slim" => 0.91, _ => 1.,
         };
-        Motion {
-            pose: self.pose, phase: self.anim_phase, stiffness: p.hair_stiffness,
-            jiggle: p.jiggle_elasticity, wind: p.wind, drag: p.hair_drag,
+        PoseMotionParams {
+            pose: self.pose, phase: self.anim_phase, hair_stiffness: p.hair_stiffness,
+            jiggle: p.jiggle_elasticity, wind: p.wind, hair_drag: p.hair_drag,
             cloth: self.physics_preview_ir.cloth_specs.first().map_or(0.5, |c| 1. - c.fabric.params()[1]),
-            height: s.height, shoulder: 0.0964 * width * s.proportions.shoulder,
-            chin: 1. - s.head_ratio.recip(),
+            height: s.height, shoulder_x_norm: 0.0964 * width * s.proportions.shoulder,
+            chin_y_norm: 1. - s.head_ratio.recip(),
         }
     }
 }
@@ -244,83 +268,11 @@ impl CreatorStudioState {
 pub fn compute_live_animated_vertices(
     scene: &LoadedGlbScene, pose: CharacterPose, phase: f32, hair_stiffness: f32, jiggle: f32,
 ) -> Vec<Vec<MeshVertex>> {
-    let motion = Motion {
-        pose, phase, stiffness: hair_stiffness, jiggle, wind: [0.; 3], drag: 0.2, cloth: 0.5,
-        height: scene.bounds.size()[1].max(0.01), shoulder: 0.0964, chin: 0.847,
+    let motion = PoseMotionParams {
+        hair_stiffness, jiggle, hair_drag: 0.2, chin_y_norm: 0.847,
+        ..PoseMotionParams::for_preview(pose, phase, scene.bounds.size()[1])
     };
-    deform(scene, motion)
-}
-
-fn smooth(t: f32) -> f32 {
-    let t = t.clamp(0., 1.);
-    t * t * (3. - 2. * t)
-}
-
-pub(crate) fn deform(scene: &LoadedGlbScene, m: Motion) -> Vec<Vec<MeshVertex>> {
-    use CharacterPose::*;
-    let t = if m.phase.is_finite() { m.phase % std::f32::consts::TAU } else { 0. };
-    let h = m.height;
-    let wave = t.sin();
-    let shake = if m.pose == ShakeTest { (t * 3.).sin() } else { 0. };
-    let stride = if m.pose == Stride { wave } else { 0. };
-    let dip = match m.pose {
-        Idle => 0.005 * wave, Stride => 0.012 * stride.abs(), ShakeTest => 0.02 * shake, _ => 0.,
-    };
-    let angle: f32 = match m.pose {
-        TPose => 0., APose => 0.80, Idle => 1.33 + 0.035 * wave, Stride => 1.31, ShakeTest => 0.94 + 0.13 * shake,
-    };
-    let (sin, cos) = angle.sin_cos();
-    let (leg_sin, leg_cos) = (0.43 * stride).sin_cos();
-    let sway = (t - m.drag).sin() * 0.018 - shake * 0.05;
-    let softness = (1. - m.stiffness).clamp(0., 1.) * (1. - 0.65 * m.drag);
-    let bounce = (t * 2. - 0.6).sin() * 0.009 - shake * 0.021;
-    let shoulder_y = m.chin * 1365. / 1423.;
-    scene.primitives.iter().map(|prim| {
-        let name = scene.materials.get(prim.material_index).map_or("", |mat| mat.name.as_str());
-        let hair = name.contains("Hair") || name.contains("hair");
-        let skirt = name.contains("Skirt") || name.contains("skirt") || name.contains("Pleat");
-        let arm = !hair && !name.contains("Accessory") && !name.contains("Headwear") && !name.starts_with("Face/");
-        let mut vertices = prim.vertices.clone();
-        for v in &mut vertices {
-            let [x, y, z] = v.position.map(|a| a / h);
-            let s = x.signum();
-            let mut p = [x, y, z];
-            let torso = smooth((y - 0.2) * 2.);
-            p[0] += shake * 0.033 * torso;
-            p[1] += dip * torso;
-            if arm && x.abs() > m.shoulder && (y - shoulder_y).abs() < 0.088 {
-                let weight = smooth((x.abs() - m.shoulder) * 22.);
-                let dx = x.abs() - m.shoulder;
-                let dy = y - shoulder_y;
-                p[0] += s * weight * ((cos - 1.) * dx + sin * dy);
-                p[1] += weight * (-sin * dx + (cos - 1.) * dy);
-                p[2] -= s * dx * stride * 0.43;
-                let [a, b, c] = v.normal;
-                v.normal = [cos * a + s * sin * b, cos * b - s * sin * a, c];
-            } else if hair {
-                let w = smooth((1.0 - y) * 6.0) * softness;
-                p[0] += (sway + 0.009 * m.wind[0]) * w;
-                p[2] += (sway * 0.6 + 0.009 * m.wind[2]) * w;
-            } else if skirt {
-                let w = smooth((0.61 - y) * 6.) * m.cloth;
-                p[0] += (sway + 0.008 * m.wind[0]) * w;
-                p[2] += (bounce + 0.012 * m.wind[2] + stride * x * 0.48) * w;
-            } else if y < 0.56 && stride != 0. {
-                let dy = y - 0.56;
-                p[1] += (leg_cos - 1.) * dy + s * leg_sin * z;
-                p[2] += (leg_cos - 1.) * z - s * leg_sin * dy;
-            } else if z > 0. && x.abs() < m.shoulder {
-                let w = smooth(1. - (y - 0.748).abs() * 14.) * m.jiggle.clamp(0., 1.);
-                p[1] += w * bounce;
-                p[2] += w * bounce * 0.4;
-            }
-            let displaced = p.map(|a| a * h);
-            if displaced.iter().all(|a| a.is_finite()) {
-                v.position = displaced;
-            }
-        }
-        vertices
-    }).collect()
+    scene.deform_scene(scene, motion).1
 }
 
 #[test]
@@ -336,4 +288,28 @@ fn landmarks_follow_the_loaded_joints() {
     let marks = state.landmarks();
     assert_eq!(&marks[1..8], &[("Eyeline", 87.5), ("Neck", 75.), ("Shoulder", 62.5),
         ("Waist", 50.), ("Hips", 37.5), ("Knee", 25.), ("Ankle", 12.5)]);
+}
+
+#[test]
+fn crown_measurement_ignores_headwear_and_tracks_replaced_previews() {
+    let mut state = StudioState::new(None);
+    let mut scene = LoadedGlbScene::default();
+    scene.bounds.max[1] = 2.;
+    scene.skin_joint_count = 1;
+    for (name, top) in [("Face/skin", 1.625), ("Hair/hair", 1.75), ("Headwear/metal", 2.)] {
+        let vertices = [[-0.1, 1.5, 0.], [0.1, 1.5, 0.], [0., top, 0.]].map(|position| MeshVertex {
+            position, normal: [0., 0., 1.], tangent: [1., 0., 0., 1.], uv: [0.; 2], color: [1.; 4],
+        });
+        scene.primitives.push(t2a_gpu::LoadedPrimitive {
+            vertices: vertices.to_vec(), indices: vec![0, 1, 2], material_index: scene.materials.len(),
+        });
+        scene.materials.push(LoadedMaterial { name: name.into(), ..Default::default() });
+    }
+    for (crown, ratio) in [(1.75, 7.), (1.875, 5.)] {
+        scene.primitives[1].vertices[2].position[1] = crown;
+        state.install_preview_scene(Arc::new(scene.clone()));
+        let d = state.measured_scene_diagnostics().unwrap();
+        assert_eq!((d.height_cm, d.head_ratio, d.triangle_count), (f64::from(crown) * 100., ratio, 3));
+        assert_eq!(state.landmarks_from_diagnostics(Some(&d))[0], ("Crown".into(), crown * 100.));
+    }
 }

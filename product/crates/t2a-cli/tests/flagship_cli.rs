@@ -174,12 +174,28 @@ fn cli_mcp_forwards_studio_commands_over_tcp_with_mutual_hmac() {
     let mut stdin = child.stdin.take().expect("stdin");
     let mut stdout = BufReader::new(child.stdout.take().expect("stdout"));
 
-    let pair = rpc_roundtrip(&mut stdin, &mut stdout, json!({
-        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+    let plaintext = rpc_roundtrip(&mut stdin, &mut stdout, json!({
+        "jsonrpc": "2.0", "id": 0, "method": "tools/call",
         "params": { "name": "t2a_studio_pair", "arguments": { "action": "pair", "code": secret } }
     }));
-    assert_eq!(pair["result"]["isError"], false);
-    assert_eq!(pair["result"]["structuredContent"]["sessionId"], "sid-native-42");
+    assert_eq!(plaintext["result"]["isError"], true, "MCP must reject plaintext pairing codes");
+    let request = |id: u32, nonce: &str| json!({
+        "jsonrpc": "2.0", "id": id, "method": "tools/call",
+        "params": { "name": "t2a_studio_pair", "arguments": {
+            "action": "pair", "nonce": nonce, "proofHex": compute_role_proof(secret, BridgeRole::Bridge, nonce)
+        } }
+    });
+    let verified_session = |reply: &Value, nonce: &str| {
+        let data = &reply["result"]["structuredContent"];
+        assert_eq!(reply["result"]["isError"], false);
+        assert_eq!(data["paired"], true);
+        let proof = data["studioProofHex"].as_str().expect("studioProofHex");
+        (proof == compute_role_proof(secret, BridgeRole::Studio, nonce)).then(|| data["sessionId"].clone())
+    };
+    let nonce = "cli-pair-nonce-01";
+    let pair = rpc_roundtrip(&mut stdin, &mut stdout, request(1, nonce));
+    let sid = verified_session(&pair, nonce).expect("valid studio proof");
+    assert_eq!(sid, "sid-native-42");
 
     let missing_sid = rpc_roundtrip(&mut stdin, &mut stdout, json!({
         "jsonrpc": "2.0", "id": 2, "method": "tools/call",
@@ -189,15 +205,13 @@ fn cli_mcp_forwards_studio_commands_over_tcp_with_mutual_hmac() {
 
     let cmd = rpc_roundtrip(&mut stdin, &mut stdout, json!({
         "jsonrpc": "2.0", "id": 3, "method": "tools/call",
-        "params": { "name": "t2a_studio_command", "arguments": { "sessionId": "sid-native-42", "action": "inspect" } }
+        "params": { "name": "t2a_studio_command", "arguments": { "sessionId": sid, "action": "inspect" } }
     }));
     assert_eq!((cmd["result"]["isError"].as_bool(), cmd["result"]["structuredContent"]["ok"].as_bool()), (Some(false), Some(true)));
 
-    let forged = rpc_roundtrip(&mut stdin, &mut stdout, json!({
-        "jsonrpc": "2.0", "id": 4, "method": "tools/call",
-        "params": { "name": "t2a_studio_pair", "arguments": { "action": "pair", "code": secret } }
-    }));
-    assert_eq!(forged["result"]["isError"], true, "forged studioProofHex must be rejected");
+    let fresh = "cli-pair-nonce-02";
+    let forged = rpc_roundtrip(&mut stdin, &mut stdout, request(4, fresh));
+    assert!(verified_session(&forged, fresh).is_none(), "client must reject forged studioProofHex");
 
     drop(stdin);
     assert!(child.wait().expect("wait").success());

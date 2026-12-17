@@ -1,0 +1,21 @@
+{
+  "root_cause": "Thigh strap, pouch, sash, buckle, yoke, and boot shafts did not derive radial clearance from active slacks/skirt outer geometry, and flagship_clearance.test.mjs did not register standalone tests.",
+  "prevention": "Derive thigh strap, pouch, sash, buckle, yoke, and boot shaft radial offsets from active garment geometry with >= 4.3-15.4 mm clearance across all builds/sliders, and register all 36 clearance tests standalone in flagship_clearance.test.mjs.",
+  "scope": "Audited product/crates/t2a-ir/src/flagship/character_wardrobe.js across all 9 wardrobe configs, concept/model detail, 4 builds, and 16 slider corners.",
+  "found": 7,
+  "fixed": 7,
+  "paths": [
+    "product/crates/t2a-ir/src/flagship/character_wardrobe.js",
+    "product/sandbox-js/tests/flagship_clearance.test.mjs",
+    "product/sandbox-js/tests/flagship_builders.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/flagship_clearance.test.mjs",
+    "command": "node --test product/sandbox-js/tests/flagship_clearance.test.mjs",
+    "failure": "anime_swapped failed verifyFit with 'slacksL intersects Strap743', BVH found slacksL intersecting Pouch and Shaft/Yoke and skirt intersecting Sash/Buckle, and standalone flagship_clearance.test.mjs ran 0 cases.",
+    "success": "Exit 0 (36/36 standalone tests); 0 rest intersections across all 3 shipped specs and 16 slider corners with 4.37-15.42 mm measured clearances.",
+    "mutation": "Displacing Strap743, Pouch, Shaft_L, or LeftLeg inward immediately triggers verifyFit clearance assertions.",
+    "sha256": "fb1ccbd490302ad3dc926d1005e55c923cfd97f49f343d8cece895ea362e5833"
+  }
+}

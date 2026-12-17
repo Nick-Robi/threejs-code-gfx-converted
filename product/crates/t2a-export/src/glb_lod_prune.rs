@@ -67,7 +67,7 @@ fn read_index_buffer_span(root: &Value, bin_len: usize, acc_idx: usize) -> Optio
         return None;
     }
     let count = acc.get("count")?.as_u64()? as usize;
-    if count < 3 || count % 3 != 0 {
+    if count < 3 || !count.is_multiple_of(3) {
         return None;
     }
     let offset = bv.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize
@@ -83,7 +83,7 @@ fn read_scalar_index(bin: &[u8], pos: usize, comp_type: u64) -> Option<u32> {
     match comp_type {
         5121 => Some(bin[pos] as u32),
         5123 => Some(u16::from_le_bytes(bin[pos..pos + 2].try_into().ok()?) as u32),
-        5125 => Some(u32::from_le_bytes(bin[pos..pos + 4].try_into().ok()?) as u32),
+        5125 => Some(u32::from_le_bytes(bin[pos..pos + 4].try_into().ok()?)),
         _ => None,
     }
 }

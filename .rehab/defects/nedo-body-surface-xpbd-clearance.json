@@ -1,0 +1,23 @@
+{
+  "root_cause": "NeDO drape setup shrunk body collider radii inside starting garments, lacked a production inter-layer clearance caller, and allowed 14-27% post-drape edge stretch.",
+  "prevention": "Enforce genuine XPBD compliance with strain bounds in nedo_solver.rs, build true body-surface triangle collision plus conservative capsules and active inter-layer checking in flagship_glb_qa.rs, and verify reconstructed garment triangles against body and adjacent layers.",
+  "scope": "Audited NedoClothSolver, TinyNedoWebGpuPayload, and flagship_glb_qa.rs across anime_vanguard skirt and anime_swapped/realistic_atelier slacks.",
+  "found": 3,
+  "fixed": 3,
+  "paths": [
+    "product/crates/t2a-types/src/physics.rs",
+    "product/crates/t2a-geom/src/nedo_solver.rs",
+    "product/crates/t2a-geom/tests/nedo_solver.rs",
+    "product/crates/t2a-runtime/src/flagship_glb_qa.rs",
+    "product/crates/t2a-runtime/tests/flagship_pipeline.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-geom/tests/nedo_solver.rs",
+    "command": "cargo test --locked --offline -p t2a-geom --test nedo_solver",
+    "failure": "Independent canonical GLB BVH checks found Vanguard skirt intersecting Torso/Legs, slacks intersecting legs/instep, no production inter-layer caller, and 14.11-27.18% mean edge stretch.",
+    "success": "Exit 0 (13/13 nedo_solver tests and 6/6 flagship_pipeline tests); Pass 5 reports 0 body triangle intersections, 0 inter-layer intersections, and 0.27-0.51% mean edge stretch across all 3 characters.",
+    "mutation": "Placing a garment inside obstacle triangles or relaxing surface clearance fails both nedo_solver and flagship_pipeline intersection assertions.",
+    "sha256": "75ccf2bf0ef803b878b1357ee36ac02d0bdbe977a10cf3bd840250d257af4620"
+  }
+}

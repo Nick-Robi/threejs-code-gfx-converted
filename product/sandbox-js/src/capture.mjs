@@ -302,6 +302,23 @@ export async function captureGlbBytes(b64, opts = {}) {
   finally { URL.revokeObjectURL(url); }
 }
 
+export function buildHeroCamera(bounds, aspect) {
+  const target = bounds.getCenter(new THREE.Vector3()), forward = new THREE.Vector3(.58, .34, .74).normalize();
+  const right = new THREE.Vector3(0, 1, 0).cross(forward).normalize(), up = forward.clone().cross(right);
+  const fov = 30, tanY = .86 * Math.tan(THREE.MathUtils.degToRad(fov / 2)), tanX = tanY * aspect;
+  let distance = 0, depth = 0;
+  for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) for (const z of [bounds.min.z, bounds.max.z]) {
+    const delta = new THREE.Vector3(x, y, z).sub(target), offset = delta.dot(forward);
+    distance = Math.max(distance, offset + Math.max(Math.abs(delta.dot(right)) / tanX, Math.abs(delta.dot(up)) / tanY));
+    depth = Math.max(depth, offset);
+  }
+  const camera = new THREE.PerspectiveCamera(fov, aspect, (distance - depth) * .5, (distance + depth) * 1.1);
+  camera.position.copy(target).addScaledVector(forward, distance);
+  camera.lookAt(target);
+  camera.updateMatrixWorld(true);
+  return camera;
+}
+
 export async function captureShowcaseViews(url, opts = {}) {
   const w = opts.width || 2048, h = opts.height || 2048;
   const bgHex = typeof opts.backgroundHex === "number" ? opts.backgroundHex : 0x12161f;
@@ -311,13 +328,10 @@ export async function captureShowcaseViews(url, opts = {}) {
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.06;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const loaded = await loadGlbForRenderer(url, renderer);
-  const scene = new THREE.Scene();
-  scene.add(loaded.gltf.scene);
+  const scene = new THREE.Scene().add(loaded.gltf.scene);
   scene.updateMatrixWorld(true);
-  const meshes = collectRenderableMeshes(scene, new Set());
-  const bounds = computeAssetBounds(meshes, opts.framingBounds);
-  const sphere = new THREE.Sphere(); bounds.getBoundingSphere(sphere);
-  const center = sphere.center.clone(), radius = Math.max(0.05, sphere.radius);
+  const meshes = collectRenderableMeshes(scene, new Set()), bounds = computeAssetBounds(meshes, opts.framingBounds);
+  const { center, radius: extent } = bounds.getBoundingSphere(new THREE.Sphere()), radius = Math.max(0.05, extent);
   const macroTarget = findDenseMacroTarget(meshes, center, radius);
   const maxAniso = typeof renderer.capabilities?.getMaxAnisotropy === "function" ? renderer.capabilities.getMaxAnisotropy() : 16;
   const restoreAniso = [], seenMats = new Set();
@@ -329,17 +343,13 @@ export async function captureShowcaseViews(url, opts = {}) {
   scene.environment = envRt.texture;
   scene.background = new THREE.Color(bgHex);
   renderer.setClearColor(bgHex, 1);
-
-  const keyLight = new THREE.DirectionalLight(0xfff6ea, 1.45);
-  const fillLight = new THREE.DirectionalLight(0xbad4ff, 0.42);
-  const rimLight = new THREE.DirectionalLight(0xffe8c8, 1.05);
+  const [keyLight, fillLight, rimLight] = [0xfff6ea, 0xbad4ff, 0xffe8c8].map(color => new THREE.DirectionalLight(color));
   scene.add(keyLight, fillLight, rimLight);
-
   const outCanvas = document.createElement("canvas"); outCanvas.width = w; outCanvas.height = h;
   const outCtx = outCanvas.getContext("2d");
   const scratch = new Uint8Array(w * h * 4);
   const shots = [
-    { fileName: "hero_three_quarter.png", view: "hero-three-quarter", target: center, rad: radius * 0.80, fov: 30, dir: [0.58, 0.34, 0.74], exp: 1.06, envInt: 0.92, key: [2.6, 3.2, 2.4, 1.45], fill: [-2.8, 1.4, 1.8, 0.42], rim: [-1.8, 2.4, -2.8, 1.05] },
+    { fileName: "hero_three_quarter.png", view: "hero-three-quarter", camera: buildHeroCamera(bounds, w / h), exp: 1.06, envInt: 0.92, key: [2.6, 3.2, 2.4, 1.45], fill: [-2.8, 1.4, 1.8, 0.42], rim: [-1.8, 2.4, -2.8, 1.05] },
     { fileName: "macro_detail.png", view: "macro-detail", target: macroTarget, rad: radius * 0.31, fov: 24, dir: [0.46, 0.24, 0.85], exp: 1.08, envInt: 0.90, key: [2.4, 2.8, 2.6, 1.55], fill: [-2.6, 1.2, 1.6, 0.40], rim: [-1.5, 2.2, -2.5, 1.10] },
     { fileName: "macro_raking_normal.png", view: "macro-raking-normal", target: macroTarget, rad: radius * 0.29, fov: 23, dir: [-0.38, 0.20, 0.90], exp: 1.12, envInt: 0.42, key: [3.4, 0.55, 0.65, 2.75], fill: [-2.4, 0.9, 1.5, 0.24], rim: [0.4, 2.5, -2.6, 1.35] },
   ];
@@ -351,7 +361,7 @@ export async function captureShowcaseViews(url, opts = {}) {
       keyLight.position.set(center.x + s.key[0] * radius, center.y + s.key[1] * radius, center.z + s.key[2] * radius); keyLight.intensity = s.key[3];
       fillLight.position.set(center.x + s.fill[0] * radius, center.y + s.fill[1] * radius, center.z + s.fill[2] * radius); fillLight.intensity = s.fill[3];
       rimLight.position.set(center.x + s.rim[0] * radius, center.y + s.rim[1] * radius, center.z + s.rim[2] * radius); rimLight.intensity = s.rim[3];
-      const cam = buildViewCamera({ projection: "perspective", direction: s.dir, up: [0, 1, 0], fovDeg: s.fov }, s.target, s.rad, w, h);
+      const cam = s.camera ?? buildViewCamera({ projection: "perspective", direction: s.dir, up: [0, 1, 0], fovDeg: s.fov }, s.target, s.rad, w, h);
       renderer.setRenderTarget(null); renderer.render(scene, cam);
       frames.push({ fileName: s.fileName, view: s.view, dataUrl: readWebGlCanvasToPng(renderer, outCanvas, outCtx, scratch, w, h) });
     }

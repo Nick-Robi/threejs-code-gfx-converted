@@ -7,7 +7,7 @@ pub use crate::camera::OrbitCamera;
 use crate::color::encode_rgba8_png;
 use crate::device::GpuContext;
 use crate::glb_loader::{load_glb_bytes, LoadedGlbScene, MeshVertex};
-use crate::skeleton_overlay::{physics_vertices, posed_skeleton, build_skeleton_overlay_vertices, OverlayVertex};
+use crate::skeleton_overlay::{build_physics_overlay_for_pose, build_posed_skeleton_overlay, build_skeleton_overlay_vertices, OverlayVertex};
 use crate::{hull_normals::HullNormals, ScenePose};
 use crate::viewport_pipelines::{GpuMaterial, SceneUniform, ViewportPipelines};
 
@@ -40,6 +40,8 @@ pub struct ViewportRenderer {
     scene_bounds: Option<Box3Bounds>,
     skeleton_buf: Option<wgpu::Buffer>,
     skeleton_vertex_count: u32,
+    custom_skeleton: Option<SkeletonIr>,
+    rest_pose: Arc<ScenePose>,
     pose: Arc<ScenePose>,
     physics: Option<CharacterPhysicsIr>,
     physics_buf: Option<wgpu::Buffer>,
@@ -53,7 +55,7 @@ fn upload_overlay_buffer(device: &wgpu::Device, label: &str, verts: &[OverlayVer
     let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(label),
         contents: bytemuck::cast_slice(verts),
-        usage: wgpu::BufferUsages::VERTEX,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC,
     });
     (Some(buf), verts.len() as u32)
 }
@@ -64,8 +66,8 @@ impl ViewportRenderer {
         Self {
             device, queue, color_format, pipes, depth_target: None,
             materials: Vec::new(), primitives: Vec::new(), scene_bounds: None,
-            skeleton_buf: None, skeleton_vertex_count: 0,
-            pose: Arc::default(), physics: None,
+            skeleton_buf: None, skeleton_vertex_count: 0, custom_skeleton: None,
+            rest_pose: Arc::default(), pose: Arc::default(), physics: None,
             physics_buf: None, physics_vertex_count: 0,
         }
     }
@@ -85,7 +87,7 @@ impl ViewportRenderer {
                 vertex_buf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("t2a-vp-vbuf"),
                     contents: bytemuck::cast_slice(&p.vertices),
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
                 }),
                 vertex_count: p.vertices.len() as u32,
                 index_buf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -97,8 +99,10 @@ impl ViewportRenderer {
                 material_index: p.material_index.min(self.materials.len().saturating_sub(1)),
             })
             .collect();
-        self.pose = scene.materials.first().and_then(|m| m.scene_pose.clone()).unwrap_or_default();
-        self.set_skeleton(None);
+        self.rest_pose = scene.materials.first().and_then(|m| m.scene_pose.clone()).unwrap_or_default();
+        self.pose = Arc::clone(&self.rest_pose);
+        self.custom_skeleton = None;
+        self.refresh_skeleton_overlay();
         self.refresh_physics_overlay();
         self.scene_bounds = Some(scene.bounds);
         scene.bounds
@@ -117,8 +121,50 @@ impl ViewportRenderer {
         }
     }
 
+    pub fn read_primitive_vertices(&self, gpu: &GpuContext, index: usize) -> T2aResult<Vec<MeshVertex>> {
+        let prim = self.primitives.get(index).ok_or_else(|| T2aError::Gpu("Unknown primitive".into()))?;
+        let data = gpu.read_buffer_bytes(&prim.vertex_buf, prim.vertex_buf.size())?;
+        Ok(data.as_chunks::<{ size_of::<MeshVertex>() }>().0.iter().map(|v| bytemuck::pod_read_unaligned(v)).collect())
+    }
+
+    pub fn read_overlays(&self, gpu: &GpuContext) -> T2aResult<(Vec<OverlayVertex>, Vec<OverlayVertex>)> {
+        let read = |buf: &Option<wgpu::Buffer>| -> T2aResult<Vec<OverlayVertex>> {
+            let Some(buf) = buf else { return Ok(vec![]) };
+            let data = gpu.read_buffer_bytes(buf, buf.size())?;
+            Ok(data.as_chunks::<{ size_of::<OverlayVertex>() }>().0.iter().map(|v| bytemuck::pod_read_unaligned(v)).collect())
+        };
+        Ok((read(&self.skeleton_buf)?, read(&self.physics_buf)?))
+    }
+
+    pub fn rest_pose(&self) -> &ScenePose { &self.rest_pose }
+
+    pub fn active_pose(&self) -> &ScenePose { &self.pose }
+
+    pub fn skeleton_overlay_vertex_count(&self) -> u32 { self.skeleton_vertex_count }
+
+    pub fn physics_overlay_vertex_count(&self) -> u32 { self.physics_vertex_count }
+
+    pub fn set_active_pose(&mut self, pose: ScenePose) {
+        self.pose = Arc::new(pose);
+        self.refresh_skeleton_overlay();
+        self.refresh_physics_overlay();
+    }
+
+    pub fn reset_active_pose(&mut self) {
+        self.pose = Arc::clone(&self.rest_pose);
+        self.refresh_skeleton_overlay();
+        self.refresh_physics_overlay();
+    }
+
     pub fn set_skeleton(&mut self, skeleton: Option<&SkeletonIr>) {
-        let verts = skeleton.map(build_skeleton_overlay_vertices).unwrap_or_else(|| posed_skeleton(&self.pose));
+        self.custom_skeleton = skeleton.cloned();
+        self.refresh_skeleton_overlay();
+    }
+
+    fn refresh_skeleton_overlay(&mut self) {
+        let custom = self.custom_skeleton.as_ref().filter(|_| Arc::ptr_eq(&self.pose, &self.rest_pose) || self.pose.bone_edges.is_empty());
+        let verts = custom.map(build_skeleton_overlay_vertices)
+            .unwrap_or_else(|| build_posed_skeleton_overlay(&self.pose));
         let (buf, count) = upload_overlay_buffer(&self.device, "t2a-vp-xray-vbuf", &verts);
         self.skeleton_buf = buf;
         self.skeleton_vertex_count = count;
@@ -130,7 +176,7 @@ impl ViewportRenderer {
     }
 
     fn refresh_physics_overlay(&mut self) {
-        let verts = self.physics.as_ref().map(|p| physics_vertices(Some(&self.pose), p)).unwrap_or_default();
+        let verts = self.physics.as_ref().map(|p| build_physics_overlay_for_pose(&self.pose, p)).unwrap_or_default();
         let (buf, count) = upload_overlay_buffer(&self.device, "t2a-vp-phys-vbuf", &verts);
         self.physics_buf = buf;
         self.physics_vertex_count = count;

@@ -1,39 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
 
-import { verifyFit, verifySeams, clearanceTests } from "./flagship_clearance.test.mjs";
-
-const scripts = {
-  character: ["character_body", "character_hair", "character_wardrobe"],
-  building: ["world_building"], vehicle: ["world_vehicle_prop"], prop: ["world_vehicle_prop"], material: ["material_3d"],
-};
-const cases = {
-  building: ["cyber_shrine", "japanese_pavilion", "gothic_sanctuary", "modern_atelier"],
-  vehicle: ["gt_hypercar", "mecha_strider", "vintage_fighter"],
-  prop: ["ornate_lantern", "katana_rack"],
-  material: ["mossy_cobblestone", "forest_floor", "cutaway_brick", "scifi_hull", "anime_plaid"],
-};
-const swaps = [
-  ["layered_bob", "beret", "tactical_crop", "off_shoulder_jacket", "asymmetric_pleated_skirt", "sneakers", "thigh_pouch"],
-  ["long_flowing", "ribbon", "blazer", "cape", "pleated_skirt", "loafers", "none"],
-  ["twin_tails", "headphones", "hoodie", "vest", "cargo_pants", "combat_boots", "backpack"],
-  ["high_ponytail", "cap", "tech_jacket", "trench_coat", "shorts", "sneakers", "katana"],
-  ["wolf_cut", "none", "sweater", "none", "slacks", "loafers", "choker_belt"],
-  ["short_spiky", "catears", "cuirass", "cape", "pleated_skirt", "greaves", "none"],
-];
-const names = ["hair_style", "headwear", "top", "outerwear", "bottom", "footwear", "accessory"];
-const factories = {};
-for (const [category, files] of Object.entries(scripts)) {
-  const source = ["kit", ...files].map(name =>
-    readFileSync(new URL("../../crates/t2a-ir/src/flagship/" + name + ".js", import.meta.url), "utf8")).join("\n");
-  assert.doesNotMatch(source, /\b(?:eval|fetch|document|window|require|import|export)\b|Math\.random/);
-  assert.ok(Buffer.byteLength(source) < 126 * 1024);
-  const module = await import("data:text/javascript," + encodeURIComponent(source + "\nexport { buildFlagshipAsset };"));
-  factories[category] = module.buildFlagshipAsset;
-}
+import { verifyFit, verifySeams, factories, cases, swaps, names, characters } from "./flagship_clearance.test.mjs?helpers";
 
 function topology(mesh) {
   const { index, attributes } = mesh.geometry, { position, uv } = attributes;
@@ -95,6 +65,14 @@ function verifyOutlines(meshes) {
   for (const material of new Set(meshes.map(m => m.material))) {
     const toon = material.userData.vrmMtoon;
     assert.equal(toon?.specVersion, "1.0", material.name);
+    if (material.name === "hair#ffffff") {
+      const [r, g, b] = toon.shadeColorFactor;
+      assert.ok(material.vertexColors && r > 3 * Math.max(g, b) && r < .6, "authored red hair shadows");
+    }
+    if (material.name === "iris#ffffff") {
+      assert.ok(material.roughness >= .36 && material.roughness <= .42);
+      assert.deepEqual(toon.shadeColorFactor, [.72, .76, .86]);
+    }
     assert.equal(toon.outlineWidthMode, "worldCoordinates");
     assert.ok(toon.outlineWidthFactor > 0 && Number.isFinite(toon.outlineWidthFactor));
     assert.ok(toon.shadingToonyFactor > .5 && toon.shadingToonyFactor <= 1);
@@ -266,7 +244,8 @@ for (const [i, values] of swaps.entries()) {
 }
 compare({ category: "character", art_style: "anime", preset: "anime_shrine_maiden", seed: 2338942982,
   wardrobe: { hair_style: "twin_tails", headwear: "catears", top: "hoodie", outerwear: "cape",
-    bottom: "pleated_skirt", footwear: "combat_boots", accessory: "katana" } }, "anime_swapped");
+    bottom: "pleated_skirt", footwear: "combat_boots", accessory: "katana" } }, "anime_shrine_maiden/twin_tails");
+compare({ category: "character", ...characters[3] }, "anime_swapped");
 for (const [category, presets] of Object.entries(cases)) for (const preset of presets) {
   compare({ category, art_style: "stylized", preset, seed: 132 }, preset);
 }
@@ -342,5 +321,3 @@ compare({ category: "character", art_style: "realistic", preset: "realistic_atel
 compare({ category: "character", art_style: "anime", preset: "anime_shrine_maiden", height: 1.68, head_ratio: 6.55,
   seed: 2563425122, wardrobe: { hair_style: "long_flowing", headwear: "ribbon", top: "blazer", outerwear: "cape",
     bottom: "pleated_skirt", footwear: "sneakers", accessory: "none" } }, "anime_shrine_maiden/default");
-
-clearanceTests(factories, cases.material);

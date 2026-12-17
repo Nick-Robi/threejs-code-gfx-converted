@@ -226,7 +226,8 @@ pub fn weld_identical_part_vertices(bufs: &VertexWeldBuffers<'_>) -> WeldedVerte
     };
     // WHY(invariant): `inv_cell` buckets at 4x `pos_tol` with edge-quarter neighbor probes prevent grid-straddle misses during welding.
     let inv_cell = 1.0 / f64::from(pos_tol * 4.0);
-    let mut buckets: HashMap<(i64, i64, i64), Vec<(u32, usize)>> = HashMap::with_capacity(vcount);
+    type WeldBuckets = HashMap<(i64, i64, i64), Vec<(u32, usize)>>;
+    let mut buckets: WeldBuckets = HashMap::with_capacity(vcount);
     let mut old_to_new: Vec<u32> = vec![u32::MAX; vcount];
     let mut remap: Vec<u32> = Vec::with_capacity(vcount);
     let mut out_indices: Vec<u32> = Vec::with_capacity(bufs.indices.len());
@@ -234,7 +235,7 @@ pub fn weld_identical_part_vertices(bufs: &VertexWeldBuffers<'_>) -> WeldedVerte
     let map_vertex = |old_v: u32,
                       old_to_new: &mut [u32],
                       remap: &mut Vec<u32>,
-                      buckets: &mut HashMap<(i64, i64, i64), Vec<(u32, usize)>>|
+                      buckets: &mut WeldBuckets|
      -> u32 {
         let vi = old_v as usize;
         if vi >= vcount {
@@ -296,7 +297,7 @@ pub fn weld_identical_part_vertices(bufs: &VertexWeldBuffers<'_>) -> WeldedVerte
         new_id
     };
 
-    for tri in bufs.indices.chunks_exact(3) {
+    for tri in bufs.indices.as_chunks::<3>().0 {
         let n0 = map_vertex(tri[0], &mut old_to_new, &mut remap, &mut buckets);
         let n1 = map_vertex(tri[1], &mut old_to_new, &mut remap, &mut buckets);
         let n2 = map_vertex(tri[2], &mut old_to_new, &mut remap, &mut buckets);

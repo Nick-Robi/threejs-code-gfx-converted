@@ -5,7 +5,6 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::Deserialize;
 use serde_json::Value;
 use t2a_runtime::{ColabOffloadAdapter, EnvironmentProbeReport, JobManager, JobManagerConfig};
 use t2a_types::{T2aError, T2aResult};
@@ -17,7 +16,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::error::ApiError;
 use crate::mcp_bridge::{
-    BridgeCommandRequest, BridgeCommandResponse, BridgePermission, BridgeRole,
+    BridgeCommandRequest, BridgeCommandResponse, BridgeRole,
     BridgeStatusResponse, McpBridge, PairRequest,
 };
 use crate::routes_jobs::{
@@ -71,46 +70,66 @@ impl AppState {
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HttpMcpPairRequest {
-    #[serde(default)]
-    pub action: Option<String>,
-    #[serde(default)]
-    pub role: Option<BridgeRole>,
-    #[serde(default)]
-    pub nonce: Option<String>,
-    #[serde(default)]
-    pub proof_hex: Option<String>,
-    #[serde(default)]
-    pub permission: Option<BridgePermission>,
-    #[serde(default)]
-    pub busy: Option<bool>,
-}
-
 pub async fn get_mcp_status(State(state): State<Arc<AppState>>) -> Json<BridgeStatusResponse> {
     Json(state.mcp_bridge.status())
 }
 
 pub async fn post_mcp_pair(
     State(state): State<Arc<AppState>>,
-    Json(body): Json<HttpMcpPairRequest>,
+    Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    let action = body.action.as_deref().unwrap_or(if body.proof_hex.is_some() { "pair" } else { "start" });
-    match action {
-        "start" => {
-            let challenge = state.mcp_bridge.start_pairing(body.permission.unwrap_or(BridgePermission::Inspect));
-            Ok(Json(serde_json::to_value(challenge).unwrap_or(Value::Null)))
-        }
+    let obj = body
+        .as_object()
+        .ok_or_else(|| ApiError::bad_request("expected JSON object"))?;
+    let action = match obj.get("action") {
+        Some(Value::String(s)) => Some(s.as_str()),
+        Some(_) => return Err(ApiError::bad_request("action must be a string")),
+        None => None,
+    };
+    if obj.contains_key("permission")
+        || obj.contains_key("busy")
+        || matches!(action, Some("start" | "set_permission" | "set_busy"))
+    {
+        return Err(ApiError::forbidden(
+            "pairing challenge issuance, permission, and busy state are managed locally by Studio",
+        ));
+    }
+    if obj.contains_key("code")
+        || obj.contains_key("pairingCode")
+        || obj.contains_key("pairing_code")
+    {
+        return Err(ApiError::bad_request(
+            "never send plaintext pairing code; compute proofHex locally using HMAC-SHA256",
+        ));
+    }
+    let resolved = action.unwrap_or(if obj.contains_key("proofHex") { "pair" } else { "" });
+    match resolved {
         "pair" => {
-            let nonce = body.nonce.ok_or_else(|| ApiError::bad_request("nonce is required"))?;
-            let proof_hex = body.proof_hex.ok_or_else(|| ApiError::bad_request("proofHex is required"))?;
-            let res = state.mcp_bridge.pair(PairRequest { role: body.role.unwrap_or(BridgeRole::Bridge), nonce, proof_hex })?;
+            let role = match obj.get("role") {
+                Some(v) => serde_json::from_value::<BridgeRole>(v.clone())
+                    .map_err(|_| ApiError::bad_request("invalid role; expected 'bridge' or 'studio'"))?,
+                None => BridgeRole::Bridge,
+            };
+            let nonce = obj
+                .get("nonce")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| ApiError::bad_request("nonce is required"))?
+                .to_string();
+            let proof_hex = obj
+                .get("proofHex")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| ApiError::bad_request("proofHex is required"))?
+                .to_string();
+            let res = state.mcp_bridge.pair(PairRequest { role, nonce, proof_hex })?;
             Ok(Json(serde_json::to_value(res).unwrap_or(Value::Null)))
         }
-        "set_permission" | "set_busy" => {
-            Err(ApiError::forbidden("permission and busy state are managed locally by Studio"))
-        }
+        "status" => Ok(Json(serde_json::to_value(state.mcp_bridge.status()).unwrap_or(Value::Null))),
+        "disconnect" => Ok(Json(serde_json::to_value(state.mcp_bridge.disconnect()).unwrap_or(Value::Null))),
+        "" => Err(ApiError::bad_request("action is required (pair, status, or disconnect)")),
         other => Err(ApiError::bad_request(format!("unsupported pair action '{other}'"))),
     }
 }

@@ -260,30 +260,27 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
         ),
         tool_def(
             "t2a_studio_pair",
-            "Manage one-time UUIDv4 mutual HMAC-SHA256 pairing, status, and disconnect for the local Studio bridge.",
+            "Complete mutual HMAC-SHA256 pairing, query status, or disconnect from the local Studio bridge using nonce + proofHex, then verify studioProofHex locally.",
             json!({
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["start", "pair", "status", "disconnect"] },
+                    "action": { "type": "string", "enum": ["pair", "status", "disconnect"] },
                     "role": { "type": "string", "enum": ["bridge", "studio"], "default": "bridge" },
-                    "code": { "type": "string" },
-                    "nonce": { "type": "string" },
-                    "proofHex": { "type": "string" },
-                    "permission": { "type": "string", "enum": ["inspect", "control"] }
+                    "nonce": { "type": "string", "minLength": 8, "maxLength": 128, "description": "Fresh per-attempt nonce bound into HMAC-SHA256 proofHex and studioProofHex." },
+                    "proofHex": { "type": "string", "description": "64-char hex HMAC-SHA256(secret, 'three2asset/mcp/v1/' + role + '/' + nonce); verify returned studioProofHex locally." }
                 },
                 "required": ["action"]
             }),
         ),
         tool_def(
             "t2a_studio_command",
-            "Execute a serialized, permission-checked, undoable Studio bridge command (inspect, edit state, journal, or undo).",
+            "Execute a serialized, Studio-gated, undoable Studio bridge command (inspect, edit state, journal, or undo) using the paired sessionId.",
             json!({
                 "type": "object",
                 "properties": {
-                    "sessionId": { "type": "string" },
+                    "sessionId": { "type": "string", "description": "Active sessionId returned after verifying mutual HMAC-SHA256 studioProofHex." },
                     "action": { "type": "string" },
-                    "payload": { "type": "object" },
-                    "readonly": { "type": "boolean" }
+                    "payload": { "type": "object" }
                 },
                 "required": ["sessionId", "action"]
             }),
@@ -329,9 +326,9 @@ pub fn read_mcp_resource(uri: &str) -> Option<Value> {
         "- Godot 4 and Unreal 5 Interchange: pass `-noq`.",
         "- Roblox: `<= 20,000` triangles per MeshPart with unpacked `SurfaceAppearance` maps.", "",
         "## Local Studio Pairing Protocol",
-        "- Start a 5-minute one-time UUIDv4 pairing challenge (`t2a_studio_pair` action `start`).",
-        "- Compute role-bound `HMAC-SHA256(code, \"three2asset/mcp/v1/\" + role + \"/\" + nonce)`.",
-        "- Complete pairing via `pair`; the code is discarded immediately after pairing.",
+        "- Issue the 5-minute one-time pairing challenge and Inspect/Control grant locally inside Studio (never remotely over MCP or HTTP).",
+        "- Compute `proofHex = HMAC-SHA256(secret, \"three2asset/mcp/v1/\" + role + \"/\" + nonce)` locally; never transmit the plaintext secret.",
+        "- Send `t2a_studio_pair` with `{ action: \"pair\", nonce, proofHex }` and verify the returned `studioProofHex` locally.",
         "- `inspect` permits read-only queries; `control` permits serialized, undoable edits when Studio is not busy.",
     ].join("\n");
     Some(json!({ "contents": [{ "uri": GUIDE_RESOURCE_URI, "mimeType": "text/markdown", "text": guide }] }))

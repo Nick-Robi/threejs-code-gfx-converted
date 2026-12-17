@@ -3,7 +3,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use egui::{Context, Ui};
 use t2a_gpu::{GpuContext, LightingPreset, LoadedGlbScene, OrbitCamera, ViewportRenderer, ViewportRenderParams};
+use t2a_runtime::flagship_pipeline::{compose_calibrated_turnaround_from_scene, compute_sheet_head_camera_bounds,
+    measure_loaded_scene_diagnostics, MeasuredTurnaroundDiagnostics, TurnaroundComposeResult};
 use t2a_runtime::FlagshipRunRequest;
+use crate::wgpu_callback::ViewportPaintCallback;
 use t2a_types::EngineTarget;
 use tokio::sync::oneshot;
 
@@ -253,72 +256,83 @@ pub fn show(ui: &mut Ui, state: &mut StudioState, backend: &StudioBackend) {
 }
 
 pub fn start_sheet(state: &mut StudioState, backend: &StudioBackend) {
-    let Some(scene) = state.shared_scene.clone().filter(|_| state.creator.preview.is_none() && state.creator.pending.is_none()) else {
+    if state.shared_scene.is_none() || state.creator.preview.is_some() || state.creator.pending.is_some() {
         state.status_banner = Some("Wait for the scene preview before rendering views.".into());
         return;
-    };
+    }
+    let frame = ViewportPaintCallback::from_state(state, [640.; 2]);
     let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     let path = backend.artifact_root_dir().join(format!("views-{id}/turnaround_sheet.png"));
     let (tx, rx) = oneshot::channel();
     state.creator.sheet = Some(rx);
     let spec = state.creator.spec.clone();
-    let params = state.effective_render_params();
     backend.runtime.spawn_blocking(move || {
-        let result = render_sheet(&scene, &spec, params, &path).map(|_| path).map_err(|e| e.to_string());
+        let scene = frame.scene.as_deref().expect("checked preview");
+        let result = render_sheet_frame(scene, &spec, frame.params, &path, Some(&frame)).map(|r| r.output_png).map_err(|e| e.to_string());
         let _ = tx.send(result);
     });
 }
 
-pub fn render_sheet(
-    scene: &LoadedGlbScene,
-    spec: &t2a_ir::flagship::FlagshipSpec,
-    mut params: ViewportRenderParams,
-    path: &Path,
-) -> anyhow::Result<()> {
+pub fn render_sheet(scene: &LoadedGlbScene, spec: &t2a_ir::flagship::FlagshipSpec,
+    params: ViewportRenderParams, path: &Path) -> anyhow::Result<TurnaroundComposeResult> {
+    render_sheet_frame(scene, spec, params, path, None)
+}
+
+fn render_sheet_frame(scene: &LoadedGlbScene, spec: &t2a_ir::flagship::FlagshipSpec, mut params: ViewportRenderParams,
+    path: &Path, frame: Option<&ViewportPaintCallback>) -> anyhow::Result<TurnaroundComposeResult> {
     use image::RgbaImage;
     spec.validate().map_err(anyhow::Error::msg)?;
+    let canonical = crate::creator_state::scene_with_canonical_material_names(scene);
+    let diag = measure_loaded_scene_diagnostics(&canonical, spec);
     let gpu = GpuContext::new_headless()?;
     let mut renderer = ViewportRenderer::new(gpu.device.clone(), gpu.queue.clone(), wgpu::TextureFormat::Rgba8Unorm);
     renderer.load_scene(scene);
+    if let Some(frame) = frame { frame.prepare_turnaround(&mut renderer, scene); }
     let dim = 640u32;
     params.show_grid = false;
     params.clear_color = [0.065, 0.085, 0.12, 1.];
-    let views_dir = path.with_extension("views");
-    std::fs::create_dir_all(&views_dir)?;
-    for (name, cam) in sheet_cameras(scene, spec) {
+    let id = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let views_dir = path.with_extension(format!("{id}.views"));
+    if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
+    std::fs::create_dir(&views_dir)?;
+    let cameras = sheet_cameras_with_diag(scene, &diag, spec);
+    let mut head_cam_y_bounds = None;
+    for (name, cam) in cameras {
+        if name == "head_00.png" {
+            let (target_y, half_h) = (cam.target[1], cam.ortho_half_height);
+            head_cam_y_bounds = Some((f64::from(target_y - half_h), f64::from(target_y + half_h)));
+        }
         let px = renderer.render_offscreen_rgba8(&gpu, dim, dim, &cam, &params)?;
         let img = RgbaImage::from_raw(dim, dim, px).ok_or_else(|| anyhow::anyhow!("Invalid render dimensions"))?;
         img.save(views_dir.join(name))?;
     }
-    let tri_count: usize = scene.primitives.iter().map(|v| v.indices.len() / 3).sum();
-    let bone_count = scene.skin_joint_count;
-    if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
-    t2a_runtime::flagship_pipeline::compose_calibrated_turnaround_for_spec(spec, &views_dir, path, tri_count, bone_count)?;
+    let result = compose_calibrated_turnaround_from_scene(&canonical, spec, &views_dir, path, head_cam_y_bounds);
     let _ = std::fs::remove_dir_all(&views_dir);
-    Ok(())
+    Ok(result?)
 }
 
-fn sheet_cameras(scene: &LoadedGlbScene, spec: &t2a_ir::flagship::FlagshipSpec) -> Vec<(String, OrbitCamera)> {
+pub fn sheet_cameras(scene: &LoadedGlbScene, spec: &t2a_ir::flagship::FlagshipSpec) -> Vec<(String, OrbitCamera)> {
+    let diag = crate::creator_state::measure_scene_diagnostics(scene, spec);
+    sheet_cameras_with_diag(scene, &diag, spec)
+}
+
+fn sheet_cameras_with_diag(scene: &LoadedGlbScene, diag: &MeasuredTurnaroundDiagnostics,
+    spec: &t2a_ir::flagship::FlagshipSpec) -> Vec<(String, OrbitCamera)> {
     let mut cameras = Vec::with_capacity(8);
     let character = spec.category == "character";
-    let size = scene.bounds.size();
-    let full = if character { spec.height * 1.15 } else { glam::Vec3::from(size).length() * 1.08 };
-    let mut cam = OrbitCamera::fit_bounds(&scene.bounds);
-    cam.pitch = 0.;
-    cam.orthographic = true;
-    cam.ortho_half_height = full * 0.5;
-    if character { cam.target = [0., spec.height * 0.51, 0.]; }
+    let max_ext = scene.bounds.size().into_iter().fold(0.1, f32::max);
+    let c = scene.bounds.center();
+    let mut cam = OrbitCamera { target: c, pitch: 0., orthographic: true, ortho_half_height: max_ext * 0.56,
+        ..OrbitCamera::fit_bounds(&scene.bounds) };
     let cardinals = [(0, 0.0_f32), (1, std::f32::consts::PI), (2, -std::f32::consts::FRAC_PI_2), (3, std::f32::consts::FRAC_PI_2)];
     for (idx, yaw) in cardinals {
         cam.yaw = yaw;
         cameras.push((format!("view_{idx:02}.png"), cam));
     }
     if character {
-        let head_h = size[1].max(spec.height) / spec.head_ratio.clamp(4.0, 9.0);
-        let span = head_h * 1.55;
-        let c = scene.bounds.center();
-        cam.target = [c[0], scene.bounds.max[1] - head_h * 0.65, c[2]];
-        cam.ortho_half_height = span * 0.5;
+        let (target_y, half_h, _) = compute_sheet_head_camera_bounds(diag, scene.bounds.max[1]);
+        cam.target = [c[0], target_y, c[2]];
+        cam.ortho_half_height = half_h;
         for (idx, yaw) in cardinals {
             cam.yaw = yaw;
             cameras.push((format!("head_{idx:02}.png"), cam));

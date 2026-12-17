@@ -7,7 +7,7 @@ use crate::{LoadedGlbScene, ScenePose};
 use t2a_types::{CharacterPhysicsIr, ColliderShapeKind, SkeletonIr};
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct OverlayVertex {
     pub position: [f32; 3],
     pub color: [f32; 4],
@@ -254,7 +254,7 @@ fn push_capsule_wireframe(out: &mut Vec<OverlayVertex>, a: Vec3, b: Vec3, radius
     }
 }
 
-pub(crate) fn posed_skeleton(pose: &ScenePose) -> Vec<OverlayVertex> {
+pub fn build_posed_skeleton_overlay(pose: &ScenePose) -> Vec<OverlayVertex> {
     let mut vertices = Vec::new();
     for &(start, end) in &pose.bone_edges {
         push_segment(&mut vertices, start.into(), end.into(), HIERARCHY_BONE_COLOR);
@@ -262,15 +262,19 @@ pub(crate) fn posed_skeleton(pose: &ScenePose) -> Vec<OverlayVertex> {
     vertices
 }
 
+pub fn build_physics_overlay_for_pose(pose: &ScenePose, physics: &CharacterPhysicsIr) -> Vec<OverlayVertex> {
+    physics_vertices(Some(pose), physics)
+}
+
 pub fn build_physics_overlay_from_scene(scene: &LoadedGlbScene, physics: &CharacterPhysicsIr) -> Vec<OverlayVertex> {
-    physics_vertices(Some(scene), physics)
+    build_physics_overlay_for_pose(scene, physics)
 }
 
 pub fn build_physics_overlay_vertices(physics: &CharacterPhysicsIr) -> Vec<OverlayVertex> {
     physics_vertices(None, physics)
 }
 
-pub(crate) fn physics_vertices(pose: Option<&ScenePose>, physics: &CharacterPhysicsIr) -> Vec<OverlayVertex> {
+fn physics_vertices(pose: Option<&ScenePose>, physics: &CharacterPhysicsIr) -> Vec<OverlayVertex> {
     let mut verts = Vec::new();
     let transform = |name: &str| match pose {
         Some(pose) => pose.transform(name),
@@ -307,9 +311,13 @@ pub(crate) fn physics_vertices(pose: Option<&ScenePose>, physics: &CharacterPhys
     for zone in &physics.jiggle_zones {
         let Some(world) = transform(&zone.bone_name) else { continue; };
         let pos = world.w_axis.truncate();
+        let basis = glam::Mat3::from_mat4(world);
+        let u = (basis * Vec3::X).normalize_or_zero();
+        let v = (basis * Vec3::Z).normalize_or_zero();
+        let (ax_u, ax_v) = if u.length_squared() > 0.25 && v.length_squared() > 0.25 { (u, v) } else { (Vec3::X, Vec3::Z) };
         let r = (zone.squash_limit * 0.32).clamp(0.024, 0.085);
         push_octahedron(&mut verts, pos, r, JIGGLE_CORAL_COLOR);
-        push_circle_ring(&mut verts, pos, Vec3::X, Vec3::Z, r * 1.15, 14, JIGGLE_CORAL_COLOR);
+        push_circle_ring(&mut verts, pos, ax_u, ax_v, r * 1.15, 14, JIGGLE_CORAL_COLOR);
     }
     verts
 }

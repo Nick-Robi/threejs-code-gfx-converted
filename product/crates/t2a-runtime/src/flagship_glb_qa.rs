@@ -1,17 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::{fs, path::{Path, PathBuf}, time::Instant};
 use serde_json::Value;
-use t2a_geom::nedo_solver::{BodyCollider, NedoClothSolver};
-use t2a_gpu::load_glb_bytes;
+use t2a_geom::nedo_solver::{BodyCollider, NedoClothSolver, ObstacleSurface, weld_seams};
+use t2a_gpu::{load_glb_bytes, LoadedGlbScene};
 use t2a_ir::{flagship::FlagshipSpec, sha256_hex};
 use t2a_qa::turnaround::AnatomicalLandmark;
 use t2a_types::{BundleFileEntry, ExportBundleManifest, NedoClothSpec, NedoFabricPreset, T2aError, T2aResult};
 use crate::flagship_pipeline::{parse_cloth_preset, NedoDrapeOutcome};
-
-const FLAGSHIP_TOP_FILES: &[&str] = &["recipe.json", "reproduce.ps1", "reproduce.sh", "qa-contact-sheet.png", "parity-report.json", "flagship_report.json", "spec.json", "concept.js", "model.js"];
-const FLAGSHIP_DIRS: &[&str] = &["canonical", "textures", "presets", "vrm", "physics", "physics-packs"];
-const MAT4_ID: [f32; 16] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.];
-
 #[derive(Debug, Clone)]
 pub struct GlbMeshInstance {
     pub node_name: String, pub mesh_name: String, pub part_ancestors: Vec<String>,
@@ -21,15 +16,17 @@ pub struct GlbMeshInstance {
 pub struct ExtractedGlbGarment {
     pub mesh_name: String, pub positions: Vec<[f32; 3]>, pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>, pub pins: Vec<u32>, pub seams: Vec<[u32; 2]>,
+    pub garment_meshes: Vec<String>, pub body: ObstacleSurface, pub layers: ObstacleSurface,
     pub pleat_edges: Vec<[u32; 2]>, pub colliders: Vec<BodyCollider>,
 }
 #[derive(Debug, Clone)]
-pub struct GlbTurnaroundDiagnostics {
+pub struct MeasuredTurnaroundDiagnostics {
+    pub skin_joint_count: usize,
     pub triangle_count: u32, pub bone_count: usize, pub degenerate_faces: u32, pub non_manifold_edges: u32,
     pub height_cm: f64, pub head_ratio: f64, pub landmarks: Vec<AnatomicalLandmark>,
     pub body_min_y: f32, pub body_max_y: f32, pub head_center_y: f32, pub head_height_m: f32,
 }
-
+pub type GlbTurnaroundDiagnostics = MeasuredTurnaroundDiagnostics;
 fn le_u32(b: &[u8], o: usize) -> u32 { u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
 fn parse_glb_chunks(bytes: &[u8]) -> T2aResult<(Value, &[u8])> {
     if bytes.len() < 20 || &bytes[0..4] != b"glTF" { return Err(T2aError::Validation("invalid GLB magic header".into())); }
@@ -40,67 +37,30 @@ fn parse_glb_chunks(bytes: &[u8]) -> T2aResult<(Value, &[u8])> {
     let bin = if off + 8 <= bytes.len() && &bytes[off + 4..off + 8] == b"BIN\0" { &bytes[off + 8..(off + 8 + le_u32(bytes, off) as usize).min(bytes.len())] } else { &[] };
     Ok((root, bin))
 }
-fn mul_mat4(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
-    let mut out = [0.0f32; 16];
-    for c in 0..4 { for r in 0..4 { out[c * 4 + r] = (0..4).map(|k| a[k * 4 + r] * b[c * 4 + k]).sum(); } }
-    out
-}
-fn arr3(v: Option<&Value>, def: [f32; 3]) -> [f32; 3] {
-    v.and_then(Value::as_array).filter(|a| a.len() == 3)
-        .map(|a| [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(f64::from(def[i])) as f32)).unwrap_or(def)
-}
-fn node_local_mat4(node: &Value) -> [f32; 16] {
-    if let Some(arr) = node.get("matrix").and_then(Value::as_array).filter(|a| a.len() == 16) {
-        let mut m = MAT4_ID;
-        for (i, v) in arr.iter().enumerate() { m[i] = v.as_f64().unwrap_or(0.0) as f32; }
-        return m;
-    }
-    let (t, s) = (arr3(node.get("translation"), [0., 0., 0.]), arr3(node.get("scale"), [1., 1., 1.]));
-    let q = node.get("rotation").and_then(Value::as_array).filter(|a| a.len() == 4)
-        .map(|a| [0, 1, 2, 3].map(|i| a[i].as_f64().unwrap_or(if i == 3 { 1. } else { 0. }) as f32)).unwrap_or([0., 0., 0., 1.]);
-    let (x, y, z, w) = (q[0], q[1], q[2], q[3]);
-    let (x2, y2, z2) = (x + x, y + y, z + z);
-    let (xx, xy, xz, yy, yz, zz, wx, wy, wz) = (x * x2, x * y2, x * z2, y * y2, y * z2, z * z2, w * x2, w * y2, w * z2);
-    [(1. - (yy + zz)) * s[0], (xy + wz) * s[0], (xz - wy) * s[0], 0., (xy - wz) * s[1], (1. - (xx + zz)) * s[1], (yz + wx) * s[1], 0., (xz + wy) * s[2], (yz - wx) * s[2], (1. - (xx + yy)) * s[2], 0., t[0], t[1], t[2], 1.]
-}
-fn xform_pt(m: &[f32; 16], p: [f32; 3]) -> [f32; 3] {
-    [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]]
-}
-fn mat4_det3(m: &[f32; 16]) -> f32 {
-    m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2])
-}
 fn accessor_slice(root: &Value, idx: usize) -> Option<(usize, usize, usize, u64)> {
     let acc = root.get("accessors")?.as_array()?.get(idx)?;
     let bv = root.get("bufferViews")?.as_array()?.get(acc.get("bufferView")?.as_u64()? as usize)?;
     let off = bv.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize + acc.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
     Some((off, acc.get("count")?.as_u64()? as usize, bv.get("byteStride").and_then(Value::as_u64).unwrap_or(0) as usize, acc.get("componentType")?.as_u64()?))
 }
-fn read_f32_vec<const N: usize>(root: &Value, bin: &[u8], idx: usize) -> Vec<[f32; N]> {
-    let Some((off, count, raw_stride, 5126)) = accessor_slice(root, idx) else { return Vec::new(); };
-    let (stride, mut out) = (raw_stride.max(N * 4), Vec::with_capacity(count));
+fn read_accessor(root:&Value,bin:&[u8],idx:usize, width:usize) -> Vec<u32> {
+    let Some((off,count,stride,ctype)) = accessor_slice(root,idx) else {return vec![]};
+    let size = match ctype {5121=>1,5123=>2,5125|5126=>4,_=>return vec![]};
+    let (stride,mut data)=(stride.max(size*width),Vec::new());
     for i in 0..count {
-        let base = off + i * stride;
-        if base + N * 4 > bin.len() { break; }
-        let mut item = [0.0f32; N];
-        for (c, slot) in item.iter_mut().enumerate() { *slot = f32::from_bits(le_u32(bin, base + c * 4)); }
-        out.push(item);
+        let Some(bytes) = bin.get(off+i*stride..off+i*stride+width*size) else {break};
+        for part in bytes.chunks_exact(size) { let mut word=[0;4]; word[..size].copy_from_slice(part); data.push(u32::from_le_bytes(word)); }
     }
-    out
+    data
 }
-fn read_indices(root: &Value, bin: &[u8], idx: usize) -> Vec<u32> {
-    let Some((off, count, raw_stride, ctype)) = accessor_slice(root, idx) else { return Vec::new(); };
-    let elem = match ctype { 5121 => 1, 5123 => 2, 5125 => 4, _ => return Vec::new() };
-    let (stride, mut out) = (raw_stride.max(elem), Vec::with_capacity(count));
-    for i in 0..count {
-        let p = off + i * stride;
-        if p + elem > bin.len() { break; }
-        out.push(match ctype { 5121 => u32::from(bin[p]), 5123 => u32::from(u16::from_le_bytes([bin[p], bin[p + 1]])), 5125 => le_u32(bin, p), _ => 0 });
-    }
-    out
+fn scene_instances(scene: &LoadedGlbScene) -> Vec<GlbMeshInstance> {
+    scene.primitives.iter().map(|p| GlbMeshInstance {
+        node_name: String::new(), mesh_name: String::new(), part_ancestors: Vec::new(),
+        positions: p.vertices.iter().map(|v| v.position).collect(), uvs: p.vertices.iter().map(|v| v.uv).collect(), indices: p.indices.clone(),
+    }).collect()
 }
-type GlbInstances = (Vec<GlbMeshInstance>, BTreeMap<String, [f32; 3]>);
-fn extract_glb_instances(glb_bytes: &[u8]) -> T2aResult<GlbInstances> {
-    let (root, bin) = parse_glb_chunks(glb_bytes)?;
+fn extract_glb_instances(glb_bytes: &[u8], scene: &LoadedGlbScene) -> T2aResult<Vec<GlbMeshInstance>> {
+    let (root, _) = parse_glb_chunks(glb_bytes)?;
     let nodes = root.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default();
     let meshes = root.get("meshes").and_then(Value::as_array).cloned().unwrap_or_default();
     let scene_idx = root.get("scene").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -111,37 +71,30 @@ fn extract_glb_instances(glb_bytes: &[u8]) -> T2aResult<GlbInstances> {
             let kids: BTreeSet<usize> = nodes.iter().flat_map(|n| n.get("children").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_u64().map(|c| c as usize))).collect();
             (0..nodes.len()).filter(|i| !kids.contains(i)).collect()
         });
-    let (mut instances, mut node_pos, mut visited) = (Vec::new(), BTreeMap::new(), BTreeSet::new());
-    let mut stack: Vec<(usize, [f32; 16], Vec<String>)> = roots.into_iter().rev().map(|r| (r, MAT4_ID, Vec::new())).collect();
-    while let Some((ni, parent_m, mut parts)) = stack.pop() {
+    let mut instances = scene_instances(scene);
+    let mut primitives = instances.iter_mut();
+    let mut visited = BTreeSet::new();
+    let mut stack: Vec<(usize, Vec<String>)> = roots.into_iter().rev().map(|r| (r, Vec::new())).collect();
+    while let Some((ni, mut parts)) = stack.pop() {
         if !visited.insert(ni) || ni >= nodes.len() { continue; }
         let node = &nodes[ni];
-        let world = mul_mat4(&parent_m, &node_local_mat4(node));
         let nname = node.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-        if !nname.is_empty() {
-            node_pos.insert(nname.clone(), [world[12], world[13], world[14]]);
-            if nname.starts_with("T2A_Part_") { parts.push(nname.clone()); }
-        }
-        if let Some(mi) = node.get("mesh").and_then(Value::as_u64).map(|v| v as usize).filter(|&m| m < meshes.len()) {
-            let mesh = &meshes[mi];
-            let (mname, flip) = (mesh.get("name").and_then(Value::as_str).unwrap_or(&nname).to_string(), mat4_det3(&world) < 0.0);
-            for prim in mesh.get("primitives").and_then(Value::as_array).into_iter().flatten() {
-                if prim.get("mode").and_then(Value::as_u64).unwrap_or(4) != 4 { continue; }
-                let Some(pos_acc) = prim.pointer("/attributes/POSITION").and_then(Value::as_u64).map(|v| v as usize) else { continue; };
-                let raw_pos = read_f32_vec::<3>(&root, bin, pos_acc);
-                if raw_pos.is_empty() { continue; }
-                let positions: Vec<[f32; 3]> = raw_pos.into_iter().map(|p| xform_pt(&world, p)).collect();
-                let mut indices = prim.get("indices").and_then(Value::as_u64).map(|v| read_indices(&root, bin, v as usize)).unwrap_or_else(|| (0..positions.len() as u32).collect());
-                if flip { for t in indices.as_chunks_mut::<3>().0 { t.swap(1, 2); } }
-                let uvs = prim.pointer("/attributes/TEXCOORD_0").and_then(Value::as_u64).map(|v| read_f32_vec::<2>(&root, bin, v as usize)).unwrap_or_default();
-                instances.push(GlbMeshInstance { node_name: nname.clone(), mesh_name: mname.clone(), part_ancestors: parts.clone(), positions, uvs, indices });
+        if nname.starts_with("T2A_Part_") { parts.push(nname.clone()); }
+        if let Some(mesh) = node["mesh"].as_u64().and_then(|mi| meshes.get(mi as usize)) {
+            for prim in mesh["primitives"].as_array().into_iter().flatten() {
+                if prim["mode"].as_u64().unwrap_or(4) != 4 || prim["attributes"]["POSITION"].is_null() { continue; }
+                let inst = primitives.next().ok_or_else(|| T2aError::Geometry("missing loaded GLB primitive".into()))?;
+                inst.node_name.clone_from(&nname);
+                inst.mesh_name = mesh["name"].as_str().unwrap_or(&nname).to_owned();
+                inst.part_ancestors.clone_from(&parts);
             }
         }
         if let Some(kids) = node.get("children").and_then(Value::as_array) {
-            for kid in kids.iter().rev().filter_map(|v| v.as_u64().map(|c| c as usize)) { stack.push((kid, world, parts.clone())); }
+            for kid in kids.iter().rev().filter_map(|v| v.as_u64().map(|c| c as usize)) { stack.push((kid, parts.clone())); }
         }
     }
-    Ok((instances, node_pos))
+    if primitives.next().is_some() { return Err(T2aError::Geometry("unmapped GLB primitive".into())); }
+    Ok(instances)
 }
 fn topology_stats_for_instances(instances: &[GlbMeshInstance]) -> (u32, u32) {
     let (mut deg, mut non_manifold) = (0u32, 0u32);
@@ -170,7 +123,17 @@ fn topology_stats_for_instances(instances: &[GlbMeshInstance]) -> (u32, u32) {
     (deg, non_manifold)
 }
 pub fn compute_glb_topology_stats(glb_bytes: &[u8]) -> T2aResult<(u32, u32)> {
-    Ok(topology_stats_for_instances(&extract_glb_instances(glb_bytes)?.0))
+    if let Ok(scene) = load_glb_bytes(glb_bytes) { return Ok(topology_stats_for_instances(&scene_instances(&scene))); }
+    let (root, bin) = parse_glb_chunks(glb_bytes)?;
+    let mut instances = Vec::new();
+    for prim in root["meshes"].as_array().into_iter().flatten().flat_map(|m| m["primitives"].as_array().into_iter().flatten()) {
+        if prim["mode"].as_u64().unwrap_or(4) != 4 { continue; }
+        let Some(id) = prim["attributes"]["POSITION"].as_u64() else { continue; };
+        let positions: Vec<_> = read_accessor(&root,bin,id as usize,3).as_chunks::<3>().0.iter().map(|t|t.map(f32::from_bits)).collect();
+        let indices = prim["indices"].as_u64().map(|i| read_accessor(&root,bin,i as usize,1)).unwrap_or_else(|| (0..positions.len() as u32).collect());
+        instances.push(GlbMeshInstance { positions, indices, node_name: String::new(), mesh_name: String::new(), uvs: vec![], part_ancestors: vec![] });
+    }
+    Ok(topology_stats_for_instances(&instances))
 }
 fn seg_dist(p: [f32; 3], a: [f32; 3], b: [f32; 3]) -> f32 {
     let (ab, ap) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [p[0] - a[0], p[1] - a[1], p[2] - a[2]]);
@@ -178,121 +141,132 @@ fn seg_dist(p: [f32; 3], a: [f32; 3], b: [f32; 3]) -> f32 {
     let (dx, dy, dz) = (ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t);
     (dx * dx + dy * dy + dz * dz).sqrt()
 }
-fn min_mesh_dist(positions: &[[f32; 3]], indices: &[u32], a: [f32; 3], b: [f32; 3]) -> f32 {
-    let mut d = positions.iter().fold(f32::INFINITY, |m, &p| m.min(seg_dist(p, a, b)));
-    for tri in indices.as_chunks::<3>().0 {
-        let (p0, p1, p2) = (positions[tri[0] as usize], positions[tri[1] as usize], positions[tri[2] as usize]);
-        let mid = |u: [f32; 3], v: [f32; 3]| [(u[0] + v[0]) * 0.5, (u[1] + v[1]) * 0.5, (u[2] + v[2]) * 0.5];
-        let cen = [(p0[0] + p1[0] + p2[0]) / 3.0, (p0[1] + p1[1] + p2[1]) / 3.0, (p0[2] + p1[2] + p2[2]) / 3.0];
-        for s in [mid(p0, p1), mid(p1, p2), mid(p2, p0), cen] { d = d.min(seg_dist(s, a, b)); }
-    }
-    d
-}
-fn detect_coincident_seams(positions: &[[f32; 3]]) -> Vec<[u32; 2]> {
-    let (inv_cell, eps_sq, mut seams) = (1.0 / 4e-4_f32, 1e-8_f32, Vec::new());
-    let mut buckets: HashMap<(i64, i64, i64), Vec<u32>> = HashMap::with_capacity(positions.len());
-    for (i, p) in positions.iter().enumerate() {
-        let (cx, cy, cz) = ((p[0] * inv_cell).floor() as i64, (p[1] * inv_cell).floor() as i64, (p[2] * inv_cell).floor() as i64);
-        let mut matched = None;
-        'scan: for dx in -1..=1 { for dy in -1..=1 { for dz in -1..=1 {
-            if let Some(list) = buckets.get(&(cx + dx, cy + dy, cz + dz)) {
-                for &o in list {
-                    let q = positions[o as usize];
-                    if (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2) <= eps_sq { matched = Some(o); break 'scan; }
-                }
-            }
-        }}}
-        if let Some(o) = matched { seams.push([o, i as u32]); }
-        buckets.entry((cx, cy, cz)).or_default().push(i as u32);
-    }
-    seams
-}
 fn match_garment_instances<'a>(instances: &'a [GlbMeshInstance], spec: &FlagshipSpec) -> (String, Vec<&'a GlbMeshInstance>) {
     let under = |i: &GlbMeshInstance, part: &str| i.part_ancestors.iter().any(|p| p == part);
-    let has_key = |i: &GlbMeshInstance, key: &str| {
-        let (n, m, k) = (i.node_name.to_ascii_lowercase(), i.mesh_name.to_ascii_lowercase(), key.to_ascii_lowercase());
-        !k.is_empty() && k != "none" && (n == k || m == k || n.starts_with(&k) || m.starts_with(&k))
-    };
-    for (label, list) in [
-        (&spec.wardrobe.bottom, instances.iter().filter(|i| under(i, "T2A_Part_Bottom") && has_key(i, &spec.wardrobe.bottom)).collect::<Vec<_>>()),
-        (&spec.wardrobe.bottom, instances.iter().filter(|i| has_key(i, &spec.wardrobe.bottom)).collect::<Vec<_>>()),
-        (&spec.wardrobe.outerwear, instances.iter().filter(|i| under(i, "T2A_Part_Outerwear") && has_key(i, &spec.wardrobe.outerwear)).collect::<Vec<_>>()),
-        (&spec.wardrobe.outerwear, instances.iter().filter(|i| has_key(i, &spec.wardrobe.outerwear)).collect::<Vec<_>>()),
-    ] {
-        if !list.is_empty() { return (if list.len() == 1 { list[0].mesh_name.clone() } else { label.clone() }, list); }
+    for (label, part) in [(&spec.wardrobe.bottom,"T2A_Part_Bottom"),(&spec.wardrobe.outerwear,"T2A_Part_Outerwear")] {
+        let key = label.to_ascii_lowercase();
+        if key.is_empty() || key == "none" {continue;}
+        for grouped in [true,false] {
+            let list: Vec<_> = instances.iter().filter(|i| (!grouped || under(i,part)) &&
+                [&i.node_name,&i.mesh_name].iter().any(|s| s.to_ascii_lowercase().starts_with(&key))).collect();
+            if !list.is_empty() {return (if list.len() == 1 {list[0].mesh_name.clone()} else {label.clone()},list);}
+        }
     }
     instances.iter().filter(|i| (under(i, "T2A_Part_Bottom") || under(i, "T2A_Part_Outerwear")) && !matches!(i.mesh_name.as_str(), "Belt" | "Buckle" | "Enamel" | "Clasp" | "Snap"))
         .max_by_key(|i| i.positions.len()).map(|f| (f.mesh_name.clone(), vec![f])).unwrap_or_else(|| (spec.wardrobe.bottom.clone(), Vec::new()))
 }
 pub fn extract_glb_garment(glb_bytes: &[u8], spec: &FlagshipSpec) -> T2aResult<ExtractedGlbGarment> {
-    let ((instances, node_pos), scene) = (extract_glb_instances(glb_bytes)?, load_glb_bytes(glb_bytes)?);
+    let scene = load_glb_bytes(glb_bytes)?;
+    let instances = extract_glb_instances(glb_bytes, &scene)?;
     let (mesh_name, matched) = match_garment_instances(&instances, spec);
     if matched.is_empty() { return Err(T2aError::Geometry(format!("no exported garment mesh found in GLB for '{}'", spec.wardrobe.bottom))); }
     let (mut positions, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new());
+    let garment_meshes = matched.iter().map(|i| i.mesh_name.clone()).collect();
+    let (mut layers,mut body) = (ObstacleSurface::default(),ObstacleSurface::default());
+    let mut colliders = Vec::new();
+    for (label,mesh,start,end) in [
+        ("Hips","Torso","Hips","Spine"), ("Chest","Torso","Spine","Neck"),
+        ("LeftThigh","LeftLeg","LeftUpperLeg","LeftLowerLeg"), ("RightThigh","RightLeg","RightUpperLeg","RightLowerLeg"),
+        ("LeftShin","LeftLeg","LeftLowerLeg","LeftFoot"), ("RightShin","RightLeg","RightLowerLeg","RightFoot"),
+        ("LeftFoot","LeftInstep","LeftFoot","LeftToes"), ("RightFoot","RightInstep","RightFoot","RightToes"),
+    ] {
+        let (Some(&a),Some(&b)) = (scene.bone_world_positions.get(start),scene.bone_world_positions.get(end)) else {continue};
+        let r = instances.iter().filter(|i| i.mesh_name == mesh).flat_map(|i| &i.positions)
+            .filter(|p| match (mesh,start) { ("Torso","Hips") => p[1] <= b[1], ("Torso",_) => p[1] >= a[1],
+                _ if label.ends_with("Thigh") => p[1] >= b[1], _ if label.ends_with("Shin") => p[1] <= a[1], _ => true })
+            .map(|&p| seg_dist(p,a,b)).fold(0.,f32::max);
+        if r>0. { colliders.push(BodyCollider::capsule(format!("Col_{label}"),a,b,r+0.002)); }
+    }
+    body.capsules.clone_from(&colliders);
+    for inst in instances.iter().filter(|i| !matched.iter().any(|j| std::ptr::eq(*i,*j))) {
+        let is_body = inst.part_ancestors.iter().any(|a| a == "T2A_Part_Body") || ["Torso","Leg","Instep","Foot","Pelvis"].iter().any(|k| inst.mesh_name.ends_with(k));
+        let surface = if is_body {&mut body} else {&mut layers};
+        for t in inst.indices.as_chunks::<3>().0 { surface.push(t.map(|i| inst.positions[i as usize])); }
+    }
     for inst in matched {
         let base = positions.len() as u32;
         positions.extend_from_slice(&inst.positions);
-        if inst.uvs.len() == inst.positions.len() { uvs.extend_from_slice(&inst.uvs); } else { uvs.resize(positions.len(), [0.0, 0.0]); }
+        uvs.extend_from_slice(&inst.uvs);
         indices.extend(inst.indices.iter().map(|&idx| base + idx));
     }
     let (min_y, max_y) = positions.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
-    let pin_cutoff = max_y - 0.08 * (max_y - min_y).max(1e-4);
-    let mut pins: Vec<u32> = (0..positions.len() as u32).filter(|&i| positions[i as usize][1] >= pin_cutoff).collect();
-    if pins.is_empty() { pins.push(0); }
-    let bone = |names: &[&str], def: [f32; 3]| names.iter().find_map(|n| scene.bone_world_positions.get(*n).or_else(|| node_pos.get(*n)).copied()).unwrap_or(def);
-    let (s, hip, chest) = ((spec.height / 1.68).clamp(0.8, 1.35), spec.proportions.hip, spec.proportions.chest);
-    let (hips, spine, chest_b) = (bone(&["Hips", "hips"], [0., 0.955 * s, -0.005 * s]), bone(&["Spine", "spine"], [0., 1.080 * s, 0.005 * s]), bone(&["Chest", "chest"], [0., 1.200 * s, -0.008 * s]));
-    let (l_hip, r_hip) = (bone(&["LeftUpperLeg", "leftUpperLeg"], [0.091 * s * hip, 0.930 * s, 0.]), bone(&["RightUpperLeg", "rightUpperLeg"], [-0.091 * s * hip, 0.930 * s, 0.]));
-    let (l_knee, r_knee) = (bone(&["LeftLowerLeg", "leftLowerLeg"], [0.083 * s * hip, 0.567 * s, 0.014 * s]), bone(&["RightLowerLeg", "rightLowerLeg"], [-0.083 * s * hip, 0.567 * s, 0.014 * s]));
-    let (l_foot, r_foot) = (bone(&["LeftFoot", "leftFoot"], [0.081 * s * hip, 0.123 * s, -0.008 * s]), bone(&["RightFoot", "rightFoot"], [-0.081 * s * hip, 0.123 * s, -0.008 * s]));
-    let lerp3 = |a: [f32; 3], b: [f32; 3], t: f32| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-    let mut specs = vec![("Col_Hips", hips, lerp3(hips, spine, 0.45), 0.115 * s * hip), ("Col_LeftThigh", l_hip, l_knee, 0.072 * s * hip), ("Col_RightThigh", r_hip, r_knee, 0.072 * s * hip)];
-    if min_y < l_knee[1] + 0.05 { specs.extend([("Col_LeftShin", l_knee, l_foot, 0.046 * s), ("Col_RightShin", r_knee, r_foot, 0.046 * s)]); }
-    if max_y > spine[1] + 0.05 { specs.push(("Col_Chest", spine, chest_b, 0.110 * s * chest)); }
-    let mut colliders = Vec::new();
-    for (name, a, b, nominal) in specs {
-        let (mut pa, mut pb) = (a, b);
-        let mut rad = nominal.min(min_mesh_dist(&positions, &indices, pa, pb) - 0.010);
-        if name == "Col_Hips" && rad < 0.018 { (pa, pb) = (lerp3(hips, spine, 0.35), lerp3(hips, spine, 0.85)); rad = nominal.min(min_mesh_dist(&positions, &indices, pa, pb) - 0.010); }
-        if rad >= 0.015 { colliders.push(BodyCollider::capsule(name, pa, pb, rad)); }
-    }
+    let span = max_y - min_y;
+    let trousers = mesh_name == "slacks" || mesh_name == "cargo_pants";
+    let pins = positions.iter().enumerate().filter(|(_,p)| p[1] >= max_y - 0.08*span ||
+        (trousers && (p[1] <= min_y + 0.03*span || p[0].abs() < 0.012))).map(|(i,_)| i as u32).collect();
     let pleat_edges = if parse_cloth_preset(&spec.physics.cloth_preset) == NedoFabricPreset::Pleated {
         indices.as_chunks::<3>().0.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])])
             .filter(|&(u, v)| { let (p, q) = (positions[u as usize], positions[v as usize]); let dy = (q[1] - p[1]).abs(); dy > 2.0 * (q[0] - p[0]).hypot(q[2] - p[2]) && dy > 0.005 })
             .map(|(u, v)| [u, v]).collect()
     } else { Vec::new() };
-    Ok(ExtractedGlbGarment { mesh_name, seams: detect_coincident_seams(&positions), positions, uvs, indices, pins, pleat_edges, colliders })
+    Ok(ExtractedGlbGarment { mesh_name, garment_meshes, body, layers,
+        seams: weld_seams(&positions,&[],&[],1e-5).welded_seams, positions, uvs, indices, pins, pleat_edges, colliders })
 }
 pub fn simulate_nedo_on_garment(garment: &ExtractedGlbGarment, spec: &FlagshipSpec, steps: u32, wind_override: Option<[f32; 3]>) -> T2aResult<NedoDrapeOutcome> {
     let (started, fabric) = (Instant::now(), parse_cloth_preset(&spec.physics.cloth_preset));
     let cloth = NedoClothSpec { mesh_name: garment.mesh_name.clone(), fabric, pins: garment.pins.clone(), seams: garment.seams.clone(), pleat_edges: garment.pleat_edges.clone(), layer_order: 2, clearance_m: 0.004, iterations: 8 };
     let (sim_steps, wind) = (steps.clamp(1, 240), wind_override.unwrap_or(spec.physics.wind));
-    let mut solver = NedoClothSolver::new(&garment.positions, &garment.indices, &cloth, 1e-4);
-    let m = solver.settle_drape(sim_steps, 1.0 / 60.0, [0.0, -9.81, 0.0], wind, &garment.colliders);
-    if !m.all_finite || m.penetrating_vertices > 0 { return Err(T2aError::Geometry(format!("NeDO drape failed: finite={} penetrations={}", m.all_finite, m.penetrating_vertices))); }
+    let mut solver = NedoClothSolver::new(&garment.positions, &garment.indices, &cloth, 1e-5);
+    solver.garment_meshes.clone_from(&garment.garment_meshes);
+    solver.fit_surfaces(&garment.body,&garment.layers,8,true);
+    let extra: Vec<_> = garment.colliders.iter().filter(|c| !garment.body.capsules.contains(c)).cloned().collect();
+    let hard = extra.as_slice();
+    let mut m = solver.measure_metrics(hard);
+    if m.penetrating_vertices > 0 {return Err(T2aError::Geometry(format!("NeDO initial collider penetrations: {}", m.penetrating_vertices)));}
+    for block in (0..sim_steps).step_by(7) {
+        if block > 0 { solver.fit_surfaces(&garment.body,&garment.layers,3,false); }
+        let step = solver.settle_drape((sim_steps-block).min(7), 1.0 / 60.0, [0.0, -9.81, 0.0], wind, hard);
+        m.penetrating_vertices = m.penetrating_vertices.max(step.penetrating_vertices);
+        m.max_penetration_m = m.max_penetration_m.max(step.max_penetration_m);
+        m.max_velocity = m.max_velocity.max(step.max_velocity); m.all_finite &= step.all_finite;
+    }
+    solver.fit_surfaces(&garment.body,&garment.layers,10,false);
+    let body_triangle_intersections = solver.check_inter_layer_clearance(&garment.body,0.0025);
+    let inter_layer_intersections = solver.check_inter_layer_clearance(&garment.layers,0.0025);
+    let (mean_relative_edge_stretch,max_relative_edge_stretch) = solver.relative_stretch();
+    m.mean_stretch_error = solver.measure_metrics(hard).mean_stretch_error;
+    if !m.all_finite || m.penetrating_vertices > 0 || body_triangle_intersections > 0 || inter_layer_intersections > 0 || mean_relative_edge_stretch >= 0.025 || max_relative_edge_stretch >= 0.06 {
+        return Err(T2aError::Geometry(format!("NeDO drape failed: {m:?} body={body_triangle_intersections} layers={inter_layer_intersections} mean={mean_relative_edge_stretch} max={max_relative_edge_stretch}")));
+    }
     let payload = solver.to_webgpu_payload(&garment.colliders);
-    Ok(NedoDrapeOutcome { fabric, steps: sim_steps, particle_count: payload.particle_count, welded_seams: payload.welded_seams.len(), penetrations: m.penetrating_vertices, max_penetration_m: m.max_penetration_m, mean_stretch_error: m.mean_stretch_error, max_velocity: m.max_velocity, all_finite: m.all_finite, duration_ms: started.elapsed().as_secs_f64() * 1000.0, report_path: None, payload_path: None, payload })
+    Ok(NedoDrapeOutcome { body_triangle_intersections, inter_layer_intersections, mean_relative_edge_stretch, max_relative_edge_stretch, fabric, steps: sim_steps, particle_count: payload.particle_count, welded_seams: payload.welded_seams.len(), penetrations: m.penetrating_vertices, max_penetration_m: m.max_penetration_m, mean_stretch_error: m.mean_stretch_error, max_velocity: m.max_velocity, all_finite: m.all_finite, duration_ms: started.elapsed().as_secs_f64() * 1000.0, report_path: None, payload_path: None, payload })
 }
 pub fn extract_glb_diagnostics(glb_bytes: &[u8], spec: &FlagshipSpec) -> T2aResult<GlbTurnaroundDiagnostics> {
-    let ((instances, node_pos), scene) = (extract_glb_instances(glb_bytes)?, load_glb_bytes(glb_bytes)?);
+    measure_glb_diagnostics(glb_bytes, spec)
+}
+pub fn measure_glb_diagnostics(glb_bytes: &[u8], spec: &FlagshipSpec) -> T2aResult<MeasuredTurnaroundDiagnostics> {
+    Ok(measure_loaded_scene_diagnostics(&load_glb_bytes(glb_bytes)?, spec))
+}
+pub fn measure_loaded_scene_diagnostics(scene: &LoadedGlbScene, spec: &FlagshipSpec) -> MeasuredTurnaroundDiagnostics {
+    let instances = scene_instances(scene);
     let (degenerate_faces, non_manifold_edges) = topology_stats_for_instances(&instances);
     let (triangle_count, bone_count) = (instances.iter().map(|i| (i.indices.len() / 3) as u32).sum(), scene.skin_joint_count);
-    let (mut body_min_y, mut body_max_y, mut face_min_y) = (f32::INFINITY, f32::NEG_INFINITY, f32::INFINITY);
-    for inst in &instances {
-        if !inst.part_ancestors.iter().any(|p| p == "T2A_Part_Headwear" || p == "T2A_Part_Accessory") { for p in &inst.positions { body_min_y = body_min_y.min(p[1]); body_max_y = body_max_y.max(p[1]); } }
-        if inst.mesh_name == "FaceSculpt" || inst.node_name == "FaceSculpt" { for p in &inst.positions { face_min_y = face_min_y.min(p[1]); } }
+    let (body_min_y, mut body_max_y, mut face_min_y) = (scene.bounds.min[1], scene.bounds.max[1], f32::INFINITY);
+    if bone_count > 0 {
+        let (mut crown,mut face_top) = (f32::NEG_INFINITY,f32::NEG_INFINITY);
+        let axis = scene.bone_world_positions.get("Head").map_or(scene.bounds.center()[0], |p| p[0]);
+        for (inst, prim) in instances.iter().zip(&scene.primitives) {
+            let Some(mat) = scene.materials.get(prim.material_index) else { continue; };
+            let skin = mat.name.starts_with("skin");
+            if !skin && !mat.name.starts_with("hair") { continue; }
+            let (lo, hi, left, right) = inst.positions.iter().fold((f32::INFINITY, f32::NEG_INFINITY, false, false), |(lo, hi, l, r), p|
+                (lo.min(p[1]), hi.max(p[1]), l || p[0] < axis, r || p[0] > axis));
+            if !left || !right { continue; }
+            crown = crown.max(hi);
+            if skin && hi > face_top { face_top = hi; face_min_y = lo; }
+        }
+        if crown.is_finite() && crown > body_min_y { body_max_y = crown; }
     }
-    if !body_min_y.is_finite() || !body_max_y.is_finite() || body_max_y <= body_min_y { (body_min_y, body_max_y) = (scene.bounds.min[1], scene.bounds.max[1]); }
     let height_m = (body_max_y - body_min_y).max(0.05);
     let bone_y = |names: &[&str]| -> Option<f32> {
-        let ys: Vec<f32> = names.iter().filter_map(|n| scene.bone_world_positions.get(*n).or_else(|| node_pos.get(*n)).map(|p| p[1])).collect();
+        let ys: Vec<f32> = names.iter().filter_map(|n| scene.bone_world_positions.get(*n).map(|p| p[1])).collect();
         (!ys.is_empty()).then(|| ys.iter().sum::<f32>() / ys.len() as f32)
     };
     let frac = |y: f32| f64::from(((y - body_min_y) / height_m).clamp(0.0, 1.0));
     let (head_y, neck_y, eye_y) = (bone_y(&["Head", "head"]), bone_y(&["Neck", "neck"]), bone_y(&["LeftEye", "RightEye", "leftEye", "rightEye"]));
     let chin_y = if face_min_y.is_finite() { face_min_y } else if let (Some(h), Some(n)) = (head_y, neck_y) { n + (h - n) * 0.45 } else { body_max_y - height_m / spec.head_ratio.clamp(4.0, 9.0) };
-    let head_height_m = (body_max_y - chin_y).max(height_m / spec.head_ratio.clamp(4.0, 9.0));
-    let head_ratio = if spec.category == "character" && body_max_y > chin_y + 0.05 { f64::from(height_m / (body_max_y - chin_y)).clamp(4.0, 9.5) } else { f64::from(spec.head_ratio) };
+    let head_height_m = (body_max_y - chin_y).max(0.01);
+    let head_ratio = if spec.category == "character" && body_max_y > chin_y + 0.05 { f64::from(height_m / head_height_m) } else { f64::from(spec.head_ratio) };
     let landmarks = if bone_count > 0 {
         let chin_f = frac(chin_y);
         [
@@ -304,18 +278,7 @@ pub fn extract_glb_diagnostics(glb_bytes: &[u8], spec: &FlagshipSpec) -> T2aResu
             ("Ankle", bone_y(&["LeftFoot", "RightFoot", "leftFoot", "rightFoot"]).map(frac).unwrap_or(chin_f * 12.3 / 142.3)), ("Sole", 0.0),
         ].into_iter().map(|(l, f)| AnatomicalLandmark { label: l.into(), height_fraction: f }).collect()
     } else { Vec::new() };
-    Ok(GlbTurnaroundDiagnostics { triangle_count, bone_count, degenerate_faces, non_manifold_edges, height_cm: f64::from(height_m) * 100.0, head_ratio, landmarks, body_min_y, body_max_y, head_center_y: (body_max_y + chin_y) * 0.5, head_height_m })
-}
-fn collect_recursive(dir: &Path, prefix: &str, out: &mut BTreeMap<String, PathBuf>) -> T2aResult<()> {
-    let mut entries: Vec<_> = fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
-    entries.sort_by_key(|e| e.file_name());
-    for entry in entries {
-        let ft = entry.file_type()?;
-        if ft.is_symlink() { continue; }
-        let rel = format!("{prefix}/{}", entry.file_name().to_string_lossy());
-        if ft.is_dir() { collect_recursive(&entry.path(), &rel, out)?; } else if ft.is_file() { out.insert(rel, entry.path()); }
-    }
-    Ok(())
+    MeasuredTurnaroundDiagnostics { skin_joint_count: bone_count, triangle_count, bone_count, degenerate_faces, non_manifold_edges, height_cm: f64::from(height_m) * 100.0, head_ratio, landmarks, body_min_y, body_max_y, head_center_y: (body_max_y + chin_y) * 0.5, head_height_m }
 }
 fn crc32_ieee(bytes: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
@@ -350,11 +313,13 @@ fn write_deterministic_stored_zip(entries: &[(String, Vec<u8>)], zip_path: &Path
 }
 pub fn update_flagship_manifest_and_zip(out_dir: &Path, base: &ExportBundleManifest) -> T2aResult<ExportBundleManifest> {
     let mut paths = BTreeMap::new();
-    for entry in &base.files { let p = out_dir.join(&entry.relative_path); if p.is_file() { paths.insert(entry.relative_path.clone(), p); } }
-    for &name in FLAGSHIP_TOP_FILES { let p = out_dir.join(name); if p.is_file() { paths.insert(name.into(), p); } }
-    for &dir in FLAGSHIP_DIRS { let d = out_dir.join(dir); if d.is_dir() { collect_recursive(&d, dir, &mut paths)?; } }
-    let sheet = out_dir.join("turnaround").join("turnaround_sheet.png");
-    if sheet.is_file() { paths.insert("turnaround/turnaround_sheet.png".into(), sheet); }
+    for entry in &base.files {
+        let path = Path::new(&entry.relative_path);
+        if !path.components().all(|c| matches!(c, std::path::Component::Normal(_))) || entry.relative_path.contains('\\') {
+            return Err(T2aError::Validation("invalid bundle path".into()));
+        }
+        paths.insert(entry.relative_path.clone(), out_dir.join(path));
+    }
     let (mut files, mut zip_entries) = (Vec::with_capacity(paths.len()), Vec::with_capacity(paths.len() + 1));
     for (rel, full) in paths {
         let bytes = fs::read(&full)?;
@@ -369,4 +334,45 @@ pub fn update_flagship_manifest_and_zip(out_dir: &Path, base: &ExportBundleManif
     zip_entries.sort_by(|a, b| a.0.cmp(&b.0));
     write_deterministic_stored_zip(&zip_entries, &out_dir.join("asset-bundle.zip"))?;
     Ok(manifest)
+}
+pub(crate) struct ConversionStage(pub PathBuf);
+impl Drop for ConversionStage {
+    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+}
+impl ConversionStage {
+    pub fn new(out: &Path) -> T2aResult<Self> {
+        let stage = out.join(format!(".conversion-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&stage)?;
+        Ok(Self(stage))
+    }
+    pub fn publish(&self, out: &Path, run: &mut crate::pipeline::PipelineRunResult) -> T2aResult<()> {
+        for item in &run.manifest.files {
+            let target = out.join(&item.relative_path);
+            if let Some(parent) = target.parent() { fs::create_dir_all(parent)?; }
+            fs::rename(self.0.join(&item.relative_path), target)?;
+        }
+        for path in run.engine_bundle_paths.values_mut().chain([&mut run.canonical_glb_path]) {
+            *path = out.join(path.strip_prefix(&self.0).map_err(|e| T2aError::Validation(e.to_string()))?);
+        }
+        for dir in ["qa-work", "renders"] {
+            if self.0.join(dir).exists() {
+                if out.join(dir).is_dir() { fs::remove_dir_all(out.join(dir))?; }
+                fs::rename(self.0.join(dir), out.join(dir))?;
+            }
+        }
+        Ok(())
+    }
+}
+pub(crate) fn package_run(report: &crate::flagship_pipeline::FlagshipRunReport, mut manifest: ExportBundleManifest) -> T2aResult<()> {
+    let out = &report.out_dir;
+    let extra = [Some(out.join("flagship_report.json")), Some(report.spec_path.clone()), Some(report.concept_path.clone()),
+        Some(report.model_path.clone()), report.turnaround_sheet_path.clone(), report.rigged_glb_path.clone(),
+        report.vrm_path.clone(), report.vrm_path.as_ref().map(|_| out.join("canonical/character.vrm")),
+        report.nedo_payload_path.clone(), report.nedo_report_path.clone()];
+    for path in extra.into_iter().flatten().chain(report.physics_pack_files.iter().cloned()) {
+        let rel = path.strip_prefix(out).map_err(|e| T2aError::Validation(e.to_string()))?;
+        manifest.files.push(BundleFileEntry { relative_path: rel.to_string_lossy().replace('\\', "/"), byte_length: 0, sha256: String::new() });
+    }
+    update_flagship_manifest_and_zip(out, &manifest)?;
+    Ok(())
 }

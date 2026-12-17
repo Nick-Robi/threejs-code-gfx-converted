@@ -1,0 +1,21 @@
+{
+  "root_cause": "update_flagship_manifest_and_zip walked the entire export directory recursively, packaging stale character VRM and physics outputs when an output directory was reused by a material export.",
+  "prevention": "Build manifest.json and asset-bundle.zip strictly from an explicit current-run artifact inventory and remove stale character-only outputs when exporting non-character assets into an existing directory.",
+  "scope": "Audited manifest indexing and ZIP assembly in product/crates/t2a-runtime/src/flagship_glb_qa.rs and flagship_pipeline.rs.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-runtime/src/flagship_glb_qa.rs",
+    "product/crates/t2a-runtime/src/flagship_pipeline.rs",
+    "product/crates/t2a-runtime/tests/flagship_pipeline.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-runtime/tests/flagship_pipeline.rs",
+    "command": "cargo test --locked --offline -p t2a-runtime --test flagship_pipeline",
+    "failure": "Exporting anime_vanguard then mossy_cobblestone into the same directory left stale character.vrm, asset_physics.glb, physics/, and physics-packs/ entries in the material ZIP.",
+    "success": "Exit 0 (6/6 flagship_pipeline tests); repeated character-to-material export into one directory excludes all stale character outputs and unknown files from manifest.json and asset-bundle.zip.",
+    "mutation": "Injecting stale character outputs or an unknown canonical file into the reused directory is excluded by the explicit inventory and fails any directory-walk regression.",
+    "sha256": "d2e44d71e65ebe70443a8d4c126f9baf4cd13099bf290fd365a931ae865fc7a2"
+  }
+}

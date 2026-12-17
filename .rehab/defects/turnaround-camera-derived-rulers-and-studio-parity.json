@@ -1,0 +1,24 @@
+{
+  "root_cause": "turnaround.rs mapped head ruler ticks across unpadded [0,1] tile space ignoring orthographic head camera padding, and Studio's Render 8 Views called compose_calibrated_turnaround_for_spec with nominal proportions and hardcoded zero topology counts.",
+  "prevention": "Project head and body ruler ticks directly from orthographic camera bounds via project_orthographic_ticks, and share measure_loaded_scene_diagnostics plus compose_calibrated_turnaround_from_scene between export and Studio UI/sheets.",
+  "scope": "Audited turnaround composition and camera framing across product/crates/t2a-qa/src/turnaround.rs, t2a-runtime/src/flagship_pipeline.rs, and t2a-studio physics_lighting_panel.rs and turnaround_mcp_pane.rs.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-qa/src/turnaround.rs",
+    "product/crates/t2a-qa/tests/turnaround.rs",
+    "product/crates/t2a-runtime/src/flagship_pipeline.rs",
+    "product/crates/t2a-studio/src/physics_lighting_panel.rs",
+    "product/crates/t2a-studio/src/turnaround_mcp_pane.rs",
+    "product/crates/t2a-studio/tests/creator_studio.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-qa/tests/turnaround.rs",
+    "command": "cargo test --locked --offline -p t2a-qa --test turnaround",
+    "failure": "Pass 4 head rulers missed padded chin/crown framing and Studio Render 8 Views showed nominal 168.0 cm / 6.55 heads with hardcoded zero topology instead of GLB-measured 167.6 cm / 6.64 heads.",
+    "success": "Exit 0 (t2a-qa turnaround + t2a-studio creator_studio); head/body rulers align within <= 2 px of camera-projected landmarks and Studio UI, Studio sheet, and exported GLB agree to 0.0 cm (167.6 cm, 6.64H, 104 joints).",
+    "mutation": "Disabling camera-derived head ticks failed the crown row alignment check at row 171 (exit 101) before restoring.",
+    "sha256": "b93245fb11f322f3ce3c848bdcbeb24779aad35eaf69551ec86982b10b49ff64"
+  }
+}

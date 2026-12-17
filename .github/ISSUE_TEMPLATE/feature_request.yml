@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest an engine preset, shader/TSL node support, or Studio feature
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Missing Capability
+      description: What Three.js / R3F / WebGPU feature or engine export preset is missing?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the expected IR, baked map, CLI flag, or engine preset output.
+    validations:
+      required: true

@@ -1,0 +1,26 @@
+name: Bug Report
+description: Report a conversion parity failure, sandbox issue, or Studio bug in Three2Asset
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the scene conversion failure, visual parity mismatch, or Studio error.
+    validations:
+      required: true
+  - type: textarea
+    id: probe
+    attributes:
+      label: Output of `three2asset probe`
+      description: Paste your probe output (GPU, Chromium WebGPU/WebGL2, gltfpack, Blender versions).
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproducible Scene / Command
+      description: Share the fixture name or minimal Three.js / R3F / WebGPU+TSL snippet and CLI flags used.
+    validations:
+      required: true

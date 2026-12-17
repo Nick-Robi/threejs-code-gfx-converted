@@ -11,6 +11,6 @@ trigger: always_on
    - `G4` Blackwell (`RTX PRO 6000`, `96 GB` VRAM, `~176 GB` RAM, `sm_120`, `~8-9 CU/hr`): `>16 GB` VRAM jobs (8K `RGBA32F` multi-attachment SSAA+JFA bakes, dense `500k-5M` tri Laplacian curve-skeleton / `Quadriflow` remeshes, `5-20+` asset batch Blender Cycles OptiX bakes & gold-set FLIP/LPIPS sweeps, and v2 `SkinTokens`/`UniRig`). If CLI `G4` hits HTTP 503 (`L4` auto-fallback), use browser-connected `--attach` when 96 GB is required.
    - `A100`/`H100`: blocked unless owner creates an approval file.
 3. **Invocation & Mandatory Guards**:
-   - Ephemeral runs: `colab-safe-run -Gpu cpu|T4|L4|G4 -Timeout 1800 <script.py> [args]` (no `--keep`, set `COLAB_PROJECT=threejs-code-gfx-converted`, shared workspace `G:\T3Projects\_colab-shared\{inbox,outbox\threejs-code-gfx-converted,scripts,logs}\`).
+   - Ephemeral runs: `colab-safe-run -Gpu cpu|T4|L4|G4 -Timeout 1800 <script.py> [args]` (no `--keep`, set `COLAB_PROJECT=threejs-code-gfx-converted`, shared workspace `<COLAB_SHARED_DIR>/{inbox,outbox/threejs-code-gfx-converted,scripts,logs}/`).
    - Warm batch: `scp -r` to `colab-g4:/content/work/threejs-code-gfx-converted/`, then `colab stop -s <name>` and verify `colab-guard status` / `colab sessions` (`0` active).
    - Never bypass `colab_guard.py` (exit `42`, `80 CU/day`, `>=200 CU` floor, max 2 VMs, 10-min reaper), never run interactive `colab drivemount`/`auth`/`repl`, and **never host live Studio APIs, web apps, or tunnels on Colab (ToS)**.

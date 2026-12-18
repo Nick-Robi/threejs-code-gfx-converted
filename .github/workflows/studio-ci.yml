@@ -17,7 +17,9 @@ permissions:
 jobs:
   validate-linux:
     name: Governance & Quality Oracles (linux)
-    runs-on: ${{ fromJSON(vars.CI_LINUX_RUNNER || '"ubuntu-slim"') }}
+    # The owner runs this job locally with `python scripts/ci_local.py`; GitHub runs it for everyone else.
+    if: github.actor != github.repository_owner || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-slim
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -65,8 +67,9 @@ jobs:
 
   validate-windows:
     name: Governance & Quality Oracles (windows)
-    if: vars.CI_WINDOWS_RUNNER != '' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ fromJSON(vars.CI_WINDOWS_RUNNER || '"windows-latest"') }}
+    # The owner runs this job locally with `python scripts/ci_local.py`; GitHub runs it for everyone else.
+    if: (github.actor != github.repository_owner || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || github.event_name == 'workflow_dispatch')
+    runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2

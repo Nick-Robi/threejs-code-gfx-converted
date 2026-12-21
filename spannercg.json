@@ -1,0 +1,10 @@
+{
+  "exclude": [
+    "**/fixtures/",
+    "data/**",
+    "out/**",
+    "scratch/**",
+    "tools/rehab/**",
+    "wiki/**"
+  ]
+}

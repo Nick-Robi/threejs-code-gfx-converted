@@ -20,3 +20,5 @@ product/evidence/tmp/
 product/scratch/
 scratch/
 out/
+.spannercg/
+.spannercg-*/

@@ -1,0 +1,26 @@
+{
+  "root_cause": "The production matrix planned lod1 and lod2 steps for every fixture, but whether a fixture gets LODs is decided inside the pipeline (qualifies_for_lods in product/crates/t2a-export/src/lod_plan.rs, called from pipeline_export.rs) and nothing in the export output recorded that decision. The matrix could therefore only require LODs everywhere, which failed small fixtures such as 01 (908 triangles) for a file the pipeline never intends to write, and the only alternatives were a hand-kept opt-out list or a copy of the triangle threshold in Python.",
+  "prevention": "convert now writes convert-summary.json next to the canonical output with lodsRequired, lodTriangleCount and lodMinSourceTriangles, computed by calling t2a_export::qualifies_for_lods on the same clay-mesh triangle count the pipeline gates on; no threshold value exists in the CLI or in Python. scripts/production_matrix_report.py reads that file: required fixtures must have both LOD files, parity reports and audits; not-required fixtures are reported as not-required with their triangle count and their LOD steps are marked not-required instead of missing-input; a summary without a boolean lodsRequired and an integer lodTriangleCount is a problem and is treated as required. A LOD file that exists is gated even when not required. The matrix convert step now passes --strict.",
+  "scope": "Checked every place the matrix treats a missing LOD: step planning and run status in scripts/production_matrix.py, file, parity and audit checks in scripts/production_matrix_report.py, and the stage-only exit code. Searched product/crates and scripts for other copies of the LOD trigger: LOD_MIN_SOURCE_TRIANGLES is defined once in lod_plan.rs and is read, not repeated, by the CLI. The report code was moved out of production_matrix.py into production_matrix_report.py because the script was at the 400-line limit.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-cli/Cargo.toml",
+    "product/crates/t2a-cli/src/commands.rs",
+    "scripts/production_matrix.py",
+    "scripts/production_matrix_report.py",
+    "scripts/test_production_matrix.py",
+    "scripts/test_production_matrix_lods.py"
+  ],
+  "exceptions": [
+    "generate_lod_chain may legitimately skip a level whose triangle count is not below the level above (reported by export-lod; none of the 16 qualifying production assets does today). The matrix fails such a fixture for the missing file; the lead decides whether the pipeline should state per-level requirements."
+  ],
+  "proof": {
+    "test": "scripts/test_production_matrix_lods.py",
+    "command": "python -IB -m unittest discover -s scripts -p \"test_production_matrix*.py\"",
+    "failure": "Matrix smoke on fixture 01 before the change: verify-lod1, verify-lod2, audit-lod1 and audit-lod2 were missing-input and the summary listed four LOD problems for a 908-triangle asset.",
+    "success": "Ran 17 tests, OK. Real run on fixtures 01 and 02 at --res 1024: 01 reports lods not-required (908 triangles at export) with its four LOD steps marked not-required and no LOD problem; 02 reports lods required (4224 triangles at export), both LOD files present, 0 failed LOD views. cargo test -p t2a-cli --bins: the_convert_summary_states_whether_lods_are_required_and_on_what_count passes.",
+    "mutation": "Each fault fails the suite and was reverted (file digests compared before and after): waiving required-but-missing LODs fails test_required_lods_that_were_not_exported_fail_the_fixture; reading a missing field as not-required and dropping the unknown-status problem each fail test_an_export_that_does_not_state_the_lod_requirement_fails; running not-required steps as missing-input fails test_lods_the_export_does_not_require_are_reported_with_their_triangle_count; dropping --strict from convert fails the plan test. In Rust, making lodsRequired always false and omitting lodTriangleCount each fail the commands.rs unit test.",
+    "sha256": "908159cb98700e0446e345f68baa343e18dc8da63e93d09dd9e0308bc829e376"
+  }
+}

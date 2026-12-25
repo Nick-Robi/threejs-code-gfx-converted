@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "captureRes": 1024,
   "fixtures": [
     {"path": "product/fixtures/01-kitbash-turret.tsx", "res": 2048},
     {"path": "product/fixtures/02-procedural-relic.js", "res": 2048},

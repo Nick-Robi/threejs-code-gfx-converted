@@ -14,6 +14,6 @@
     "failure": "HEAD fixture, production canonical packed with the same flags (out/_swarm/geom-pod/q14/10head-web14.audit.json): warnings ['back-to-back: Mesh_2<->Mesh_4 (1 pairs)'], a row 2 lame top edge against the row 1 lacing block, gap +0.96 mm.",
     "success": "Edited fixture at --res 4096 --ssaa 2: canonical audit errors [] warnings [], packed copy errors [] warnings []; parity passed true on all 14 views, worst dE00 p95 2.170 and worst normal p95 4.065, no view more than +0.073 dE00 p95 above the production report.",
     "mutation": "Setting the block back to G.box(0.18, 0.105, 0.088, ...) restores the HEAD control warning. Setting the extension to a flat 13 mm makes the locate tool report the block bottom 0.03 mm from the bottom edge of its own lame on row 2 (10fix1-geo.b2b.json); a flat 6 mm leaves lame edge pairs from -1.98 to +1.93 mm (10fix2-geo.b2b.json).",
-    "sha256": "2ecdb07c770be5aed33d8eeed50370266010caa328e09119a17bc7becf06ffd8"
+    "sha256": "f83c6c2b19e1913e20546e2a291e3d521549f531e80ef336417ab0ea22e49fc5"
   }
 }

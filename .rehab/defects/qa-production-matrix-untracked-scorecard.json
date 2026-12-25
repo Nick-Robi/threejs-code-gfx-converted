@@ -16,6 +16,6 @@
     "failure": "verify_all_102_presets.ps1 at 3187ff6 printed PASS for 11-abyssal-elder-wyrm-bust roblox although 7 of its 14 views failed, and summarize_18.py could not see albedo p95, SSIM or normal p95 failures.",
     "success": "Ran 13 tests, OK. Summary stage over the existing reports exits 1 and lists every failed view per target.",
     "mutation": "Making failed_views skip the per-view recount when the report says passed fails test_any_failed_view_report_audit_or_export_fails_the_matrix and test_every_metric_is_counted_per_view_at_its_limit (2 failures of 13). Restored: 13 pass.",
-    "sha256": "2ecdb07c770be5aed33d8eeed50370266010caa328e09119a17bc7becf06ffd8"
+    "sha256": "f83c6c2b19e1913e20546e2a291e3d521549f531e80ef336417ab0ea22e49fc5"
   }
 }

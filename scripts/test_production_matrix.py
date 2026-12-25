@@ -14,6 +14,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts import production_matrix as pm
+from scripts import production_matrix_report as pr
 
 TURRET = "product/fixtures/01-kitbash-turret.tsx"
 WYRM = "product/fixtures/11-abyssal-elder-wyrm-bust.js"
@@ -21,6 +22,7 @@ LIMITS = {
     "flipMeanMax": 0.05, "silhouetteIoUMin": 0.99, "albedoDeltaE00MeanMax": 1.5, "albedoDeltaE00P95Max": 3.0,
     "ssimMin": 0.96, "worldNormalErrorMeanDegMax": 2.0, "worldNormalErrorP95DegMax": 5.0,
 }
+LODS_REQUIRED = {"lodsRequired": True, "lodTriangleCount": 84112}
 CLEAN_VIEW = {
     "flipMean": 0.005, "silhouetteIoU": 1.0, "albedoDeltaE00Mean": 0.6, "albedoDeltaE00P95": 1.2,
     "ssim": 0.995, "worldNormalErrorMeanDeg": 0.9, "worldNormalErrorP95Deg": 2.8,
@@ -33,7 +35,7 @@ def view(name: str, **overrides: float) -> dict:
 
 def report(*views: dict, passed: bool | None = None, **extra: object) -> dict:
     rows = list(views) or [view("ortho-front"), view("persp-000")]
-    ok = all(not pm.failed_views({"thresholds": LIMITS, "views": [v]}) for v in rows) if passed is None else passed
+    ok = all(not pr.failed_views({"thresholds": LIMITS, "views": [v]}) for v in rows) if passed is None else passed
     return {"passed": ok, "thresholds": LIMITS, "views": rows, **extra}
 
 
@@ -53,35 +55,40 @@ def write_glb(path: Path, triangles: int = 12, nodes: int = 2) -> None:
     path.write_bytes(struct.pack("<IIIII", 0x46546C67, 2, 20 + len(body), len(body), 0x4E4F534A) + body)
 
 
-def write_asset(out_root: Path, slug: str, reports: dict | None = None, audits: dict | None = None) -> Path:
+def write_asset(out_root: Path, slug: str, reports: dict | None = None, audits: dict | None = None,
+                export: dict | None = LODS_REQUIRED) -> Path:
     asset = out_root / slug
-    for rel in pm.GLBS.values():
+    if export is not None:
+        write_json(asset / pr.CONVERT_SUMMARY, export)
+    for rel in pr.GLBS.values():
         write_glb(asset / rel)
-    (asset / pm.USDZ).parent.mkdir(parents=True, exist_ok=True)
-    (asset / pm.USDZ).write_bytes(b"usdz")
-    for target in pm.GLBS:
-        write_json(pm.parity_report(asset, target), (reports or {}).get(target, report()))
+    (asset / pr.USDZ).parent.mkdir(parents=True, exist_ok=True)
+    (asset / pr.USDZ).write_bytes(b"usdz")
+    for target in pr.GLBS:
+        write_json(pr.parity_report(asset, target), (reports or {}).get(target, report()))
         clean = {"pass": True, "errors": [], "warnings": []}
-        write_json(pm.audit_report(out_root, slug, target), (audits or {}).get(target, clean))
+        write_json(pr.audit_report(out_root, slug, target), (audits or {}).get(target, clean))
     return asset
 
 
 class FakeTools:
-    def __init__(self, verify_reports: dict | None = None) -> None:
+    def __init__(self, verify_reports: dict | None = None, export: dict | None = LODS_REQUIRED, lods: bool = True) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.verify_reports = verify_reports or {}
+        self.export, self.lods = export, lods
 
     def __call__(self, command: tuple[str, ...], log: Path) -> int:
         self.calls.append(command)
         log.write_text("fake", encoding="utf-8")
         out = Path(command[command.index("--out") + 1])
         if "convert" in command:
-            for rel in pm.GLBS.values():
+            for rel in (r for r in pr.GLBS.values() if self.lods or r not in pr.LODS.values()):
                 write_glb(out / rel)
             write_json(out / "manifest.json", {})
+            write_json(out / pr.CONVERT_SUMMARY, self.export or {})
             write_json(out / "parity-report.json", report())
             (out / "qa-work/ref").mkdir(parents=True)
-            for rel in pm.CROSSFORMAT.values():
+            for rel in pr.CROSSFORMAT.values():
                 (out / rel).parent.mkdir(parents=True, exist_ok=True)
                 (out / rel).write_bytes(b"candidate")
         elif "verify-glb" in command:
@@ -108,7 +115,7 @@ class TempCase(unittest.TestCase):
         exe = self.tmp / "three2asset.exe"
         if not exe.exists():
             exe.write_bytes(b"exe")
-        base = {"repo_root": REPO_ROOT, "out_root": self.out_root, "exe": str(exe), "blender": "blender"}
+        base = {"repo_root": REPO_ROOT, "out_root": self.out_root, "exe": str(exe), "blender": "blender", "capture_res": 1024}
         return pm.Config(**{**base, **overrides})
 
     def run_main(self, *argv: str, tools: FakeTools | None = None) -> tuple[int, list[str], FakeTools]:
@@ -129,6 +136,10 @@ class ManifestAndSelectionTests(unittest.TestCase):
             expected = 2048 if number <= 8 else 8192 if number == 16 else 4096
             self.assertEqual(by_id[f"{number:02d}"], expected, number)
         self.assertEqual(fixtures[10].slug, "11-abyssal-elder-wyrm-bust")
+        self.assertEqual(pm.manifest_capture_res(doc), 1024)
+        for bad in ({}, {"captureRes": 300}, {"captureRes": "1024"}, {"captureRes": True}, {"captureRes": 4096}):
+            with self.assertRaisesRegex(pm.MatrixError, "captureRes"):
+                pm.manifest_capture_res(bad)
 
     def test_invalid_manifests_are_rejected_with_the_offending_entry(self) -> None:
         good = {"path": TURRET, "res": 2048}
@@ -167,16 +178,17 @@ class PlanTests(TempCase):
         export, heavy = (s for s in steps if s.stage == "export")
         text = " ".join(export.command)
         self.assertIn(f"convert {TURRET} --out {(self.out_root / '01-kitbash-turret').as_posix()} --res 2048 --ssaa 2", text)
-        self.assertTrue(text.endswith(f"--lods --targets {pm.CONVERT_TARGETS}"), text)
+        self.assertTrue(text.endswith(f"--capture-res 1024 --strict --lods --targets {pm.CONVERT_TARGETS}"), text)
+        self.assertIn(self.out_root / "01-kitbash-turret" / pr.CONVERT_SUMMARY, export.outputs)
         self.assertEqual((export.heavy, heavy.heavy, export.gpu), (False, True, True))
         verify = {s.name: s.command for s in steps if s.stage == "verify" and s.slug.startswith("11")}
-        self.assertEqual(sorted(verify), sorted(f"verify-{t}" for t in (*pm.PRESETS, "lod1", "lod2")))
+        self.assertEqual(sorted(verify), sorted(f"verify-{t}" for t in (*pr.PRESETS, "lod1", "lod2")))
         for name, command in verify.items():
-            self.assertEqual(command[-3:], ("--target", name.removeprefix("verify-"), "--strict"))
+            self.assertEqual(command[-5:], ("--capture-res", "1024", "--target", name.removeprefix("verify-"), "--strict"))
             self.assertIn("qa-work/ref", command[command.index("--ref-dir") + 1])
         self.assertTrue(verify["verify-lod2"][2].endswith("presets/lods/asset_lod2.glb"))
         audits = {s.name: s.command for s in steps if s.stage == "audit" and s.slug.startswith("01")}
-        self.assertEqual(sorted(audits), sorted(f"audit-{k}" for k in pm.GLBS))
+        self.assertEqual(sorted(audits), sorted(f"audit-{k}" for k in pr.GLBS))
         for name, command in audits.items():
             overlap = "1.0" if "lod" in name else "0.01"
             self.assertEqual(command[command.index("--max-uv-overlap") + 1], overlap, name)
@@ -190,6 +202,9 @@ class PlanTests(TempCase):
         no_ao = pm.plan_steps(fixture, ["export"], self.config(ao=False, res=4096))[0]
         self.assertEqual(no_ao.command[-1], "--no-ao")
         self.assertEqual(no_ao.command[no_ao.command.index("--res") + 1], "4096")
+        finer = pm.plan_steps(fixture, ["export", "verify"], self.config(capture_res=2048))
+        self.assertEqual({s.command[s.command.index("--capture-res") + 1] for s in finer}, {"2048"})
+        self.assertEqual(len(finer), 9)
         cfg = self.config(gpu_wrapper=("bash", "lock.sh"))
         self.assertEqual(pm.wrapped_command(no_ao, cfg)[:4], ("bash", "lock.sh", "--heavy", "--"))
         self.assertEqual(pm.wrapped_command(plain, cfg)[:3], ("bash", "lock.sh", "--"))
@@ -200,11 +215,11 @@ class PlanTests(TempCase):
         self.assertEqual(pm.plan_steps(fixture, ["crossformat"], self.config(repo_root=repo)), [])
         (repo / pm.CROSSFORMAT_SCRIPT).write_text("", encoding="utf-8")
         hook = pm.plan_steps(fixture, ["crossformat"], self.config(repo_root=repo))
-        self.assertEqual([s.name for s in hook], [f"crossformat-{kind}" for kind in pm.CROSSFORMAT])
+        self.assertEqual([s.name for s in hook], [f"crossformat-{kind}" for kind in pr.CROSSFORMAT])
         asset = self.out_root / "01-kitbash-turret"
-        expected = pm.crossformat_command(cfg, asset / pm.CANONICAL, asset / pm.USDZ, self.out_root / "_crossformat/01-kitbash-turret__usdz.json")
+        expected = pm.crossformat_command(cfg, asset / pr.CANONICAL, asset / pr.USDZ, self.out_root / "_crossformat/01-kitbash-turret__usdz.json")
         self.assertEqual((hook[-1].command, hook[-1].gpu), (expected, True))
-        self.assertEqual(expected[expected.index("--candidate") + 1], (asset / pm.USDZ).as_posix())
+        self.assertEqual(expected[expected.index("--candidate") + 1], (asset / pr.USDZ).as_posix())
         self.assertIn(pm.CROSSFORMAT_SCRIPT, expected)
 
 
@@ -221,7 +236,7 @@ class RunAndStalenessTests(TempCase):
         self.assertEqual((code, again.calls), (0, []))
         self.assertTrue(all(line.startswith("[fresh") for line in lines), lines)
 
-        glb = self.out_root / "01-kitbash-turret" / pm.PRESETS["web"]
+        glb = self.out_root / "01-kitbash-turret" / pr.PRESETS["web"]
         future = glb.stat().st_mtime + 60
         os.utime(glb, (future, future))
         _, _, touched = self.run_main("--only", "01", "--stage", "verify,audit")
@@ -267,29 +282,29 @@ class RunAndStalenessTests(TempCase):
 
 class SummaryTests(TempCase):
     def test_every_metric_is_counted_per_view_at_its_limit(self) -> None:
-        self.assertEqual(pm.failed_views(report()), [])
+        self.assertEqual(pr.failed_views(report()), [])
         edge = report(view("a", flipMean=0.05), view("b", silhouetteIoU=0.99), view("c", ssim=0.96))
-        self.assertEqual(pm.failed_views(edge), [{"view": "a", "checks": ["flip-mean"]}])
+        self.assertEqual(pr.failed_views(edge), [{"view": "a", "checks": ["flip-mean"]}])
         fin = [view(f"v{i}", silhouetteIoU=0.978) for i in range(5)] + [view(f"ok{i}") for i in range(7)]
         fin += [view("right", worldNormalErrorMeanDeg=2.89, worldNormalErrorP95Deg=5.4), view("tail", albedoDeltaE00P95=3.97)]
         doc = report(*fin, passed=True)
         self.assertGreaterEqual(sum(v["silhouetteIoU"] for v in fin) / len(fin), 0.99)
-        failed = pm.failed_views(doc)
+        failed = pr.failed_views(doc)
         self.assertEqual(len(failed), 7)
         self.assertEqual(failed[5], {"view": "right", "checks": ["world-normal-error-mean", "world-normal-error-p95"]})
         broken = report(view("nan", ssim=float("nan")), {"view": "gap"}, view("ok"))
-        self.assertEqual([v["view"] for v in pm.failed_views(broken)], ["nan", "gap"])
-        self.assertEqual(len(pm.failed_views(report(view("a"), thresholds={}))), 1)
+        self.assertEqual([v["view"] for v in pr.failed_views(broken)], ["nan", "gap"])
+        self.assertEqual(len(pr.failed_views(report(view("a"), thresholds={}))), 1)
         listed = report(view("a"), failedViews=[{"view": "a", "failures": [{"check": "normal-green-channel"}]}])
-        self.assertEqual(pm.failed_views(listed), [{"view": "a", "checks": ["normal-green-channel"]}])
+        self.assertEqual(pr.failed_views(listed), [{"view": "a", "checks": ["normal-green-channel"]}])
 
     def test_glb_stats_count_triangles_and_draw_calls(self) -> None:
         glb = self.tmp / "a.glb"
         write_glb(glb, triangles=84112, nodes=3)
-        self.assertEqual(pm.glb_stats(glb), {"triangles": 84112, "drawCalls": 3})
+        self.assertEqual(pr.glb_stats(glb), {"triangles": 84112, "drawCalls": 3})
         glb.write_bytes(b"not a glb")
-        self.assertIsNone(pm.glb_stats(glb))
-        self.assertIsNone(pm.glb_stats(self.tmp / "missing.glb"))
+        self.assertIsNone(pr.glb_stats(glb))
+        self.assertIsNone(pr.glb_stats(self.tmp / "missing.glb"))
 
     def test_clean_matrix_passes_and_writes_one_summary_file(self) -> None:
         write_asset(self.out_root, "01-kitbash-turret")
@@ -300,7 +315,7 @@ class SummaryTests(TempCase):
         row = summary["fixtures"][0]
         self.assertEqual((row["triangles"], row["drawCalls"], row["problems"]), (12, 2, []))
         self.assertEqual(sorted(row["sizesMb"]), ["canonical", "lod1", "lod2", "usdz", "web"])
-        self.assertEqual(sorted(row["parity"]), sorted(pm.GLBS))
+        self.assertEqual(sorted(row["parity"]), sorted(pr.GLBS))
         self.assertEqual(row["blender"]["roblox"], {"pass": True, "errors": 0, "warnings": 0})
         self.assertIn("OK: 1 fixtures, 0 problems", lines[-2])
 
@@ -309,10 +324,12 @@ class SummaryTests(TempCase):
         reports = {"roblox": hidden, "lod2": report(view("top", worldNormalErrorP95Deg=12.0), gateProfile="lod2")}
         audits = {"web": {"pass": False, "errors": ["uv overlap"], "warnings": ["w1", "w2"]}}
         asset = write_asset(self.out_root, "11-abyssal-elder-wyrm-bust", reports, audits)
-        pm.parity_report(asset, "lod1").unlink()
-        pm.audit_report(self.out_root, asset.name, "godot").unlink()
-        (asset / pm.USDZ).unlink()
-        write_json(self.out_root / "_logs" / asset.name / "export.json", {"command": [], "exitCode": 3})
+        pr.parity_report(asset, "lod1").unlink()
+        pr.audit_report(self.out_root, asset.name, "godot").unlink()
+        (asset / pr.USDZ).unlink()
+        write_json(self.out_root / "_logs" / asset.name / "export.json", {"command": ["convert", "--capture-res", "1024"], "exitCode": 3})
+        write_json(self.out_root / "_logs" / asset.name / "verify-ue5.json", {"command": ["verify-glb", "--capture-res", "512"], "exitCode": 0})
+        write_json(self.out_root / "_logs" / asset.name / "verify-web.json", {"command": ["verify-glb", "--target", "web"], "exitCode": 0})
         write_json(self.out_root / "_logs" / asset.name / "crossformat-usdz.json", {"command": [], "exitCode": 1})
         write_json(self.out_root / "_logs" / asset.name / "crossformat-ue5-fbx.json", {"command": [], "exitCode": 0})
         target = self.tmp / "elsewhere/summary.json"
@@ -331,14 +348,17 @@ class SummaryTests(TempCase):
                 "godot: Blender audit missing",
                 "export: exit code 3",
                 "crossformat-usdz: exit code 1",
+                "verify-web: captured at None, the matrix requires 1024",
+                "verify-ue5: captured at 512, the matrix requires 1024",
             ],
         )
         self.assertEqual(summary["totals"]["failedViews"], {"canonical": 0, "presets": 1, "lods": 1})
         self.assertEqual(summary["totals"]["failedViewChecks"], {"silhouette-iou": 1, "world-normal-error-p95": 1})
         self.assertEqual(row["parity"]["roblox"]["failedViews"], [{"view": "persp-135", "checks": ["silhouette-iou"]}])
         self.assertEqual(row["blender"]["web"], {"pass": False, "errors": 1, "warnings": 2})
-        self.assertIn("FAIL: 1 fixtures, 8 problems", lines[-2])
-        self.assertFalse(pm.summarize([], self.out_root)["ok"])
+        self.assertIn("FAIL: 1 fixtures, 10 problems", lines[-2])
+        self.assertEqual(summary["captureRes"], 1024)
+        self.assertFalse(pr.summarize([], self.out_root)["ok"])
 
     def test_one_command_runs_every_stage_and_reports_through_the_wrapper(self) -> None:
         code, lines, tools = self.run_main("--only", "1", "--gpu-wrapper", "bash lock.sh", "--res", "1024")

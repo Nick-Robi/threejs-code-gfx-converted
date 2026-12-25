@@ -4714,6 +4714,7 @@ dependencies = [
  "anyhow",
  "clap",
  "serde_json",
+ "t2a-export",
  "t2a-ir",
  "t2a-runtime",
  "t2a-server",

@@ -5,6 +5,7 @@ pub mod font;
 pub mod gates;
 pub mod magma;
 pub mod metrics;
+pub mod reference_size;
 pub mod runner;
 pub mod ssim;
 pub mod turnaround;
@@ -30,6 +31,7 @@ pub use metrics::{
     extract_foreground_mask_rgba, percentile_f64, DeltaE00Stats, GreenChannelCheck,
     NormalErrorStats,
 };
+pub use reference_size::{reference_capture_size, require_reference_capture_size};
 pub use runner::{
     evaluate_parity_directories, evaluate_parity_directories_with_options,
     evaluate_parity_document, read_parity_document, ParityEvalOptions,

@@ -14,6 +14,6 @@
     "failure": "HEAD fixture (out/production/07-abyssal-sunken-galleon and a fresh HEAD convert, out/_swarm/geom-pod/07head-geo.b2b.json): 7 back-to-back pairs within 1 mm, 5 oak<->SM_mat_004 and 2 oak self, gaps -0.90 to +0.52 mm; the production audit lists back-to-back warnings for the canonical GLB and five presets.",
     "success": "Edited fixture, convert --res 2048 --ssaa 2 with the baseline binary: audit errors [] warnings [] on the canonical GLB and on a gltfpack copy made with the web preset flags (14-bit positions); 0 pairs within 2 mm in the locate tool; parity passed true on all 14 views with every view inside +0.016 dE00 p95 of the production report.",
     "mutation": "The first edit round left the beam ends buried in the side planking and the locate tool immediately reported 3 new pairs at +0.39, -0.47 and +0.69 mm (out/_swarm/geom-pod/07fix1-geo.b2b.json); shortening the beams to hullHalfBeam - 0.1 removed them (07fix2-geo.b2b.json). Reverting the fixture hunk restores the 7 HEAD pairs.",
-    "sha256": "2ecdb07c770be5aed33d8eeed50370266010caa328e09119a17bc7becf06ffd8"
+    "sha256": "f83c6c2b19e1913e20546e2a291e3d521549f531e80ef336417ab0ea22e49fc5"
   }
 }

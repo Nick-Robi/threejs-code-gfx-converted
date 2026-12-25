@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 pub use t2a_qa::read_parity_document;
-use t2a_qa::{evaluate_parity_document, ParityEvalOptions, DEFAULT_PPD};
+use t2a_qa::{
+    evaluate_parity_document, require_reference_capture_size, ParityEvalOptions, DEFAULT_PPD,
+};
 use t2a_sandbox::{capture_glb_views, CaptureViewsOptions};
 use t2a_types::{
     Box3Bounds, EngineTarget, ParityComparisonMode, ParityFailedView, ParityGateProfile,
@@ -289,6 +291,7 @@ pub async fn verify_glb_with_profile(
         .capture_res
         .unwrap_or(framing.capture_height)
         .clamp(256, 2048);
+    require_reference_capture_size(&req.ref_dir, cap_w, cap_h)?;
 
     fs::create_dir_all(&req.out_dir)?;
     let cand_dir = req.out_dir.join("candidate");

@@ -1,6 +1,8 @@
 use std::fs;
 
 use anyhow::{Context, Result};
+use serde_json::{json, Value};
+use t2a_export::{qualifies_for_lods, LOD_MIN_SOURCE_TRIANGLES};
 use t2a_ir::collect_imported_local_files;
 use t2a_runtime::{
     probe_environment, render_corpus_suite_summary, render_glb_showcase, render_gold_suite_markdown,
@@ -17,6 +19,15 @@ use crate::args::{
     EmitColabBatchArgs, GoldSuiteArgs, ProbeArgs, RenderGlbArgs, ServeArgs,
 };
 use crate::verify_cmd::{failed_views_json, parity_gate_error};
+
+pub const CONVERT_SUMMARY_FILE: &str = "convert-summary.json";
+
+pub fn with_lod_requirement(mut summary: Value, total_triangles: u32) -> Value {
+    summary["lodsRequired"] = json!(qualifies_for_lods(total_triangles));
+    summary["lodTriangleCount"] = json!(total_triangles);
+    summary["lodMinSourceTriangles"] = json!(LOD_MIN_SOURCE_TRIANGLES);
+    summary
+}
 
 pub async fn run_convert(args: ConvertArgs) -> Result<()> {
     let source_code = fs::read_to_string(&args.input)
@@ -55,6 +66,7 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
     let strict = args.strict;
     let subject = format!("convert {}", args.input.display());
     let report_path = args.out.join("parity-report.json");
+    let summary_path = args.out.join(CONVERT_SUMMARY_FILE);
     let mut req = PipelineRunRequest::new("cli-convert", source_code, entry_file, options, args.out);
     req.extra_files = extra_files;
     req.local_assets = args.assets;
@@ -72,7 +84,7 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
         None => None,
     };
 
-    let summary = serde_json::json!({
+    let summary = json!({
         "assetId": output.asset_ir.asset_id,
         "assetName": output.asset_ir.name,
         "rendererMode": output.asset_ir.renderer_mode,
@@ -91,7 +103,11 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
         "warnings": output.warnings,
         "durationMs": output.duration_ms,
     });
-    println!("{}", serde_json::to_string_pretty(&summary)?);
+    let summary = with_lod_requirement(summary, output.asset_ir.clay_mesh.total_triangles);
+    let summary_text = serde_json::to_string_pretty(&summary)?;
+    fs::write(&summary_path, &summary_text)
+        .with_context(|| format!("failed to write '{}'", summary_path.display()))?;
+    println!("{summary_text}");
     if strict {
         if let Some(message) = output
             .parity_report
@@ -224,4 +240,25 @@ pub fn run_emit_colab_batch(args: EmitColabBatchArgs) -> Result<()> {
     println!("  Python     : {}", py.display());
     println!("  Command    : {}", out.command);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_convert_summary_states_whether_lods_are_required_and_on_what_count() {
+        let below = with_lod_requirement(json!({"assetName": "turret"}), LOD_MIN_SOURCE_TRIANGLES - 1);
+        assert_eq!(below["lodsRequired"], json!(false));
+        assert_eq!(below["lodTriangleCount"], json!(LOD_MIN_SOURCE_TRIANGLES - 1));
+        assert_eq!(below["assetName"], json!("turret"));
+        let at = with_lod_requirement(json!({}), LOD_MIN_SOURCE_TRIANGLES);
+        assert_eq!(at["lodsRequired"], json!(true));
+        assert_eq!(at["lodTriangleCount"], json!(LOD_MIN_SOURCE_TRIANGLES));
+        assert_eq!(at["lodMinSourceTriangles"], json!(LOD_MIN_SOURCE_TRIANGLES));
+        for count in [0, 1, LOD_MIN_SOURCE_TRIANGLES / 2, LOD_MIN_SOURCE_TRIANGLES * 40] {
+            let summary = with_lod_requirement(json!({}), count);
+            assert_eq!(summary["lodsRequired"], json!(qualifies_for_lods(count)), "{count}");
+        }
+    }
 }

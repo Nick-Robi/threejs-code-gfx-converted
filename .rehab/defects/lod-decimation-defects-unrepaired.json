@@ -1,0 +1,25 @@
+{
+  "root_cause": "gltfpack -se is relative to the extent of each mesh, and meshes are consolidated per material across a 3 to 4 metre asset, so the old 0.2 to 0.4 percent bound moved surfaces by 8 to 16 mm while the Blender audit tolerates 1 to 2 mm. Nothing inspected the decimated geometry, so coplanar decals collapsed into z-fighting, open borders produced inconsistent and non-manifold edges, and small parts detached. 10 of the 24 production LOD GLBs failed the strict audit (07 lod2, and z-fighting in 09, 10, 11, 13, 15, 17).",
+  "prevention": "build_lod_level in lod_chain.rs audits every simplifier result with a native port of the asset_audit.py checks (lod_topology.rs, lod_proximity.rs) and compares it with the defects the source already has. Source triangles around each new defect are withheld from the next simplifier pass and merged back unchanged (lod_geometry.rs), for up to MAX_REPAIR_ROUNDS rounds; any residue is reported in LodLevelReport.residual_defects and as a pipeline warning. The final GLB keeps the source JSON and only swaps accessors, so materials, extras and UV0 cannot be altered by the simplifier.",
+  "scope": "Reproduced the reported failures at HEAD on 07, 09 and 11 with the old flags. Searched product/crates for build_gltfpack_lod_args, run_gltfpack_lod and prune_degenerate_lod_triangles: one decimation path, used for both levels. All 16 production assets of 2,500 triangles or more were regenerated and audited with asset_audit.py --profile game --strict.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/lod_chain.rs",
+    "product/crates/t2a-export/src/lod_geometry.rs",
+    "product/crates/t2a-export/src/lod_glb_io.rs",
+    "product/crates/t2a-export/src/lod_topology.rs",
+    "product/crates/t2a-export/src/lod_proximity.rs",
+    "product/crates/t2a-export/src/glb_lod_prune.rs",
+    "product/crates/t2a-export/src/gltfpack.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/lod_chain.rs",
+    "command": "cargo test -p t2a-export --test lod_chain -- --test-threads=1",
+    "failure": "Strict Blender audit of the old production LODs: 10 of 24 exit non-zero, for example 07 lod2 inconsistent edges plus a non-manifold edge and 09 lod1 z-fighting.",
+    "success": "6 passed, 0 failed (exit 0). Strict Blender audit of the 32 regenerated LOD GLBs: exit 0, 0 errors and 0 non-manifold edges on every one (out/_swarm/export-lod/final-batch.log).",
+    "mutation": "Setting MAX_REPAIR_ROUNDS to 0 makes lod_repair_restores_source_geometry_where_decimation_creates_z_fighting fail (exit 101, 3 of 4 then passing): the decal sunk 2 mm by the fake simplifier stays as a ZFighting defect. Restored: all pass.",
+    "sha256": "79728400597b5385dc8c1eaa3324f2e6b98594857c3f3344c45768f744d1f045"
+  }
+}

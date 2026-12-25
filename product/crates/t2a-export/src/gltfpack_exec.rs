@@ -11,6 +11,7 @@ use crate::gltfpack::{
     build_gltfpack_args, build_gltfpack_lod_args, discover_gltfpack, guard_reject_vrm,
     needs_long_path_staging, strip_ktx2_flag, GltfpackOptions, GltfpackRunResult,
 };
+use crate::preset_material_guard::restore_material_alpha_semantics;
 
 static STAGE_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -145,6 +146,7 @@ pub fn run_gltfpack_preset(
             }
         )));
     }
+    restore_material_alpha_semantics(&work_in, &work_out)?;
     if staged {
         move_or_copy_file(&work_out, output_path)?;
     }
@@ -214,6 +216,7 @@ pub fn run_gltfpack_lod(
     }
     // WHY(invariant): `prune_degenerate_lod_triangles` strips zero-area slivers emitted by `run_gltfpack_lod` before Blender audit.
     prune_degenerate_lod_triangles(&work_out)?;
+    restore_material_alpha_semantics(&work_in, &work_out)?;
     if staged {
         move_or_copy_file(&work_out, output_path)?;
     }

@@ -8,7 +8,7 @@ use image::ImageFormat;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use t2a_types::{T2aError, T2aResult};
+use t2a_types::{EngineTarget, T2aError, T2aResult};
 
 use crate::glb_image_roles::{collect_image_roles, resolve_target_dim};
 use crate::pixel_ops::{
@@ -48,6 +48,14 @@ impl GlbImageBudget {
             extra_max: max_dim,
             min_dim: max_dim,
             fold_near_constant_tol: 0,
+        }
+    }
+
+    pub const fn for_target(target: EngineTarget) -> Self {
+        match target {
+            EngineTarget::Web => Self::web_ktx2(),
+            EngineTarget::Roblox => Self::roblox_1024(),
+            _ => Self::game_2048(),
         }
     }
 

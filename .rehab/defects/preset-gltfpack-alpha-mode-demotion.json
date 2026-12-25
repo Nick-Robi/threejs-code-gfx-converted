@@ -1,0 +1,22 @@
+{
+  "root_cause": "gltfpack 1.3 rewrites alphaMode BLEND/MASK to OPAQUE (and drops alphaCutoff) whenever it finds no alpha information: baseColorFactor alpha 1 with a base colour image that has no alpha channel, or no texture at all. The preset image optimiser legitimately re-encodes solid-alpha RGBA PNGs as RGB8, so the 06 lantern glass (transmission 0.92, BLEND) reached gltfpack without an alpha channel and shipped OPAQUE in web, r3f, unity, godot, ue5 and roblox_opt. A factor-only BLEND transmission material is demoted even without the optimiser.",
+  "prevention": "run_gltfpack_preset now calls preset_material_guard::restore_material_alpha_semantics on every gltfpack output: used source materials with a non-OPAQUE alphaMode are matched by unique name (index fallback when counts match) and alphaMode/alphaCutoff are written back; an alpha material with no unambiguous counterpart fails the export instead of shipping demoted. tests/preset_material_fidelity.rs runs all six gltfpack targets on a BLEND+transmission, MASK+cutoff and OPAQUE fixture and asserts alpha mode, cutoff, doubleSided, KHR factors and material extras survive.",
+  "scope": "Diffed materials and referenced textures of canonical vs every GLB preset for all 18 out/production assets with out/_swarm/export-presets/material_diff.py (150 pairs) and a kitchen-sink GLB carrying every KHR material extension and extras through each preset flag set: alphaMode/alphaCutoff were the only gltfpack losses; default-valued factors, sampler names, KHR_texture_transform and thicknessFactor rescale are explained. Searched product/crates for gltfpack spawn sites: invoke_gltfpack (fixed here), run_gltfpack_lod and lod_chain.rs (owned by export-lod) and product/workers/blender/convert_engines.py (owned by blender-pod) were reported to the lead.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/preset_material_guard.rs",
+    "product/crates/t2a-export/src/gltfpack_exec.rs",
+    "product/crates/t2a-export/src/glb_image_roles.rs",
+    "product/crates/t2a-export/src/lib.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/preset_material_fidelity.rs",
+    "command": "cargo test -p t2a-export --test preset_material_fidelity -- --test-threads=1",
+    "failure": "assertion `left == right` failed: Web glass alphaMode; test result: FAILED. 1 passed; 1 failed (exit 101) when the restore call is absent.",
+    "success": "test result: ok. 2 passed; 0 failed; regenerated 06 presets show lantern glass BLEND with transmissionFactor 0.92 in all six GLBs and the 18-asset material diff reports 0 unexplained differences.",
+    "mutation": "Removed the restore_material_alpha_semantics(&work_in, &work_out)? line from run_gltfpack_preset, ran the command and observed exit 101 with the Web glass alphaMode assertion failing, restored only that line and reran to 2 passed. Evidence in out/_swarm/export-presets/mutation-job1.log.",
+    "sha256": "434ec29aaaa5c6914caf5f9d95485bf8ba37a2d87c8f3b2db706fc9497c956df"
+  }
+}

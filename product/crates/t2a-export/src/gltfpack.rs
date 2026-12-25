@@ -104,6 +104,14 @@ pub fn guard_reject_vrm(path: &Path) -> T2aResult<()> {
 }
 
 pub fn validate_gltfpack_args(target: EngineTarget, args: &[String]) -> T2aResult<()> {
+    let lossy_color = |idx: usize| args.get(idx + 1).is_none_or(|c| c.starts_with('-') || c.contains("color"));
+    if target == EngineTarget::Web
+        && (0..args.len()).any(|i| matches!(args[i].as_str(), "-tw" | "-tc") && lossy_color(i))
+    {
+        return Err(T2aError::Validation(
+            "Web preset forbids lossy WebP/ETC1S baseColor ('-tw'/'-tc' on color): albedo dE00 exceeds 3.0".to_string(),
+        ));
+    }
     if target == EngineTarget::Unity {
         for (idx, arg) in args.iter().enumerate() {
             let low = arg.to_ascii_lowercase();
@@ -125,7 +133,12 @@ pub fn validate_gltfpack_args(target: EngineTarget, args: &[String]) -> T2aResul
     }
     if matches!(
         target,
-        EngineTarget::Ue5 | EngineTarget::Godot | EngineTarget::Roblox
+        EngineTarget::Ue5
+            | EngineTarget::Godot
+            | EngineTarget::Roblox
+            | EngineTarget::Unity
+            | EngineTarget::Web
+            | EngineTarget::R3f
     ) && !args.iter().any(|a| a == "-noq")
     {
         return Err(T2aError::Validation(format!(
@@ -145,7 +158,8 @@ pub fn build_gltfpack_args(
             if options.unity_meshopt_package {
                 v.push("-cc".to_string());
             }
-            v.extend(["-vt", "16", "-kn", "-km", "-ke"].into_iter().map(str::to_string));
+            // WHY(invariant): 14/16-bit position grids tilt mm-scale faces into back-to-back audit hits; `-noq` keeps canonical vertices bit-exact.
+            v.extend(["-noq", "-kn", "-km", "-ke"].into_iter().map(str::to_string));
             v
         }
         EngineTarget::Ue5 | EngineTarget::Godot | EngineTarget::Roblox => {
@@ -155,17 +169,14 @@ pub fn build_gltfpack_args(
                 .collect()
         }
         EngineTarget::Web => {
-            // WHY(spec): WebP color (-tw -tq 10) preserves high-contrast glTF BaseColor while KTX2 UASTC compresses normal/ORM maps.
+            // WHY(spec): glTF EXT_texture_webp lossy 4:2:0 and KTX2 basisu mips push baseColor past dE00 3.0, so color stays PNG; normal/ORM use UASTC.
             let mut v: Vec<String> = [
                 "-cc",
-                "-tw",
-                "color",
+                "-noq",
                 "-tu",
                 "normal,attrib",
                 "-tq",
                 "10",
-                "-vt",
-                "16",
                 "-kn",
                 "-km",
                 "-ke",
@@ -234,6 +245,7 @@ pub fn build_gltfpack_lod_args(input: &Path, output: &Path, ratio: f32, max_erro
         format!("{max_error:.3}"),
         "-slb".to_string(),
         "-sv".to_string(),
+        "-kv".to_string(),
         "-kn".to_string(),
         "-km".to_string(),
         "-ke".to_string(),

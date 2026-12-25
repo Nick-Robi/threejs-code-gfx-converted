@@ -1,4 +1,11 @@
-mod common;
+mod common {
+    pub mod cube;
+    pub mod glb_images;
+    pub mod pbr_material;
+    pub mod png;
+    pub mod skeleton;
+    pub mod temp;
+}
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -18,10 +25,11 @@ use t2a_types::{
     PivotNormalization, SkeletonExtractionMethod, SkeletonIr, UpAxis,
 };
 
-use common::{
-    decode_glb_images, encode_legacy_rgba8_png, fresh_temp_dir, make_baked_pbr_material,
-    make_test_skeleton, make_watertight_cube_submesh,
-};
+use common::cube::make_watertight_cube_submesh;
+use common::glb_images::{decode_glb_images, encode_legacy_rgba8_png};
+use common::pbr_material::make_baked_pbr_material;
+use common::skeleton::make_test_skeleton;
+use common::temp::fresh_temp_dir;
 
 #[test]
 fn engine_packers_emit_rgb8_and_blender_roblox_isolates_shared_images_from_usdz() {

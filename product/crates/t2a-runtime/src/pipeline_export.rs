@@ -4,13 +4,13 @@ use std::path::{Path, PathBuf};
 
 use t2a_export::glb_merge::consolidate_scene;
 use t2a_export::{
-    build_and_write_manifest, discover_blender, discover_gltfpack, optimize_glb_images_with_budget,
-    pack_roblox_textures, pack_ue5_textures, pack_unity_textures, package_deterministic_zip,
-    plan_export_partitions, run_blender_asset_audit, run_blender_quad_clay_bake, run_gltfpack_lod,
-    run_gltfpack_preset, validate_canonical_glb, write_canonical_glb_to_file,
+    build_and_write_manifest, discover_blender, discover_gltfpack, generate_lod_chain,
+    optimize_glb_images_with_budget, pack_roblox_textures, pack_ue5_textures, pack_unity_textures,
+    package_deterministic_zip, plan_export_partitions, qualifies_for_lods, run_blender_asset_audit,
+    run_blender_quad_clay_bake, run_gltfpack_preset, write_canonical_glb_to_file,
     write_r3f_component_bundle, write_recipe_bundle, BlenderAuditRequest, BlenderBridgeConfig,
     BlenderQuadBakeRequest, BundleManifestInput, CanonicalGlbInput, GlbImageBudget,
-    GltfpackOptions, ZipPackageResult,
+    GltfpackOptions, LodChainRequest, ZipPackageResult,
 };
 use t2a_types::{
     AssetIr, BlenderAuditReport, ClayTopologyMode, ConditionedSubmeshData, ConversionOptions,
@@ -267,30 +267,16 @@ pub fn run_canonical_and_engine_exports(
 
     if input.options.generate_lods
         && gltfpack_path.is_some()
-        && input.asset_ir.clay_mesh.total_triangles >= 10_000
+        && qualifies_for_lods(input.asset_ir.clay_mesh.total_triangles)
     {
-        let lod_src = if let Some(ref p) = capped_2048_glb {
-            p.clone()
-        } else {
-            let dst = stage_dir.dir.join("lod_src_2048.glb");
-            optimize_glb_images_with_budget(
-                &long_path_safe(&canonical_glb_path),
-                &dst,
-                GlbImageBudget::game_2048(),
-            )?;
-            dst
-        };
-        let lod_dir = presets_root.join("lods");
-        fs::create_dir_all(&lod_dir)?;
-        for (file_name, ratio, err) in [
-            ("asset_lod1.glb", 0.50f32, 0.002f32),
-            ("asset_lod2.glb", 0.25f32, 0.004f32),
-        ] {
-            let out_lod = lod_dir.join(file_name);
-            run_gltfpack_lod(&lod_src, &out_lod, ratio, err, &gp_opts)?;
-            let lod_bytes = fs::read(long_path_safe(&out_lod))?;
-            validate_canonical_glb(&lod_bytes)?;
-        }
+        // WHY(invariant): `capped_2048_glb` already holds linear-light colour, so `generate_lod_chain` never re-decodes 8K PNGs.
+        let lod_src = capped_2048_glb.clone().unwrap_or_else(|| long_path_safe(&canonical_glb_path));
+        let lod_report = generate_lod_chain(&LodChainRequest {
+            source_glb: &lod_src,
+            out_dir: &long_path_safe(&presets_root.join("lods")),
+            gltfpack: &gp_opts,
+        })?;
+        warnings.extend(lod_report.warnings);
     }
 
     let blender_audit = if input.enable_blender && blender_path.is_some() {

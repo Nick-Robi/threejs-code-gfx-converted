@@ -11,6 +11,10 @@ export function detectShaderToneMapped(mat) {
   return mat.toneMapped !== false && /tonemapping_fragment|\btoneMapping\s*\(/.test(frag);
 }
 
+export function sourceToneMapped(mat) {
+  return mat.isShaderMaterial || mat.isRawShaderMaterial ? detectShaderToneMapped(mat) : mat.toneMapped !== false;
+}
+
 export function measureViewRim(renderer, scene, cam, covMat, probeUniform, sbUniform, material) {
   const rt = new THREE.WebGLRenderTarget(PROBE_RES, PROBE_RES, {
     format: THREE.RGBAFormat, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,

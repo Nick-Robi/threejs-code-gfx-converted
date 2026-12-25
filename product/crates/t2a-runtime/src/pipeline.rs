@@ -274,6 +274,8 @@ pub async fn run_conversion_pipeline(
         format!("Conversion completed in {:.1}s", duration_ms / 1000.0),
     );
 
+    let mut export_out = export_out;
+    export_out.warnings.extend(asset_ir.material_bake.user_warnings());
     Ok(PipelineRunResult {
         job_id: req.job_id,
         asset_ir,

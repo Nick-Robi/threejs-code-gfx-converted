@@ -27,7 +27,7 @@ import {
 import { applyOptionalAoToOrm } from "./ao_bvh.mjs";
 import { classifyCategory, createPatchedBakeMaterial, usesDirectFragColor } from "./bake_webgl2_shaders.mjs";
 import { applyViewRimDiagnostics, viewProbeVector } from "./view_rim_fit.mjs";
-import { detectShaderToneMapped, measureViewRim } from "./view_rim_probe.mjs";
+import { measureViewRim, sourceToneMapped } from "./view_rim_probe.mjs";
 
 const MAX_MRT_TEXELS = 4096 * 4096;
 const EXTRA_CHANNEL_CODES = {
@@ -90,6 +90,8 @@ export function finalizeBakePayload(p) {
     const { color, strength, power, colorSpace, backface, toneMapped, fitRmse } = p.viewRim;
     extensions.viewDependentRim = { color, strength, power, colorSpace, backface, toneMapped, fitRmse };
   }
+  // WHY(compat): three.js skips renderer tone mapping when `sourceToneMapped` is false, so the exported material must say so.
+  if (!sourceToneMapped(p.sourceMaterial)) extensions.toneMapped = false;
   const factors = extractMaterialFactors(p.sourceMaterial);
   return {
     materialId: p.materialId, materialName: p.sourceMaterial.name || p.sourceMaterial.type,
@@ -355,7 +357,7 @@ export class WebGl2Baker {
       if (cat === "custom-shader") {
         covMat = covMat || makeCoverageMaterial(sbUniform);
         viewRim = measureViewRim(this.renderer, scene, cam, covMat, probeUniform, sbUniform, bakeMat);
-        if (viewRim.kind === "rim") Object.assign(viewRim, { colorSpace: baseColorIsSrgb ? "srgb" : "linear", toneMapped: detectShaderToneMapped(material) });
+        if (viewRim.kind === "rim") Object.assign(viewRim, { colorSpace: baseColorIsSrgb ? "srgb" : "linear", toneMapped: sourceToneMapped(material) });
       }
       return Object.assign(finalizeBakePayload({
         materialId, sourceMaterial: material, isUnlit,

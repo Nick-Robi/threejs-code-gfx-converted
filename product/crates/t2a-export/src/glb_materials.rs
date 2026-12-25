@@ -130,6 +130,9 @@ fn build_material_extras(mat: &BakedMaterialIr, synthetic_ao: bool) -> Option<Bo
             }),
         );
     }
+    if mat.extensions.tone_mapped == Some(false) {
+        extras.insert("three2assetToneMapped".to_string(), Value::Bool(false));
+    }
     if let Some(diag) = mat.diagnostics.iter().find(|d| d.code == UNBAKEABLE_VIEW_DEPENDENT_UNFIT_CODE) {
         extras.insert(
             "three2assetUnbakeableViewDependent".to_string(),

@@ -1,0 +1,29 @@
+{
+  "root_cause": "three.js applies the renderer tone mapping to a material only when material.toneMapped is true and, for ShaderMaterial and RawShaderMaterial, only when the shader includes tonemapping_fragment. A custom shader that writes gl_FragColor directly is therefore never tone mapped, but its export is a KHR_materials_unlit MeshBasicMaterial, which is. Nothing in the bake payload, the IR or the GLB recorded the source's behaviour, so the candidate's lit pass was Khronos Neutral tone mapped against an untouched reference: a view-independent ShaderMaterial failed all 14 views on SSIM (0.9390). Measured on the baseline run, the candidate differs from the reference by 8.08 of 255 but from the Neutral-tone-mapped reference by 0.98.",
+  "prevention": "sourceToneMapped in view_rim_probe.mjs is the one definition of whether a source material takes renderer tone mapping. finalizeBakePayload records toneMapped: false for both bakers, KhrMaterialExtensionsIr.tone_mapped in material.rs carries it, and glb_materials.rs writes material extras.three2assetToneMapped: false (no extension, nothing required). applySourceToneMapping in view_rim_material.mjs honours it in the sandbox candidate renderer, r3f_view_rim.rs emits the matching hook in the R3F component, and the web preset ships the same module as three2asset-materials.mjs. The rim data's own toneMapped value now comes from the same function.",
+  "scope": "Searched product/sandbox-js/src and product/crates for toneMapped, tonemapping_fragment, toneMapping and every place a source material is replaced by an exported one. One root instance (no record of the source's tone-mapping behaviour), fixed at the single payload site shared by the WebGL2 and WebGPU bakers, so built-in materials with toneMapped false are covered as well as custom shaders. The WebGPU capture path tone maps reference and candidate identically in encodeFloatFrameToPng regardless of the flag, so it had no mismatch.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/view_rim_probe.mjs",
+    "product/sandbox-js/src/view_rim_material.mjs",
+    "product/sandbox-js/src/bake_webgl2.mjs",
+    "product/sandbox-js/tests/view_rim.test.mjs",
+    "product/assets/sandbox/runtime.min.js",
+    "product/crates/t2a-types/src/material.rs",
+    "product/crates/t2a-types/tests/view_rim_roundtrip.rs",
+    "product/crates/t2a-export/src/glb_materials.rs",
+    "product/crates/t2a-export/src/r3f_view_rim.rs",
+    "product/crates/t2a-export/tests/view_rim_extras.rs",
+    "product/crates/t2a-runtime/src/pipeline_export.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/view_rim.test.mjs",
+    "command": "node --test product/sandbox-js/tests/view_rim.test.mjs",
+    "failure": "Baseline conversion of a view-independent ShaderMaterial (out/_swarm/shader-pod/gen/flat.js, 2048/ssaa 2) failed all 14 views: SSIM 0.9390, FLIP 0.0192, with albedo dE00 0.143 already passing. tm_check.py on that run: mean |ref - candidate| 8.08, mean |neutral(ref) - candidate| 0.98 (8-bit units, interior pixels).",
+    "success": "Exit 0 (13/13). The same conversion passes all 14 views (SSIM 0.9955, FLIP 0.0041) and its GLB carries extras.three2assetToneMapped false; 04 is unchanged (FLIP 0.0112, SSIM 0.9956); 02, with tone-mapped PBR materials, is unchanged and carries no flag. cargo test -p t2a-export --test view_rim_extras (7/7) and -p t2a-types --test view_rim_roundtrip (4/4) pass.",
+    "mutation": "Writing the flag under another key in finalizeBakePayload failed the payload test. Making applySourceToneMapping ignore a false flag failed the candidate renderer test. Reverting each edit restored 13/13.",
+    "sha256": "4d43ac8823f96a132154bfaf21ef09512227e0b2980e1d1b4b39a1cee555cf99"
+  }
+}

@@ -11,7 +11,7 @@ globalThis.__T2A_VENDOR__ = {
   "three/examples/jsm/environments/RoomEnvironment.js": {},
 };
 const { VIEW_RIM_BASE_NV, VIEW_RIM_PROBES, viewProbeVector, accumulateProbeResidual, applyViewRimDiagnostics, fitViewRim, rimFalloff } = await import("../src/view_rim_fit.mjs");
-const { applyViewRimToMaterial, applyViewRimToScene, patchViewRimShader, readViewRim } = await import("../src/view_rim_material.mjs");
+const { applySourceToneMapping, applyViewRimToMaterial, applyViewRimToScene, patchViewRimShader, readViewRim } = await import("../src/view_rim_material.mjs");
 const { createPatchedBakeMaterial } = await import("../src/bake_webgl2_shaders.mjs");
 const { finalizeBakePayload } = await import("../src/bake_webgl2.mjs");
 
@@ -211,6 +211,33 @@ test("a node material whose colour moves with the camera is flagged, and a camer
   const diags = applyViewRimDiagnostics([{ code: "T2A_UNBAKEABLE_VIEW_DEPENDENT" }], moving.result, "MeshStandardNodeMaterial");
   assert.deepEqual(diags.map((d) => d.code), ["T2A_UNBAKEABLE_VIEW_DEPENDENT_UNFIT"]);
   assert.match(fs.readFileSync(new URL("../src/bake_webgpu.mjs", import.meta.url), "utf8"), /const viewRim = await measureNodeViewDependence\([\s\S]*options: opts, viewRim,/);
+});
+
+test("the bake payload records when the source material skips renderer tone mapping", () => {
+  const payloadFor = (sourceMaterial, isUnlit) => finalizeBakePayload({ sourceMaterial, isUnlit, options: {} }).extensions;
+  const raw = new THREE.ShaderMaterial({ fragmentShader: "void main(){ gl_FragColor = vec4(0.2, 0.4, 0.6, 1.0); }" });
+  assert.equal(payloadFor(raw, true).toneMapped, false);
+  const mapped = new THREE.ShaderMaterial({ fragmentShader: "void main(){ gl_FragColor = vec4(0.2, 0.4, 0.6, 1.0);\n#include <tonemapping_fragment>\n}" });
+  assert.equal("toneMapped" in payloadFor(mapped, true), false);
+  mapped.toneMapped = false;
+  assert.equal(payloadFor(mapped, true).toneMapped, false);
+  assert.equal("toneMapped" in payloadFor(new THREE.MeshStandardMaterial(), false), false);
+  assert.equal("toneMapped" in payloadFor(new THREE.MeshBasicMaterial(), true), false);
+  assert.equal(payloadFor(new THREE.MeshBasicMaterial({ toneMapped: false }), true).toneMapped, false);
+  assert.equal(payloadFor(new THREE.MeshStandardMaterial({ toneMapped: false }), false).toneMapped, false);
+});
+
+test("the candidate renderer turns tone mapping off only for materials whose GLB extras say so", () => {
+  const flagged = new THREE.MeshBasicMaterial(), plain = new THREE.MeshBasicMaterial(), lit = new THREE.MeshStandardMaterial();
+  flagged.userData.three2assetToneMapped = false;
+  lit.userData.three2assetToneMapped = false;
+  plain.userData.three2assetToneMapped = true;
+  const scene = new THREE.Scene().add(new THREE.Mesh(new THREE.BufferGeometry(), [flagged, plain]), new THREE.Mesh(new THREE.BufferGeometry(), lit));
+  assert.equal(applyViewRimToScene(scene), 0);
+  assert.deepEqual([flagged.toneMapped, plain.toneMapped, lit.toneMapped], [false, true, false]);
+  assert.equal(applySourceToneMapping(flagged), false);
+  assert.equal(applySourceToneMapping(new THREE.MeshBasicMaterial()), false);
+  assert.match(fs.readFileSync(new URL("../src/glb_stream_loader.mjs", import.meta.url), "utf8"), /applyViewRimToScene\(gltf\.scene\)/);
 });
 
 test("no pipeline source special-cases a fixture name for the rim", () => {

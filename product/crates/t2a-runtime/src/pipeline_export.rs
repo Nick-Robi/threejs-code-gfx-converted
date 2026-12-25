@@ -205,6 +205,9 @@ pub fn run_canonical_and_engine_exports(
             EngineTarget::CanonicalGlb | EngineTarget::Usdz => &canonical_glb_path,
         };
         let res = run_gltfpack_preset(job.target, src_glb, &job.output_path, &gp_opts)?;
+        if job.target == EngineTarget::Web {
+            t2a_export::r3f_view_rim::write_web_material_runtime(&res.output_path)?;
+        }
         engine_bundle_paths.insert(job.target, res.output_path);
     }
 

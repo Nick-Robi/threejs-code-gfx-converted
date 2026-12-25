@@ -17,8 +17,8 @@
     "test": "product/sandbox-js/tests/view_rim.test.mjs",
     "command": "node --test product/sandbox-js/tests/view_rim.test.mjs",
     "failure": "With the rim already reconstructed, 04 still failed all 14 views on albedo dE00 (mean 4.82, p95 15.22); mat_000_unlit.png held 23.1 percent pure black texels and 10.4 percent isolated dark texels, identical to the baseline bake.",
-    "success": "Exit 0 (11/11). After the fix the same texture holds 0.0 percent black and 0.04 percent isolated dark texels, and 04 passes all 14 views (dE00 mean 0.617, p95 2.452).",
+    "success": "Exit 0 (13/13). After the fix the same texture holds 0.0 percent black and 0.04 percent isolated dark texels, and 04 passes all 14 views (dE00 mean 0.617, p95 2.452).",
     "mutation": "Setting VIEW_RIM_BASE_NV back to 1 failed the float32 facing-view test: the simulated shader arithmetic then yields N.V above 1 for some normals. Reverting restored a full pass.",
-    "sha256": "90a02ce70a282f7474880bf4287f89f367726fc6fe1d8f6221046f11679aad61"
+    "sha256": "4d43ac8823f96a132154bfaf21ef09512227e0b2980e1d1b4b39a1cee555cf99"
   }
 }

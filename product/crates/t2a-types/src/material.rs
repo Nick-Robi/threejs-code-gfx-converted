@@ -104,6 +104,21 @@ impl ViewDependentRimIr {
     }
 }
 
+impl MaterialBakeIr {
+    pub fn user_warnings(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for mat in &self.materials {
+            for diag in mat.diagnostics.iter().filter(|d| d.severity != ShaderDiagnosticSeverity::Info) {
+                let line = format!("material '{}': {} [{}]", mat.name, diag.message, diag.code);
+                if !out.contains(&line) {
+                    out.push(line);
+                }
+            }
+        }
+        out
+    }
+}
+
 pub const UNBAKEABLE_VIEW_DEPENDENT_UNFIT_CODE: &str = "T2A_UNBAKEABLE_VIEW_DEPENDENT_UNFIT";
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
@@ -149,6 +164,8 @@ pub struct KhrMaterialExtensionsIr {
     pub anisotropy_rotation: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view_dependent_rim: Option<ViewDependentRimIr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone_mapped: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

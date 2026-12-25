@@ -65,11 +65,21 @@ export function applyViewRimToMaterial(material) {
   return true;
 }
 
+export function applySourceToneMapping(material) {
+  if (material.userData?.three2assetToneMapped !== false || material.toneMapped === false) return false;
+  material.toneMapped = false;
+  material.needsUpdate = true;
+  return true;
+}
+
 export function applyViewRimToScene(root) {
   let applied = 0;
   root.traverse((obj) => {
     const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
-    for (const mat of mats) if (applyViewRimToMaterial(mat)) applied += 1;
+    for (const mat of mats) {
+      applySourceToneMapping(mat);
+      if (applyViewRimToMaterial(mat)) applied += 1;
+    }
   });
   return applied;
 }

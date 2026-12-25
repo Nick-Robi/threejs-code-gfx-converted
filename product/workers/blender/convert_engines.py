@@ -11,6 +11,9 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import channel_packer as packer
+from clamped_materials import clamped_material_scope
+from gltf_material_parity import enforce_material_parity
+from usdz_textures import usdz_texture_scope
 from gltf_postprocess import (
     ROBLOX_TRI_LIMIT,
     export_objects,
@@ -23,6 +26,8 @@ from gltf_postprocess import (
 
 VALID_TARGETS = ("ue5", "unity", "godot", "roblox", "usdz")
 METERS_TO_STUDS = 1.0 / 0.28
+USDZ_RES_STEPS = (1.0, 0.75, 0.5)
+USDZ_MIN_RES = 64
 FBX_COMMON = dict(
     use_selection=True, object_types={"MESH", "EMPTY", "ARMATURE"}, use_mesh_modifiers=True, apply_unit_scale=True,
     axis_forward="-Z", axis_up="Y", mesh_smooth_type="FACE", use_triangles=True, use_tspace=True,
@@ -42,6 +47,8 @@ def _parse_args(argv):
     ap.add_argument("--targets", default="ue5,unity,godot,roblox,usdz")
     ap.add_argument("--roblox-studs", action="store_true")
     ap.add_argument("--roblox-max-res", type=int, default=1024)
+    ap.add_argument("--usdz-max-res", type=int, default=2048)
+    ap.add_argument("--usdz-max-bytes", type=int, default=35_000_000)
     ap.add_argument("--gltfpack", default="")
     return ap.parse_args(argv[argv.index("--") + 1 :] if "--" in argv else [])
 
@@ -159,12 +166,13 @@ def _export_unity(export_objs, materials, target_dir):
     }
 
 
-def _export_godot(export_objs, target_dir, gltfpack_bin):
+def _export_godot(export_objs, target_dir, gltfpack_bin, source_glb):
     os.makedirs(target_dir, exist_ok=True)
     _select_only(export_objs)
     glb_path = os.path.join(target_dir, "asset_godot.glb")
     bpy.ops.export_scene.gltf(filepath=glb_path, export_tangents=True, export_extras=True, **GLTF_COMMON)
     restore_gltf_tangent_handedness(glb_path)
+    parity = enforce_material_parity(source_glb, glb_path)
     used_gltfpack, gp_ok, gp_rc, gp_err = False, True, None, ""
     if gltfpack_bin:
         tmp_path = os.path.join(target_dir, "asset_godot_opt.glb")
@@ -173,71 +181,82 @@ def _export_godot(export_objs, target_dir, gltfpack_bin):
         if proc.returncode == 0 and os.path.isfile(tmp_path) and os.path.getsize(tmp_path) > 0:
             os.replace(tmp_path, glb_path)
             used_gltfpack = True
+            packed = enforce_material_parity(source_glb, glb_path)
+            parity = {key: (packed[key] if key in ("ok", "unrestored") else parity[key] + packed[key]) for key in packed}
         else:
             gp_ok = False
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
     return {
         "glb": glb_path, "gltfpack_applied": used_gltfpack, "gltfpack_ok": gp_ok,
-        "gltfpack_returncode": gp_rc, "gltfpack_stderr": gp_err, "verify_files": [("glb", glb_path, 1.0)],
+        "gltfpack_returncode": gp_rc, "gltfpack_stderr": gp_err, "material_parity": parity,
+        "verify_files": [("glb", glb_path, 1.0)],
     }
 
 
-def _export_roblox(meshes, materials, target_dir, use_studs, max_res):
+def _export_roblox(meshes, materials, target_dir, use_studs, max_res, source_glb):
     os.makedirs(target_dir, exist_ok=True)
     scale_factor = METERS_TO_STUDS if use_studs else 1.0
-    clones, mesh_reports, tmp_mats, tmp_imgs = [], [], [], []
-    try:
-        mat_map, tmp_mats, tmp_imgs = packer.clone_materials_clamped(materials, max_res)
-        for ob in meshes:
-            dup = ob.copy()
-            dup.data = ob.data.copy()
-            for idx, m in enumerate(dup.data.materials):
-                if m in mat_map:
-                    dup.data.materials[idx] = mat_map[m]
-            dup.parent = None
-            dup.matrix_world = ob.matrix_world.copy()
-            bpy.context.collection.objects.link(dup)
-            with bpy.context.temp_override(object=dup, active_object=dup, selected_objects=[dup]):
-                bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
-            mesh_reports.append(_ensure_roblox_mesh(dup, scale_factor))
-            clones.append(dup)
-        _select_only(clones)
-        glb_path = os.path.join(target_dir, "asset_roblox.glb")
-        # WHY(spec): Roblox normal maps require preserved MikkTSpace TANGENT attributes matching canonical glTF.
-        bpy.ops.export_scene.gltf(filepath=glb_path, export_tangents=True, **GLTF_COMMON)
-        restore_gltf_tangent_handedness(glb_path)
-    finally:
-        for dup in clones:
-            me = dup.data
-            bpy.data.objects.remove(dup, do_unlink=True)
-            if me and me.users == 0:
-                bpy.data.meshes.remove(me)
-        for m in tmp_mats:
-            if m and m.users == 0:
-                bpy.data.materials.remove(m)
-        for im in tmp_imgs:
-            if im and im.users == 0:
-                bpy.data.images.remove(im)
+    clones, mesh_reports = [], []
+    glb_path = os.path.join(target_dir, "asset_roblox.glb")
+    with clamped_material_scope(materials, max_res) as mat_map:
+        try:
+            for ob in meshes:
+                dup = ob.copy()
+                dup.data = ob.data.copy()
+                for idx, m in enumerate(dup.data.materials):
+                    if m in mat_map:
+                        dup.data.materials[idx] = mat_map[m]
+                dup.parent = None
+                dup.matrix_world = ob.matrix_world.copy()
+                bpy.context.collection.objects.link(dup)
+                with bpy.context.temp_override(object=dup, active_object=dup, selected_objects=[dup]):
+                    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+                mesh_reports.append(_ensure_roblox_mesh(dup, scale_factor))
+                clones.append(dup)
+            _select_only(clones)
+            # WHY(spec): Roblox normal maps require preserved MikkTSpace TANGENT attributes matching canonical glTF.
+            bpy.ops.export_scene.gltf(filepath=glb_path, export_tangents=True, export_extras=True, **GLTF_COMMON)
+            restore_gltf_tangent_handedness(glb_path)
+        finally:
+            for dup in clones:
+                me = dup.data
+                bpy.data.objects.remove(dup, do_unlink=True)
+                if me and me.users == 0:
+                    bpy.data.meshes.remove(me)
+    # WHY(compat): `pack_roblox_textures` emits the only maps Roblox shades; extension textures above the Roblox cap become named downgrades.
+    parity = enforce_material_parity(source_glb, glb_path, max_texture_dim=max_res)
     tex_info = packer.pack_roblox_textures(materials, target_dir, max_res=max_res)
     return {
-        "glb": glb_path, "studs_scaled": bool(use_studs), "scale_factor": round(scale_factor, 6),
-        "meshes": mesh_reports, "textures": tex_info["materials"], "verify_files": [("glb", glb_path, scale_factor)],
+        "glb": glb_path, "studs_scaled": bool(use_studs), "scale_factor": round(scale_factor, 6), "meshes": mesh_reports,
+        "textures": tex_info["materials"], "material_parity": parity, "verify_files": [("glb", glb_path, scale_factor)],
     }
 
 
-def _export_usdz(export_objs, target_dir):
+def _export_usdz(export_objs, meshes, materials, target_dir, max_res, max_bytes):
     os.makedirs(target_dir, exist_ok=True)
-    _select_only(export_objs)
     usdz_path = os.path.join(target_dir, "asset.usdz")
-    bpy.ops.wm.usd_export(
-        filepath=usdz_path, selected_objects_only=True, export_materials=True, generate_preview_surface=True,
-        export_textures_mode="NEW", relative_paths=True, export_animation=False,
-    )
-    return {"usdz": usdz_path, "verify_files": [("usd", usdz_path, 1.0)]}
+    # WHY(platform): iOS AR Quick Look fails to open 100 MB+ USDZ archives; clamp to the 2K preset budget, then step down to fit.
+    for step in USDZ_RES_STEPS:
+        cap = max(USDZ_MIN_RES, int(max_res * step))
+        if os.path.isfile(usdz_path):
+            os.remove(usdz_path)
+        with usdz_texture_scope(materials, meshes, cap) as textures:
+            _select_only(export_objs)
+            bpy.ops.wm.usd_export(
+                filepath=usdz_path, selected_objects_only=True, export_materials=True, generate_preview_surface=True,
+                export_textures_mode="NEW", relative_paths=True, export_animation=False,
+            )
+        size = os.path.getsize(usdz_path) if os.path.isfile(usdz_path) else 0
+        if size <= max_bytes:
+            break
+    return {
+        "usdz": usdz_path, "texture_max_res": cap, "texture_res_requested": int(max_res), "max_bytes": int(max_bytes),
+        "within_byte_budget": size <= max_bytes, "textures": textures, "file_bytes": size, "verify_files": [("usd", usdz_path, 1.0)],
+    }
 
 
-def run(input_path, out_dir, targets, roblox_studs=False, roblox_max_res=1024, gltfpack_path=""):
+def run(input_path, out_dir, targets, roblox_studs=False, roblox_max_res=1024, gltfpack_path="", usdz_max_res=2048, usdz_max_bytes=35_000_000):
     input_abs, out_abs = os.path.abspath(input_path), os.path.abspath(out_dir)
     if not os.path.isfile(input_abs):
         raise FileNotFoundError(f"Input GLB not found: {input_abs}")
@@ -263,11 +282,11 @@ def run(input_path, out_dir, targets, roblox_studs=False, roblox_max_res=1024, g
         elif tgt == "unity":
             info = _export_unity(export_objs, materials, tdir)
         elif tgt == "godot":
-            info = _export_godot(export_objs, tdir, gltfpack_bin)
+            info = _export_godot(export_objs, tdir, gltfpack_bin, input_abs)
         elif tgt == "roblox":
-            info = _export_roblox(meshes, materials, tdir, roblox_studs, roblox_max_res)
+            info = _export_roblox(meshes, materials, tdir, roblox_studs, roblox_max_res, input_abs)
         elif tgt == "usdz":
-            info = _export_usdz(export_objs, tdir)
+            info = _export_usdz(export_objs, meshes, materials, tdir, usdz_max_res, usdz_max_bytes)
         else:
             raise ValueError(f"Unsupported target: {tgt}")
         for fmt, fpath, sfac in info.pop("verify_files"):
@@ -276,7 +295,9 @@ def run(input_path, out_dir, targets, roblox_studs=False, roblox_max_res=1024, g
     roundtrip = {tgt: [] for tgt in targets}
     for tgt, fmt, fpath, sfac in verify_queue:
         roundtrip[tgt].append(roundtrip_verify(fmt, fpath, source_metrics["dimensions"], sfac, is_roblox=(tgt == "roblox")))
-    targets_ok = all(info.get("gltfpack_ok", True) for info in target_results.values())
+    targets_ok = all(
+        info.get("gltfpack_ok", True) and info.get("material_parity", {}).get("ok", True) for info in target_results.values()
+    )
     rt_ok = all(item["ok"] for items in roundtrip.values() for item in items)
     report = {
         "ok": targets_ok and rt_ok, "blender_version": bpy.app.version_string, "input": input_abs,
@@ -293,7 +314,7 @@ def main():
     unknown = [t for t in targets if t not in VALID_TARGETS]
     if unknown:
         raise SystemExit(f"Unsupported target(s): {unknown}. Valid: {VALID_TARGETS}")
-    report = run(args.input, args.out_dir, targets, args.roblox_studs, args.roblox_max_res, args.gltfpack)
+    report = run(args.input, args.out_dir, targets, args.roblox_studs, args.roblox_max_res, args.gltfpack, args.usdz_max_res, args.usdz_max_bytes)
     sys.stdout.flush()
     print("\n@@JSON@@" + json.dumps(report), flush=True)
     if not report["ok"]:

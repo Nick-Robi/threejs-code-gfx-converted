@@ -1,0 +1,20 @@
+{
+  "root_cause": "convert_engines.py trusted the Blender glTF import/export roundtrip to carry canonical material JSON. Blender's exporter forces doubleSided=false whenever KHR_materials_volume is present, omits KHR_materials_ior unless transmission is active, drops clearcoatRoughnessFactor equal to its 0.03 socket default, discards iridescence thickness min/max and rewrites unlit roughnessFactor to 0.9, so the Roblox and Godot GLBs silently diverged from canonical (fixture 11 fin webbing was backface-culled, 7 of 14 QA views failed).",
+  "prevention": "gltf_material_parity.enforce_material_parity diffs canonical against every Blender-written GLB with glTF defaults normalised, restores every scalar material property and extension from canonical, then re-diffs; any remaining loss (unbound texture slot, missing material, sampler or transform change) sets material_parity.ok=false which makes export_report ok=false and the worker exit 1. The same module is a CLI that diffs a whole production tree.",
+  "scope": "Searched product/workers, scripts and tools for bpy.ops.export_scene.gltf: 3 sites. _export_godot and _export_roblox roundtrip canonical materials and are both fixed; quad_clay_bake.py authors a new bake material and has no canonical material state to preserve. Diffed all 18 out/production assets (36 Blender-derived GLBs): doubleSided, ior, clearcoatRoughnessFactor, iridescenceThicknessMinimum/Maximum and unlit roughnessFactor losses found. FBX and USD writers were searched too and are covered by the cross-format audit, not this restore, because their formats cannot carry these keys.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/workers/blender/gltf_material_parity.py",
+    "product/workers/blender/convert_engines.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/workers/blender/tests/test_material_parity.py",
+    "command": "python -B -m unittest discover -s product/workers/blender/tests -p test_material_parity.py",
+    "failure": "With restore disabled (4 failures): convert_engines exits 1 on the patched 4-material fixture so both integration tests fail, test_every_roundtrip_loss_class_is_reported_then_restored reports only ('fin','name') restored instead of 20 properties, and enforcement leaves ('fin','doubleSided') unrestored.",
+    "success": "Ran 5 tests in 9.936s OK; roblox and godot GLBs diff to the named downgrades only against canonical with M_Glass doubleSided=true restored and M_Leaf alphaMode MASK kept.",
+    "mutation": "Changed gltf_material_parity._is_restorable to return False, ran the command, observed exit 1 with FAILED (failures=4), restored the file byte-identical and reran to OK. Evidence in out/_swarm/blender-pod/mutation-A-restore-disabled.txt.",
+    "sha256": "334ce3c08d03d3205d8a8d03c4edb2f807d52f5c3bb7aebdf621aaa22a7203d8"
+  }
+}

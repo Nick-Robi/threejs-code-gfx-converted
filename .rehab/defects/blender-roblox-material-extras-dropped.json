@@ -1,0 +1,20 @@
+{
+  "root_cause": "_export_roblox called bpy.ops.export_scene.gltf without export_extras=True while _export_godot passed it, so Blender dropped every material extras object on the Roblox path and both Roblox GLBs lost three2assetViewRim and three2assetSyntheticAo. The material parity diff did not compare extras, so the loss was invisible to the fail-closed gate.",
+  "prevention": "The Roblox export now passes export_extras=True, material_signature includes the material extras object so any writer that drops or alters it is reported, and restore_material_properties copies it back from canonical. The integration test asserts the extras survive in both Blender GLB targets and that the restored list never contains 'extras', so the exporter flag cannot be removed behind the restore.",
+  "scope": "Searched product/workers for bpy.ops.export_scene.gltf outside tests: 3 call sites. _export_godot already set export_extras, _export_roblox did not (1 occurrence, fixed), quad_clay_bake.py authors a fresh bake material with no canonical extras to carry. gltfpack call sites already pass -ke.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/workers/blender/convert_engines.py",
+    "product/workers/blender/gltf_material_parity.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/workers/blender/tests/test_material_parity.py",
+    "command": "python -B -m unittest discover -s product/workers/blender/tests -p test_material_parity.py",
+    "failure": "AssertionError: 'extras' unexpectedly found in {...}: roblox export dropped material extras, raised by test_blender_glb_targets_keep_every_canonical_material_property.",
+    "success": "Ran 5 tests in 9.936s OK; M_Leaf extras equal the canonical three2assetViewRim and three2assetSyntheticAo object in roblox and godot GLBs with no extras restore recorded.",
+    "mutation": "Removed export_extras=True from the Roblox export_scene.gltf call only, ran the command, observed exit 1 with FAILED (failures=1), restored the file byte-identical and reran to OK. Evidence in out/_swarm/blender-pod/mutation-I-roblox-extras-dropped.txt.",
+    "sha256": "334ce3c08d03d3205d8a8d03c4edb2f807d52f5c3bb7aebdf621aaa22a7203d8"
+  }
+}

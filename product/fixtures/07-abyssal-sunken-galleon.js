@@ -143,10 +143,10 @@ function buildReefBaseGeo() {
   })]);
 }
 
-const buildPlankSeg = (side, v0, v1, uA, uB, segs, thick) => {
+const buildPlankSeg = (side, v0, v1, uA, uB, segs, thick, proud = 0) => {
   const us = Array.from({ length: segs + 1 }, (_, i) => uA + ((uB - uA) * i) / segs);
   const locThick = (u, v) => Math.min(thick, Math.max(0.012, hullHalfBeam(u, v) * 0.45));
-  return ribbonSolid([us.map((u) => hullPt(side, u, v0, 0)), us.map((u) => hullPt(side, u, v1, 0)), us.map((u) => hullPt(side, u, v1, locThick(u, v1))), us.map((u) => hullPt(side, u, v0, locThick(u, v0)))]);
+  return ribbonSolid([us.map((u) => hullPt(side, u, v0, -proud)), us.map((u) => hullPt(side, u, v1, -proud)), us.map((u) => hullPt(side, u, v1, locThick(u, v1))), us.map((u) => hullPt(side, u, v0, locThick(u, v0)))]);
 };
 
 function buildHullAndStructure() {
@@ -156,7 +156,7 @@ function buildHullAndStructure() {
       const [v0, v1] = [s / 16 + 0.004, (s + 1) / 16 - 0.004];
       if (side === 1 && s >= 4 && s <= 11) {
         const [uA, uB] = [0.39 + Math.sin(s * 2.7) * 0.042, 0.64 + Math.cos(s * 3.1) * 0.04];
-        oak.push(buildPlankSeg(side, v0, v1, 0, uA, 14, 0.068), buildPlankSeg(side, v0, v1, uB, 1, 14, 0.068), buildPlankSeg(side, v0, v1, uA - 0.018, uA + 0.052, 3, 0.055).translate(side * 0.025, -0.028, 0));
+        oak.push(buildPlankSeg(side, v0, v1, 0, uA, 14, 0.068), buildPlankSeg(side, v0, v1, uB, 1, 14, 0.068), buildPlankSeg(side, v0 - 0.03, v1 - 0.03, uA - 0.018, uA + 0.052, 3, 0.010, 0.016));
       } else oak.push(buildPlankSeg(side, v0, v1, 0, 1, 28, 0.068));
     }
     dark.push(tubeGeo(Array.from({ length: 27 }, (_, i) => {
@@ -170,7 +170,8 @@ function buildHullAndStructure() {
     const u = 0.05 + (r / 16) * 0.88;
     for (const side of [-1, 1]) dark.push(tubeGeo(Array.from({ length: 13 }, (_, k) => hullPt(side, u, (k / 12) * 0.94, 0.118)), 14, 0.036, 7));
     const dv = u < 0.3 ? 0.72 : u > 0.76 ? 0.78 : 0.66;
-    if (r % 2 === 0) dark.push(boxGeo(hullHalfBeam(u, dv) * 1.88, 0.065, 0.075, 0, hullKeelY(u) + (hullSheerY(u) - hullKeelY(u)) * dv - 0.05, hullZ(u)));
+    const beamY = r === 0 ? 0.7475 : r >= 4 && r <= 12 ? 0.2271 : hullKeelY(u) + (hullSheerY(u) - hullKeelY(u)) * dv - 0.05;
+    if (r % 2 === 0) dark.push(boxGeo((hullHalfBeam(u, (beamY - hullKeelY(u)) / (hullSheerY(u) - hullKeelY(u))) - 0.1) * 2, 0.065, 0.075, 0, beamY, hullZ(u)));
   }
   for (let p = -6; p <= 6; p += 1) {
     const [uMin, uMax] = [0.05 + Math.abs(p) * 0.025, 0.84 - Math.abs(p) * 0.05];
@@ -178,12 +179,12 @@ function buildHullAndStructure() {
     if (Math.abs(p) <= 4) oak.push(boxGeo(0.115, 0.046, 1.52, p * 0.13, 0.78, -1.86));
     if (Math.abs(p) <= 2) oak.push(boxGeo(0.112, 0.046, 0.84, p * 0.13, 0.59 + (p % 2 === 0 ? 0.004 : -0.004), 2.14));
   }
-  dark.push(boxGeo(0.76, 0.14, 0.06, 0, 0.33, -0.34), boxGeo(0.76, 0.14, 0.06, 0, 0.33, 0.58), boxGeo(0.06, 0.136, 0.96, -0.38, 0.33, 0.12), boxGeo(0.06, 0.136, 0.96, 0.38, 0.33, 0.12), boxGeo(1.18, 0.08, 0.14, 0, 1.48, hullZ(0) - 0.088, -0.14), boxGeo(1.26, 0.08, 0.14, 0, 0.92, hullZ(0) - 0.058, -0.14));
+  dark.push(boxGeo(0.76, 0.14, 0.06, 0, 0.33, -0.34), boxGeo(0.76, 0.14, 0.06, 0, 0.33, 0.58), boxGeo(0.06, 0.1455, 0.96, -0.38, 0.32725, 0.12), boxGeo(0.06, 0.1455, 0.96, 0.38, 0.32725, 0.12), boxGeo(1.18, 0.08, 0.14, 0, 1.48, hullZ(0) - 0.088, -0.14), boxGeo(1.26, 0.08, 0.14, 0, 0.92, hullZ(0) - 0.058, -0.14));
   for (let g = -3; g <= 3; g += 1) dark.push(boxGeo(0.024, 0.024, 0.90, g * 0.1, 0.36, 0.12), boxGeo(0.76, 0.024, 0.024, 0, 0.38, 0.12 + g * 0.12));
   for (let s = 0; s < 10; s += 1) oak.push(boxGeo(hullHalfBeam(0, 0.06 + (s / 10) * 0.92) * 2.02, 0.145, 0.075, 0, hullKeelY(0) + (hullSheerY(0) - hullKeelY(0)) * (0.06 + (s / 10) * 0.92), hullZ(0) - 0.02, -0.14));
   for (const wx of [-0.34, 0, 0.34]) {
-    glass.push(boxGeo(0.20, 0.30, 0.024, wx, 1.18, hullZ(0) - 0.068, -0.14));
-    dark.push(boxGeo(0.26, 0.04, 0.07, wx, 1.36, hullZ(0) - 0.086, -0.14), boxGeo(0.26, 0.04, 0.07, wx, 1.0, hullZ(0) - 0.068, -0.14), boxGeo(0.032, 0.33, 0.062, wx - 0.12, 1.18, hullZ(0) - 0.078, -0.14), boxGeo(0.032, 0.33, 0.062, wx + 0.12, 1.18, hullZ(0) - 0.078, -0.14), boxGeo(0.020, 0.35, 0.055, wx, 1.18, hullZ(0) - 0.090, -0.14));
+    glass.push(boxGeo(0.216, 0.30, 0.024, wx, 1.18, hullZ(0) - 0.068, -0.14));
+    dark.push(boxGeo(0.26, 0.04, 0.07, wx, 1.36, hullZ(0) - 0.086, -0.14), boxGeo(0.26, 0.04, 0.07, wx, 1.0, hullZ(0) - 0.068, -0.14), boxGeo(0.032, 0.33, 0.062, wx - 0.12, 1.18, hullZ(0) - 0.078, -0.14), boxGeo(0.032, 0.33, 0.062, wx + 0.12, 1.18, hullZ(0) - 0.078, -0.14), boxGeo(0.020, 0.35, 0.075, wx, 1.18, hullZ(0) - 0.0875, -0.14));
   }
   for (const side of [-1, 1]) {
     const railPts = [];
@@ -259,8 +260,8 @@ function buildBroadsideCannons() {
   for (const side of [-1, 1]) for (const u of [0.34, 0.52, 0.7]) {
     const [x, y, z] = [side * (hullHalfBeam(u, 0.7) - 0.14), 0.452, hullZ(u)];
     bronze.push(latheGeo(prof, 18).rotateZ(side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5).translate(x - side * 0.24, y + 0.08, z), new THREE.CylinderGeometry(0.026, 0.026, 0.28, 10).rotateX(Math.PI * 0.5).translate(x + side * 0.02, y + 0.07, z));
-    wood.push(boxGeo(0.42, 0.13, 0.05, x - side * 0.08, y - 0.02, z - 0.095), boxGeo(0.42, 0.13, 0.05, x - side * 0.08, y - 0.02, z + 0.095), boxGeo(0.36, 0.05, 0.19, x - side * 0.08, y - 0.08, z));
-    for (const dx of [-0.14, 0.12]) for (const dz of [-0.115, 0.115]) wood.push(new THREE.CylinderGeometry(0.052, 0.052, 0.036, 12).rotateX(Math.PI * 0.5).translate(x - side * 0.08 + dx, y - 0.11, z + dz));
+    wood.push(boxGeo(0.42, 0.13, 0.05, x - side * 0.17, y - 0.02, z - 0.095), boxGeo(0.42, 0.13, 0.05, x - side * 0.17, y - 0.02, z + 0.095), boxGeo(0.36, 0.05, 0.19, x - side * 0.17, y - 0.08, z));
+    for (const dx of [-0.14, 0.12]) for (const dz of [-0.119, 0.119]) wood.push(new THREE.CylinderGeometry(0.052, 0.052, 0.036, 12).rotateX(Math.PI * 0.5).translate(x - side * 0.17 + dx, y - 0.11, z + dz));
   }
   return { cannonBronzeGeo: mergeSolid(bronze), carriageWoodGeo: mergeSolid(wood) };
 }

@@ -148,6 +148,30 @@ pub(crate) fn sanitize_user_rel_path(raw: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
+pub(crate) fn resolve_local_file(root: &Path, raw: &str) -> Option<(PathBuf, &'static str)> {
+    let rel = sanitize_user_rel_path(raw)?;
+    // WHY(invariant): `canonicalize` runs before `starts_with` so symlinks and junctions cannot escape the chosen root.
+    let file = std::fs::canonicalize(root.join(rel)).ok()?;
+    if !file.starts_with(root) || !file.is_file() {
+        return None;
+    }
+    let ext = file.extension()?.to_str()?.to_ascii_lowercase();
+    let content_type = match ext.as_str() {
+        "json" => "application/json",
+        "bin" => "application/octet-stream",
+        "webp" => "image/webp",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "ktx2" => "image/ktx2",
+        "hdr" => "image/vnd.radiance",
+        "exr" => "image/x-exr",
+        "glb" => "model/gltf-binary",
+        "gltf" => "model/gltf+json",
+        _ => return None,
+    };
+    Some((file, content_type))
+}
+
 pub(crate) fn lookup_user_module(modules: &HashMap<String, String>, rel: &str) -> Option<String> {
     if let Some(code) = modules.get(rel) {
         return Some(code.clone());

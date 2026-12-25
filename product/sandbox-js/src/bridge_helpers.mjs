@@ -1,6 +1,7 @@
 import { THREE } from "./vendor_refs.mjs";
 import { fromBase64, realFetch, toBase64 } from "./clock.mjs";
 import { downsampleNormal, downsampleRgba } from "./jfa_ao.mjs";
+import { gatherCustomAttributes } from "./source_attributes.mjs";
 
 export function rewriteBareVendorImports(code) {
   const map = typeof globalThis.__T2A_VENDOR_GET_BLOB_MAP__ === "function" ? globalThis.__T2A_VENDOR_GET_BLOB_MAP__() : {};
@@ -145,7 +146,7 @@ function transformTangents(arr, mat3) {
   return out;
 }
 
-export function buildBakeSubmesh(ns, sub, mat, origWorldMat, invPivotMat) {
+export function buildBakeSubmesh(ns, sub, mat, origWorldMat, invPivotMat, customAttributes) {
   const geo = new ns.BufferGeometry();
   const bakeUvs = new Float32Array(fromBase64(sub.bakeUvsB64).buffer);
   const vCount = bakeUvs.length / 2;
@@ -179,6 +180,10 @@ export function buildBakeSubmesh(ns, sub, mat, origWorldMat, invPivotMat) {
   geo.setAttribute("aBakeUv", new ns.BufferAttribute(bakeUvs, 2));
   if (sub.sourceUvsB64) geo.setAttribute("uv", new ns.BufferAttribute(new Float32Array(fromBase64(sub.sourceUvsB64).buffer), 2));
   if (sub.colorsB64) geo.setAttribute("color", new ns.BufferAttribute(new Float32Array(fromBase64(sub.colorsB64).buffer), 3));
+  if (customAttributes) {
+    if (!sub.sourceVerticesB64) throw new Error(`Bake mesh "${sub.name}" lost the source vertices its custom attributes need.`);
+    gatherCustomAttributes(ns, geo, customAttributes, new Uint32Array(fromBase64(sub.sourceVerticesB64).buffer));
+  }
   geo.setIndex(new ns.BufferAttribute(new Uint32Array(fromBase64(sub.indicesB64).buffer), 1));
   const mesh = new ns.Mesh(geo, mat);
   mesh.name = sub.name;

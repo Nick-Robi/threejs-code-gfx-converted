@@ -14,6 +14,7 @@ import { extractSkeletonFromScene } from "./skeleton_extract.mjs";
 import { extractRawPartsFromScene } from "./scene_extract.mjs";
 import { materialMutatesVertexNormals, runDisplacementReadback } from "./displacement.mjs";
 import { buildMaterialSummary } from "./material_meta.mjs";
+import { collectCustomAttributes, computeVertexClasses } from "./source_attributes.mjs";
 import { WebGl2Baker } from "./bake_webgl2.mjs";
 import { WebGpuBaker, createWebGpuBakeHandle } from "./bake_webgpu.mjs";
 import { captureGlbBytes, captureGlbViews, captureLiveViews, captureShowcaseViews } from "./capture.mjs";
@@ -35,6 +36,7 @@ import {
 const state = {
   materialsById: new Map(),
   worldMatrixByPartId: new Map(),
+  customAttributesByPartId: new Map(),
   pivotNormalization: null,
   bakeSession: null,
   reactRoot: null,
@@ -213,7 +215,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
       }
     }
 
-    state.materialsById.clear(); state.worldMatrixByPartId.clear(); state.pivotNormalization = skeleton.pivotNormalization;
+    state.materialsById.clear(); state.worldMatrixByPartId.clear(); state.customAttributesByPartId.clear(); state.pivotNormalization = skeleton.pivotNormalization;
     const matToId = new Map(), materials = [], parts = [];
     for (const p of extracted.parts) {
       const geo = p.geometry, pos = geo.getAttribute("position");
@@ -229,7 +231,8 @@ globalThis.__T2A_RUST_BRIDGE__ = {
       const norm = geo.getAttribute("normal"), uv = geo.getAttribute("uv"), col = geo.getAttribute("color");
       const lPos = geo.getAttribute("aT2aBakeLocalPos"), lNorm = geo.getAttribute("aT2aBakeLocalNorm");
       const sJoints = geo.getAttribute("aT2aSkinJoints"), sWeights = geo.getAttribute("aT2aSkinWeights");
-      const indices = extractIndices(geo);
+      const indices = extractIndices(geo), custom = collectCustomAttributes(geo);
+      if (custom.length > 0) state.customAttributesByPartId.set(partId, custom);
       const entry = {
         id: partId, name: p.name, sourceNodeId: p.sourceNodeId, materialId: matId,
         worldMatrix: Array.from(p.worldMatrix.elements), bakedInstanceColor: !!p.bakedInstanceColor,
@@ -238,6 +241,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
         positionsB64: toBase64(readFloatAttr(pos)), normalsB64: norm ? toBase64(readFloatAttr(norm)) : null,
         bakeLocalPositionsB64: lPos ? toBase64(readFloatAttr(lPos)) : null, bakeLocalNormalsB64: lNorm ? toBase64(readFloatAttr(lNorm)) : null,
         uvsB64: uv ? toBase64(readFloatAttr(uv)) : null, colorsB64: col ? toBase64(readColorRgb(col)) : null, indicesB64: toBase64(indices),
+        vertexClassB64: custom.length > 0 ? toBase64(computeVertexClasses(custom, pos.count)) : null,
       };
       if (p.sourceMesh.isSkinnedMesh || sJoints || sWeights) {
         if (!p.skinBoneNodeIds?.length || p.skinInverseBindMatrices?.length !== p.skinBoneNodeIds.length ||
@@ -268,7 +272,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
       const origMat = Array.isArray(sub.origWorldMatrix) && sub.origWorldMatrix.length === 16
         ? new THREE.Matrix4().fromArray(sub.origWorldMatrix)
         : state.worldMatrixByPartId.get(sub.id) ?? null;
-      const { geo, mesh } = buildBakeSubmesh(ns, sub, mat, origMat, invPivot);
+      const { geo, mesh } = buildBakeSubmesh(ns, sub, mat, origMat, invPivot, state.customAttributesByPartId.get(sub.id));
       disposableGeos.push(geo); allMeshes.push(mesh);
       let g = groups.get(sub.materialId);
       if (!g) { g = { materialId: sub.materialId, material: mat, isNodeMat, meshes: [] }; groups.set(sub.materialId, g); }

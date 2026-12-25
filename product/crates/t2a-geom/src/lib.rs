@@ -88,6 +88,7 @@ pub struct ConditionedGeometryOutput {
     pub submeshes: Vec<ConditionedSubmeshData>,
     pub skeleton: SkeletonIr,
     pub pivot_normalization: PivotNormalization,
+    pub source_vertices: Vec<Vec<u32>>,
     pub overlapping_chart_pairs: usize,
 }
 
@@ -204,6 +205,7 @@ pub fn condition_raw_scene_with_material_resolutions(
         submeshes: uv_out.submeshes,
         skeleton,
         pivot_normalization,
+        source_vertices: uv_out.source_vertices,
         overlapping_chart_pairs: uv_out.overlapping_chart_pairs,
     })
 }

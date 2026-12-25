@@ -162,6 +162,7 @@ fn compact_manifold_subset(
     }
     let out_bounds = compute_tight_bounds(&sub_pos).unwrap_or(fallback_bounds);
     ConditionedPart {
+        source_vertices: Vec::new(),
         id: template.id.clone(),
         name: format!("{}_manifold", template.name),
         source_node_id: template.source_node_id.clone(),

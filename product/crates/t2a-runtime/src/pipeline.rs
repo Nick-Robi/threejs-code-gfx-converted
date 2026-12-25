@@ -91,6 +91,7 @@ pub async fn run_conversion_pipeline(
         seed: req.options.seed,
         studio_filter_overrides: req.options.studio_filter_overrides.clone(),
         extra_files: req.extra_files.clone(),
+        local_assets: req.local_assets.clone(),
         timeout_ms: 90_000,
         ..SandboxLaunchOptions::default()
     };

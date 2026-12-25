@@ -348,6 +348,10 @@ pub fn compute_crease_normals(
     }
 }
 
+pub fn compose_remap(source: &[u32], remap: &[u32]) -> Vec<u32> {
+    remap.iter().map(|&v| source[v as usize]).collect()
+}
+
 pub fn remap_u16_attribute(data: &[u16], stride: usize, remap: &[u32]) -> Vec<u16> {
     let mut out = Vec::with_capacity(remap.len() * stride);
     for &old_v in remap {

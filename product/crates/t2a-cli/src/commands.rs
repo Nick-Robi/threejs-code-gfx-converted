@@ -57,6 +57,7 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
     let report_path = args.out.join("parity-report.json");
     let mut req = PipelineRunRequest::new("cli-convert", source_code, entry_file, options, args.out);
     req.extra_files = extra_files;
+    req.local_assets = args.assets;
     req.enable_blender = !args.no_blender;
     let cap_dim = args.capture_res.clamp(256, 2048);
     req.capture_width = cap_dim;

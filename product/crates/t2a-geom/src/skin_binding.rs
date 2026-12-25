@@ -184,6 +184,7 @@ mod tests {
             Vec3::new(4., 2., 3.),
         );
         RawScenePart {
+            vertex_class_b64: None,
             id: "Limb".into(),
             name: "Limb".into(),
             source_node_id: "body".into(),

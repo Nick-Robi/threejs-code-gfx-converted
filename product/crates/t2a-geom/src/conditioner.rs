@@ -4,12 +4,11 @@ use t2a_types::{
     Box3Bounds, Mat4, PivotNormalization, RawScenePart, T2aError, T2aResult, WindingRepairStats,
 };
 
-use crate::decode::{decode_f32_b64, decode_opt_f32_b64, decode_u32_b64};
+use crate::decode::{decode_f32_b64, decode_opt_f32_b64, decode_u32_b64, decode_vertex_classes};
 use crate::mesh_math::{
-    apply_pivot_to_positions, compute_crease_normals, compute_pivot_normalization,
+    apply_pivot_to_positions, compose_remap, compute_crease_normals, compute_pivot_normalization,
     compute_tight_bounds, dmat4_from_mat4, mat4_determinant, merge_bounds, normal_matrix_from_mat4,
-    normalize_bounds, remap_vec_attribute, transform_normal, transform_point,
-    MIN_TRIANGLE_AREA,
+    normalize_bounds, remap_vec_attribute, transform_normal, transform_point, MIN_TRIANGLE_AREA,
 };
 use crate::shell_winding::repair_closed_shell_winding;
 use crate::skin_binding::{apply_skin_pivot, Skin};
@@ -44,6 +43,7 @@ pub struct ConditionedPart {
     pub source_uvs: Option<Vec<f32>>,
     pub colors: Option<Vec<f32>>,
     pub indices: Vec<u32>,
+    pub source_vertices: Vec<u32>,
     pub bake_local_positions: Option<Vec<f32>>,
     pub bake_local_normals: Option<Vec<f32>>,
     pub orig_world_matrix: Option<Mat4>,
@@ -117,6 +117,7 @@ pub fn condition_single_part(
     let raw_vcount = raw_positions.len() / 3;
     let raw_indices = decode_u32_b64(&part.indices_b64, "indices")?;
     let mut skin = Skin::decode(part, &raw_positions, &raw_indices)?;
+    let raw_classes = decode_vertex_classes(part, raw_vcount)?;
     if raw_vcount == 0 || raw_indices.len() < 3 {
         return Ok(None);
     }
@@ -226,6 +227,7 @@ pub fn condition_single_part(
     if let Some(skin) = &mut skin {
         skin.remap(&new_to_old);
     }
+    let mut source_vertices = new_to_old;
 
     let allow_preserve = (part.displaced_vertex_count == 0 || !part.material_mutates_vertex_normals)
         && !opts.force_recompute_normals;
@@ -265,6 +267,7 @@ pub fn condition_single_part(
             if let Some(skin) = &mut skin {
                 skin.remap(&crease.vertex_remap);
             }
+            source_vertices = compose_remap(&source_vertices, &crease.vertex_remap);
         }
         (crease.normals, crease.indices, true)
     };
@@ -272,6 +275,7 @@ pub fn condition_single_part(
     let shell_flipped = repair_closed_shell_winding(&positions, &mut indices, Some(&mut normals));
     flipped_triangles += shell_flipped;
 
+    let classes = raw_classes.map(|c| compose_remap(&c, &source_vertices));
     let welded = crate::vertex_weld::weld_identical_part_vertices(
         &crate::vertex_weld::VertexWeldBuffers {
             positions: &positions,
@@ -283,6 +287,7 @@ pub fn condition_single_part(
             bake_local_normals: bake_local_normals.as_deref(),
             skin_joints: skin.as_ref().map(|s| s.joints.as_slice()),
             skin_weights: skin.as_ref().map(|s| s.weights.as_slice()),
+            vertex_classes: classes.as_deref(),
         },
     );
     let positions = welded.positions;
@@ -309,6 +314,7 @@ pub fn condition_single_part(
         source_uvs,
         colors,
         indices,
+        source_vertices: compose_remap(&source_vertices, &welded.vertex_remap),
         bake_local_positions,
         bake_local_normals,
         orig_world_matrix: Some(part.world_matrix),

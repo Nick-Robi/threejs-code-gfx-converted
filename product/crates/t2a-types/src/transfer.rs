@@ -34,6 +34,8 @@ pub struct RawScenePart {
     pub colors_b64: Option<String>,
     pub indices_b64: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertex_class_b64: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin_joints_b64: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin_weights_b64: Option<String>,
@@ -110,6 +112,8 @@ pub struct ConditionedSubmeshData {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SerializedBakeSubmesh {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_vertices_b64: Option<String>,
     pub id: String,
     pub name: String,
     pub source_node_id: String,

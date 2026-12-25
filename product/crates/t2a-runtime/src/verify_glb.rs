@@ -3,13 +3,12 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use t2a_qa::{
-    evaluate_parity_directories_with_options, view_passes_thresholds, ParityEvalOptions, DEFAULT_PPD,
-};
+pub use t2a_qa::read_parity_document;
+use t2a_qa::{evaluate_parity_document, ParityEvalOptions, DEFAULT_PPD};
 use t2a_sandbox::{capture_glb_views, CaptureViewsOptions};
 use t2a_types::{
-    Box3Bounds, EngineTarget, ParityCameraViewKind, ParityComparisonMode, ParityReport,
-    ParityThresholds, T2aError, T2aResult,
+    Box3Bounds, EngineTarget, ParityComparisonMode, ParityFailedView, ParityGateProfile,
+    ParityReport, T2aError, T2aResult,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,7 +36,8 @@ pub struct VerifyGlbRequest {
 #[serde(rename_all = "camelCase")]
 pub struct VerifyGlbResult {
     pub report: ParityReport,
-    pub failed_views: Vec<ParityCameraViewKind>,
+    pub gate_profile: ParityGateProfile,
+    pub failed_views: Vec<ParityFailedView>,
     pub report_path: PathBuf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contact_sheet_path: Option<PathBuf>,
@@ -260,6 +260,13 @@ pub fn adjust_framing_bounds_for_target(
 }
 
 pub async fn verify_glb_against_reference(req: VerifyGlbRequest) -> T2aResult<VerifyGlbResult> {
+    verify_glb_with_profile(req, ParityGateProfile::SameRenderer).await
+}
+
+pub async fn verify_glb_with_profile(
+    req: VerifyGlbRequest,
+    profile: ParityGateProfile,
+) -> T2aResult<VerifyGlbResult> {
     if !req.input_glb.is_file() {
         return Err(T2aError::NotFound(format!(
             "GLB file not found: '{}'",
@@ -300,7 +307,7 @@ pub async fn verify_glb_against_reference(req: VerifyGlbRequest) -> T2aResult<Ve
     };
     capture_glb_views(&req.input_glb, &cand_dir, &cand_opts).await?;
 
-    let thresholds = ParityThresholds::for_mode(ParityComparisonMode::SameRenderer);
+    let thresholds = profile.thresholds();
     let scaled_ppd = DEFAULT_PPD * (f64::from(cap_w.max(128)) / 512.0);
     let asset_id = req
         .input_glb
@@ -312,17 +319,17 @@ pub async fn verify_glb_against_reference(req: VerifyGlbRequest) -> T2aResult<Ve
         asset_id,
         target: req.target,
         ppd: scaled_ppd,
+        gate_profile: Some(profile),
         ..ParityEvalOptions::default()
     };
     let qa_ref = req.ref_dir.clone();
     let qa_out = req.out_dir.clone();
-    let eval_thresholds = thresholds.clone();
-    let report = tokio::task::spawn_blocking(move || {
-        evaluate_parity_directories_with_options(
+    let document = tokio::task::spawn_blocking(move || {
+        evaluate_parity_document(
             &qa_ref,
             &cand_dir,
             &qa_out,
-            &eval_thresholds,
+            &thresholds,
             ParityComparisonMode::SameRenderer,
             &eval_opts,
         )
@@ -330,18 +337,13 @@ pub async fn verify_glb_against_reference(req: VerifyGlbRequest) -> T2aResult<Ve
     .await
     .map_err(|err| T2aError::Qa(format!("verify-glb parity task panicked: {err}")))??;
 
-    let failed_views = report
-        .views
-        .iter()
-        .filter(|v| !view_passes_thresholds(v, &thresholds))
-        .map(|v| v.view)
-        .collect();
     let report_path = req.out_dir.join("parity-report.json");
     let sheet_path = req.out_dir.join("qa-contact-sheet.png");
 
     Ok(VerifyGlbResult {
-        report,
-        failed_views,
+        report: document.report,
+        gate_profile: document.gate_profile,
+        failed_views: document.failed_views,
         report_path,
         contact_sheet_path: sheet_path.is_file().then_some(sheet_path),
     })

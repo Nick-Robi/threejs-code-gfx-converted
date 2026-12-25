@@ -1,0 +1,22 @@
+{
+  "root_cause": "three2asset convert printed parityPassed in its JSON summary and always returned exit code 0, and it never listed which views failed. A batch that only checked the exit code accepted canonical GLBs whose 14-view gate had failed, and verify-glb --strict printed its reasons as one debug-formatted vector that was hard to read in logs.",
+  "prevention": "convert gained --strict: after all outputs are written it exits non-zero through parity_gate_error when the canonical report did not pass, and its summary now includes failedViews (read from the typed report file) and failedReasons. verify-glb --strict uses the same parity_gate_error helper, so both commands fail identically and print one failed view per line with metric, value and limit. The exit is opt-in so that existing callers which parse the summary keep working; scripts/production_matrix.py does not depend on the exit code and counts failed views from the report.",
+  "scope": "Reviewed every subcommand in product/crates/t2a-cli/src (convert, verify-glb, gold-suite, corpus-suite, flagship, design, render-glb, probe, serve). convert was the only command that ran the parity gate and could not fail on it; gold-suite and corpus-suite already take --strict and are implemented in t2a-runtime, outside this change. The t2a-server MCP verify tool returns the report as data and has no exit code.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-cli/src/args.rs",
+    "product/crates/t2a-cli/src/commands.rs",
+    "product/crates/t2a-cli/src/main.rs",
+    "product/crates/t2a-cli/src/verify_cmd.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-cli/src/verify_cmd.rs",
+    "command": "cargo test -p t2a-cli --bin three2asset verify_cmd -- --test-threads=1",
+    "failure": "Before the change ConvertArgs had no strict flag and run_convert ended with Ok(()) regardless of parity_report.passed, so a failed canonical gate returned exit code 0.",
+    "success": "3 passed, 0 failed: a failed report yields an error naming every failed view, a passed report yields none, and failedViews is read back from a synthetic report file.",
+    "mutation": "Changing parity_gate_error to return None whenever reasons are present makes strict_gate_fails_on_any_failed_report_and_names_the_views fail (2 passed, 1 failed). Restored: 3 passed.",
+    "sha256": "c60565f5f7699f3679f6b02834a0da84cd1d0803901c3e801c83abbe3d2d1a37"
+  }
+}

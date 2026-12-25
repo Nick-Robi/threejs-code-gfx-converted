@@ -80,6 +80,8 @@ pub struct ConvertArgs {
     pub hero_res: Option<u32>,
     #[arg(long, default_value_t = false)]
     pub lods: bool,
+    #[arg(long, default_value_t = false)]
+    pub strict: bool,
 }
 
 #[derive(Debug, Args)]

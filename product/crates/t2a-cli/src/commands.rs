@@ -4,9 +4,8 @@ use anyhow::{Context, Result};
 use t2a_ir::collect_imported_local_files;
 use t2a_runtime::{
     probe_environment, render_corpus_suite_summary, render_glb_showcase, render_gold_suite_markdown,
-    run_conversion_pipeline, run_corpus_suite, run_gold_suite, verify_glb_against_reference,
-    ColabBatchScriptRequest, ColabOffloadAdapter, CorpusSuiteOptions, GoldSuiteOptions,
-    PipelineRunRequest, VerifyGlbRequest,
+    run_conversion_pipeline, run_corpus_suite, run_gold_suite, ColabBatchScriptRequest,
+    ColabOffloadAdapter, CorpusSuiteOptions, GoldSuiteOptions, PipelineRunRequest,
 };
 use t2a_server::{serve, ServerConfig};
 use t2a_types::{ConversionOptions, JobEvent};
@@ -15,8 +14,9 @@ use tokio::sync::broadcast;
 use crate::args::{
     parse_clay_mode, parse_fixture_list, parse_resolution, parse_ssaa, parse_targets,
     resolve_convert_bake_ao, resolve_corpus_bake_ao, ConvertArgs, CorpusSuiteArgs,
-    EmitColabBatchArgs, GoldSuiteArgs, ProbeArgs, RenderGlbArgs, ServeArgs, VerifyGlbArgs,
+    EmitColabBatchArgs, GoldSuiteArgs, ProbeArgs, RenderGlbArgs, ServeArgs,
 };
+use crate::verify_cmd::{failed_views_json, parity_gate_error};
 
 pub async fn run_convert(args: ConvertArgs) -> Result<()> {
     let source_code = fs::read_to_string(&args.input)
@@ -52,6 +52,9 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
         }
     });
 
+    let strict = args.strict;
+    let subject = format!("convert {}", args.input.display());
+    let report_path = args.out.join("parity-report.json");
     let mut req = PipelineRunRequest::new("cli-convert", source_code, entry_file, options, args.out);
     req.extra_files = extra_files;
     req.enable_blender = !args.no_blender;
@@ -63,6 +66,10 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
     let res = run_conversion_pipeline(req, Some(tx)).await;
     let _ = progress_task.await;
     let output = res?;
+    let failed_views = match &output.parity_report {
+        Some(_) => Some(failed_views_json(&report_path)?),
+        None => None,
+    };
 
     let summary = serde_json::json!({
         "assetId": output.asset_ir.asset_id,
@@ -74,6 +81,8 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
         "bundleZip": output.zip_path,
         "bundleZipSha256": output.zip_sha256,
         "parityPassed": output.parity_report.as_ref().map(|p| p.passed),
+        "failedViews": failed_views,
+        "failedReasons": output.parity_report.as_ref().map(|p| &p.failed_reasons),
         "flipMean": output.parity_report.as_ref().map(|p| p.aggregate.flip_mean),
         "silhouetteIoUMin": output.parity_report.as_ref().map(|p| p.aggregate.silhouette_iou_min),
         "worldNormalMeanDeg": output.parity_report.as_ref().map(|p| p.aggregate.world_normal_error_mean_deg),
@@ -82,6 +91,15 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
         "durationMs": output.duration_ms,
     });
     println!("{}", serde_json::to_string_pretty(&summary)?);
+    if strict {
+        if let Some(message) = output
+            .parity_report
+            .as_ref()
+            .and_then(|p| parity_gate_error(&subject, p.passed, &p.failed_reasons))
+        {
+            anyhow::bail!(message);
+        }
+    }
     Ok(())
 }
 
@@ -174,50 +192,6 @@ pub async fn run_render_glb(args: RenderGlbArgs) -> Result<()> {
             "showcaseRenders": written,
         }))?
     );
-    Ok(())
-}
-
-pub async fn run_verify_glb(args: VerifyGlbArgs) -> Result<()> {
-    let targets = parse_targets(&args.target)?;
-    let target = targets[0];
-    let strict = args.strict;
-    let res = verify_glb_against_reference(VerifyGlbRequest {
-        input_glb: args.input,
-        ref_dir: args.ref_dir,
-        out_dir: args.out,
-        target,
-        framing_json: args.framing_json,
-        capture_res: args.capture_res,
-    })
-    .await?;
-    let flip_p95 = res
-        .report
-        .views
-        .iter()
-        .map(|v| v.flip_p95)
-        .fold(0.0_f64, f64::max);
-    let summary = serde_json::json!({
-        "passed": res.report.passed,
-        "target": res.report.target,
-        "flipMean": res.report.aggregate.flip_mean,
-        "flipP95": flip_p95,
-        "silhouetteIoUMin": res.report.aggregate.silhouette_iou_min,
-        "worldNormalMeanDeg": res.report.aggregate.world_normal_error_mean_deg,
-        "worldNormalP95Deg": res.report.aggregate.world_normal_error_p95_deg,
-        "albedoDeltaE00Mean": res.report.aggregate.albedo_delta_e00_mean,
-        "albedoDeltaE00P95": res.report.aggregate.albedo_delta_e00_p95,
-        "failedViews": res.failed_views,
-        "reportPath": res.report_path,
-        "contactSheetPath": res.contact_sheet_path,
-    });
-    println!("{}", serde_json::to_string_pretty(&summary)?);
-    if strict && !res.report.passed {
-        anyhow::bail!(
-            "verify-glb failed strict parity for {:?}: {:?}",
-            res.report.target,
-            res.report.failed_reasons
-        );
-    }
     Ok(())
 }
 

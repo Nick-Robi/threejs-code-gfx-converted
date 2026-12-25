@@ -1,0 +1,22 @@
+{
+  "root_cause": "No command rendered the LOD GLBs written by convert --lods. verify-glb only accepted engine targets and always applied the full-detail same-renderer limits, so presets/lods/asset_lod1.glb and asset_lod2.glb shipped with a Blender structure audit only. Measuring the 24 existing LOD GLBs showed real shading defects that nothing reported, for example 13-radial-aviation-engine-cutaway lod2 with a per-view world normal p95 of 89.9 degrees.",
+  "prevention": "ParityGateProfile is a typed profile (same-renderer, cross-engine, lod1, lod2) whose thresholds() is the only source of limits. verify-glb --target lod1|lod2 selects LOD1_THRESHOLDS or LOD2_THRESHOLDS, records gateProfile in the report, and gates every view. Tests pin each LOD limit, prove that only silhouette IoU and the two normal limits differ from the full-detail profile, and that the CLI maps lod1 and lod2 to their own profiles. scripts/production_matrix.py runs both LOD targets for every fixture and treats a missing LOD report as a failure.",
+  "scope": "Searched product/crates for lod, ParityThresholds::for_mode and parse_targets. LOD generation lives in t2a-export (gltfpack_exec.rs, glb_lod_prune.rs) and has no parity check; the only parity entry points are pipeline.rs (canonical) and verify_glb.rs. One missing capability, fixed in verify_glb.rs, verify_cmd.rs and qa.rs. EngineTarget in t2a-types common.rs was not extended; LOD reports use target canonical-glb with gateProfile lod1 or lod2.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-types/src/qa.rs",
+    "product/crates/t2a-cli/src/verify_cmd.rs",
+    "product/crates/t2a-runtime/src/verify_glb.rs",
+    "product/crates/t2a-qa/tests/gate_profiles.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-qa/tests/gate_profiles.rs",
+    "command": "cargo test -p t2a-qa --test gate_profiles -- --test-threads=1",
+    "failure": "Baseline binary: 'verify-glb --target lod1' is rejected as an invalid target, and no parity report exists for any of the 24 LOD GLBs under out/production.",
+    "success": "4 passed, 0 failed. Agent-built binary with --strict: 11 lod1, 11 lod2, 15 lod1 and 18 lod2 exit 0 with 0 failed views; 13 lod2 exits 1 with 12 failed views and 09 lod1 exits 1 with 2 failed views.",
+    "mutation": "Lowering LOD1_THRESHOLDS.silhouette_iou_min from 0.97 to 0.95 makes lod_profiles_relax_only_silhouette_and_normals fail (3 passed, 1 failed), and mapping the lod1 target to the same-renderer profile makes lod_targets_select_their_own_gate_profile in verify_cmd.rs fail. Restored: all pass.",
+    "sha256": "2a7e7fe5eee8283e2bf02730dcdb70dc071cb98067651763905d3d778051a245"
+  }
+}

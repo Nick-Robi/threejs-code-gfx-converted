@@ -6,8 +6,8 @@ use chrono::{SecondsFormat, Utc};
 use image::{DynamicImage, RgbImage};
 use rayon::prelude::*;
 use t2a_types::{
-    EngineTarget, ParityCameraViewKind, ParityComparisonMode, ParityReport, ParityThresholds,
-    ParityViewMetrics, T2aError, T2aResult, SCHEMA_VERSION,
+    EngineTarget, ParityCameraViewKind, ParityComparisonMode, ParityGateProfile, ParityReport,
+    ParityReportDocument, ParityThresholds, ParityViewMetrics, T2aError, T2aResult, SCHEMA_VERSION,
 };
 
 use crate::contact_sheet::{render_contact_sheet, ContactSheetView};
@@ -29,6 +29,7 @@ pub struct ParityEvalOptions {
     pub target: EngineTarget,
     pub ppd: f64,
     pub lighting_profile: String,
+    pub gate_profile: Option<ParityGateProfile>,
 }
 
 impl Default for ParityEvalOptions {
@@ -38,6 +39,7 @@ impl Default for ParityEvalOptions {
             target: EngineTarget::CanonicalGlb,
             ppd: DEFAULT_PPD,
             lighting_profile: DEFAULT_LIGHTING_PROFILE.to_string(),
+            gate_profile: None,
         }
     }
 }
@@ -77,6 +79,18 @@ pub fn evaluate_parity_directories_with_options(
     mode: ParityComparisonMode,
     options: &ParityEvalOptions,
 ) -> T2aResult<ParityReport> {
+    evaluate_parity_document(ref_dir, test_dir, out_dir, thresholds, mode, options)
+        .map(|document| document.report)
+}
+
+pub fn evaluate_parity_document(
+    ref_dir: &Path,
+    test_dir: &Path,
+    out_dir: &Path,
+    thresholds: &ParityThresholds,
+    mode: ParityComparisonMode,
+    options: &ParityEvalOptions,
+) -> T2aResult<ParityReportDocument> {
     let started = Instant::now();
     validate_directories(ref_dir, test_dir, out_dir)?;
 
@@ -94,8 +108,8 @@ pub fn evaluate_parity_directories_with_options(
         })
         .collect();
 
-    let (aggregate, failed_reasons) = evaluate_gates(thresholds, &summaries)?;
-    let passed = failed_reasons.is_empty();
+    let gate = evaluate_gates(thresholds, &summaries)?;
+    let passed = gate.reasons.is_empty();
     let views: Vec<ParityViewMetrics> = evaluated.iter().map(|ev| ev.metrics.clone()).collect();
 
     let heatmaps_dir = out_dir.join("heatmaps");
@@ -119,10 +133,10 @@ pub fn evaluate_parity_directories_with_options(
         lighting_profile: options.lighting_profile.clone(),
         view_count: views.len() as u32,
         passed,
-        aggregate,
+        aggregate: gate.aggregate,
         thresholds: thresholds.clone(),
         views,
-        failed_reasons,
+        failed_reasons: gate.reasons,
         duration_ms: started.elapsed().as_secs_f64() * 1000.0,
         evaluated_at_iso: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
     };
@@ -134,8 +148,7 @@ pub fn evaluate_parity_directories_with_options(
             ref_lit: &ev.ref_lit,
             test_lit: &ev.test_lit,
             flip_magma: &ev.flip_magma,
-            passed: view_passes_thresholds(&ev.metrics, thresholds)
-                && !ev.green_check.inverted_green_detected,
+            passed: gate.failed_views.iter().all(|f| f.view != ev.metrics.view),
         })
         .collect();
     let contact_sheet = render_contact_sheet(&report, &sheet_views);
@@ -144,10 +157,24 @@ pub fn evaluate_parity_directories_with_options(
         .save(&sheet_path)
         .map_err(|err| T2aError::Qa(format!("failed to save {}: {err}", sheet_path.display())))?;
 
+    let document = ParityReportDocument {
+        report,
+        gate_profile: options
+            .gate_profile
+            .unwrap_or(ParityGateProfile::for_mode(mode)),
+        failed_views: gate.failed_views,
+    };
     let report_path = out_dir.join("parity-report.json");
-    fs::write(&report_path, serde_json::to_string_pretty(&report)?)?;
+    fs::write(&report_path, serde_json::to_string_pretty(&document)?)?;
 
-    Ok(report)
+    Ok(document)
+}
+
+pub fn read_parity_document(path: &Path) -> T2aResult<ParityReportDocument> {
+    let raw = fs::read(path)
+        .map_err(|err| T2aError::Qa(format!("failed to read {}: {err}", path.display())))?;
+    serde_json::from_slice(&raw)
+        .map_err(|err| T2aError::Qa(format!("invalid parity report {}: {err}", path.display())))
 }
 
 fn normalize_lexical(path: &Path) -> PathBuf {

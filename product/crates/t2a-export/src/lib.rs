@@ -19,6 +19,7 @@ pub mod packager;
 pub mod physics_scripts;
 pub mod pixel_ops;
 pub mod r3f_component;
+pub mod r3f_view_rim;
 pub mod recipe;
 pub mod skeleton_math;
 pub mod skeleton_nodes;

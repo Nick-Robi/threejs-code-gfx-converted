@@ -1,6 +1,7 @@
 import { RoomEnvironment, THREE, THREE_WEBGPU } from "./vendor_refs.mjs";
 import { fromBase64, realSetTimeout } from "./clock.mjs";
 import { createWebGpuBakeHandle } from "./bake_webgpu.mjs";
+import { createWebGlMaskTarget, encodeCoverageMaskToPng, renderWebGlCoverageMask } from "./capture_webgl_mask.mjs";
 import { loadGlbForRenderer } from "./glb_stream_loader.mjs";
 import { boostTexturesForBake } from "./material_meta.mjs";
 import {
@@ -104,14 +105,15 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
   const outCtx = outCanvas.getContext("2d");
   const glScratch = isWebGpu ? null : new Uint8Array(w * h * 4);
   const glScratch2 = !isWebGpu && albedoSsaa2 ? new Uint8Array(w * 2 * h * 2 * 4) : null;
+  const maskRt = !isWebGpu && passes.includes("alpha") ? createWebGlMaskTarget(w, h) : null;
+  const maskRt2 = glScratch2 ? createWebGlMaskTarget(w * 2, h * 2) : null, maskScratch2 = glScratch2 ? new Uint8Array(glScratch2.length) : null;
   const hasGlAlpha = !isWebGpu && !!renderer.getContext()?.getContextAttributes()?.alpha;
 
   try {
     for (const pass of passes) {
       const useSsaa2 = pass === "albedo" && albedoSsaa2;
       const rw = useSsaa2 ? w * 2 : w, rh = useSsaa2 ? h * 2 : h;
-      const matCache = new Map();
-      const mapMat = (m) => {
+      const makeMapMat = (pass, matCache = new Map()) => (m) => {
         if (!m) return m;
         if (matCache.has(m)) return matCache.get(m);
         if (pass === "lit") {
@@ -149,10 +151,14 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
         if (diag !== m) createdMats.push(diag);
         return diag;
       };
-      for (const mesh of meshes) {
-        const orig = origMats.get(mesh);
-        mesh.material = Array.isArray(orig) ? orig.map(mapMat) : mapMat(orig);
-      }
+      const applyMats = (mapMat) => {
+        for (const mesh of meshes) {
+          const orig = origMats.get(mesh);
+          mesh.material = Array.isArray(orig) ? orig.map(mapMat) : mapMat(orig);
+        }
+      };
+      const passMats = makeMapMat(pass), coverageMats = maskRt2 && useSsaa2 ? makeMapMat("alpha") : null;
+      applyMats(passMats);
       if (pass === "lit") {
         scene.environment = envRt.texture;
         if (isWebGpu && floatRt && !hasTransmission) { scene.background = null; renderer.setClearColor(0, 0); }
@@ -181,11 +187,17 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
           dataUrl = useSsaa2 && albedoRt
             ? encodeFloatFrameSsaa2ToPng(outCanvas, outCtx, pixels, w, h, flipY)
             : encodeFloatFrameToPng(outCanvas, outCtx, pixels, w, h, pass, bgHex, flipY, hasTransmission);
+        } else if (pass === "alpha") {
+          dataUrl = encodeCoverageMaskToPng(outCanvas, outCtx, renderWebGlCoverageMask(renderer, scene, cam, maskRt, glScratch, "alpha pass"), w, h);
+        } else if (coverageMats) {
+          applyMats(coverageMats);
+          const coverage = renderWebGlCoverageMask(renderer, scene, cam, maskRt2, maskScratch2, "albedo SSAA");
+          applyMats(passMats);
+          renderer.render(scene, cam);
+          dataUrl = readWebGlCanvasSsaa2ToPng(renderer, outCanvas, outCtx, glScratch2, w, h, hasGlAlpha, coverage);
         } else {
           renderer.setRenderTarget(null); renderer.render(scene, cam);
-          dataUrl = useSsaa2 && glScratch2
-            ? readWebGlCanvasSsaa2ToPng(renderer, outCanvas, outCtx, glScratch2, w, h, hasGlAlpha)
-            : readWebGlCanvasToPng(renderer, outCanvas, outCtx, glScratch, w, h);
+          dataUrl = readWebGlCanvasToPng(renderer, outCanvas, outCtx, glScratch, w, h);
         }
         frames.push({ fileName: spec.fileName, view: spec.view, dataUrl });
       }
@@ -196,7 +208,7 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
     for (const restore of restoreAniso) restore();
     for (const [m, orig] of origMats.entries()) m.material = orig;
     for (const m of createdMats) if (m && typeof m.dispose === "function") m.dispose();
-    floatRt?.dispose(); albedoRt?.dispose(); renderer.setRenderTarget(null);
+    floatRt?.dispose(); albedoRt?.dispose(); maskRt?.dispose(); maskRt2?.dispose(); renderer.setRenderTarget(null);
     scene.environment = prevEnv; scene.background = prevBg; scene.fog = prevFog;
     renderer.toneMapping = prevTm; renderer.toneMappingExposure = prevExp; renderer.outputColorSpace = prevCs;
     renderer.setClearColor(prevClear, prevAlpha); renderer.setPixelRatio(prevDpr);

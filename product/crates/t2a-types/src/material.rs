@@ -68,6 +68,44 @@ pub struct TextureChannelDescriptor {
     pub sha256: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ViewRimColorSpace {
+    Srgb,
+    Linear,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ViewRimBackface {
+    Clamp,
+    Abs,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewDependentRimIr {
+    pub color: Vec3,
+    pub strength: f32,
+    pub power: f32,
+    pub color_space: ViewRimColorSpace,
+    pub backface: ViewRimBackface,
+    pub tone_mapped: bool,
+    pub fit_rmse: f32,
+}
+
+impl ViewDependentRimIr {
+    pub fn is_renderable(&self) -> bool {
+        self.color.iter().all(|c| c.is_finite())
+            && self.strength.is_finite()
+            && self.strength > 0.0
+            && self.power.is_finite()
+            && self.power > 0.0
+    }
+}
+
+pub const UNBAKEABLE_VIEW_DEPENDENT_UNFIT_CODE: &str = "T2A_UNBAKEABLE_VIEW_DEPENDENT_UNFIT";
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct KhrMaterialExtensionsIr {
@@ -109,6 +147,8 @@ pub struct KhrMaterialExtensionsIr {
     pub anisotropy_strength: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anisotropy_rotation: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_dependent_rim: Option<ViewDependentRimIr>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -1,0 +1,24 @@
+{
+  "root_cause": "renderSceneViews rendered the WebGL2 alpha (silhouette) pass and the 2x albedo supersample on the antialiased canvas, so edge pixels held 4x MSAA coverage fractions (64/128/191) that t2a-qa metrics.rs and downsampleAlbedoSsaa2 then thresholded at 128. The MSAA resolve of a half-covered pixel is not stable between capture sessions: the same canonical 06 GLB captured by the same code in the production run and today differs on 1116 pixels of view_00 (467 across the 128 threshold, 5002 over 14 views), dropping silhouette IoU to 0.9883 on four views. The WebGPU path already rendered into a single-sample target and was binary.",
+  "prevention": "The alpha pass and the albedo supersample coverage now render through capture_webgl_mask.mjs into a WebGLRenderTarget with samples 0, one centre sample per pixel like WebGPU. renderWebGlCoverageMask refuses a multisampled target and assertBinaryCoverage throws on any value other than 0 or 255, so a reintroduced MSAA or blended mask fails the capture loudly instead of flipping pixels. downsampleAlbedoSsaa2 no longer thresholds canvas alpha at all: the 8-bit path requires the binary mask and un-premultiplies edge colour. capture_determinism.test.mjs gates all three.",
+  "scope": "Searched product/sandbox-js/src and product/crates for every capture whose output is thresholded or compared exactly: antialias/samples/sample_count/multisample and the 128 thresholds. Found two WebGL2 instances in capture.mjs (alpha pass; albedo SSAA coverage via sa >= 128 in capture_helpers.mjs), both fixed. WebGPU alpha and albedo targets are single-sample (production 03 masks hold 0 non-binary pixels), the native wgpu viewport uses sample_count 1, and lit/normal/showcase captures are compared with tolerant metrics only.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/sandbox-js/src/capture.mjs",
+    "product/sandbox-js/src/capture_helpers.mjs",
+    "product/sandbox-js/src/capture_webgl_mask.mjs",
+    "product/sandbox-js/tests/capture_determinism.test.mjs",
+    "product/sandbox-js/tests/extraction.test.mjs",
+    "product/assets/sandbox/runtime.min.js"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/capture_determinism.test.mjs",
+    "command": "node --test product/sandbox-js/tests/capture_determinism.test.mjs",
+    "failure": "Baseline: verify-glb of the production 06 canonical GLB against its production reference failed 4 views on silhouette IoU (min 0.9883); the alpha masks held 1355 non-binary pixels on view_00 and differed from the production capture of the same GLB on 1116 pixels.",
+    "success": "Exit 0 (5/5). After the fix the same verify-glb passes all 14 views (IoU min 0.9941 against the stale MSAA reference), two consecutive captures are byte-identical on all four passes with 0 non-binary alpha pixels, and fresh 2048 conversions give per-view IoU 1.0000 for 06 and 0.9983 to 0.9999 for 05.",
+    "mutation": "Setting samples: 4 in createWebGlMaskTarget failed 2 of 5 tests (single-sample target, multisampled target rejected). Routing the alpha pass back to readWebGlCanvasToPng on the canvas failed the routing test. Reverting each edit restored 5/5.",
+    "sha256": "f652d3b9aeecc0c5205708260e31246f85be4491df2a3e08b2ba909a956952f9"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "root_cause": "The sandbox allocated a separate vertex buffer for every bake attribute. A valid eight-buffer source became ten after the UV and tangent additions. Three.js can log a pipeline error and resolve rendering, so empty images could reach the caller.",
+  "prevention": "Interleave float attributes when a WebGPU bake layout exceeds eight buffers. Preserve integer formats and vertex remaps. Observe renderer validation scopes, asynchronous pipeline failures and uncaptured errors per device before accepting source scenes, bakes or captures. Exercise Three.js vertex layouts and failed pipelines in the native Node suite.",
+  "scope": "Searched repository source and generators for gatherCustomAttributes, buildBakeSubmesh, aBakeUv, aBakeTangent, renderSceneViews, pipeline creation and validation scopes. Found one conditioned geometry builder shared by all WebGPU material bakes. The WebGL-only fallback and standalone physics dispatcher do not assemble WebGPU bake attributes. The bundled runtime is generated from that builder.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/bridge.mjs",
+    "product/sandbox-js/src/bridge_helpers.mjs",
+    "product/sandbox-js/src/capture.mjs",
+    "product/sandbox-js/src/gpu_guard.mjs",
+    "product/sandbox-js/src/harness.mjs",
+    "product/sandbox-js/src/source_attributes.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/gpu_guard.test.mjs",
+    "command": "node --test product/sandbox-js/tests/gpu_guard.test.mjs",
+    "failure": "At 551e744 the three-vertex fixture with four integer IDs requested 10 vertex buffers against a limit of 8. The layout assertion failed with exit 1. Packing only the two new attributes still required 9.",
+    "success": "Exit 0, all 7 tests pass. The integer ID case binds five buffers for ten attributes, preserving source IDs, tangent signs and UVs. Render and compute validation reach both Three.js and the guard.",
+    "mutation": "In separate isolated copies of the source, bypassing the error check failed five rejection assertions (exit 1), and removing the interleave call failed two layout tests with 10 buffers (exit 1). Restoring each change passed all seven tests (exit 0).",
+    "sha256": "13852565ed7f2d580e6614a77174f3a4843c633ba89458535e3a5025e66e12e2"
+  }
+}

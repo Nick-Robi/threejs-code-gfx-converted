@@ -17,6 +17,7 @@ import { buildMaterialSummary } from "./material_meta.mjs";
 import { collectCustomAttributes, computeVertexClasses } from "./source_attributes.mjs";
 import { WebGl2Baker } from "./bake_webgl2.mjs";
 import { WebGpuBaker, createWebGpuBakeHandle } from "./bake_webgpu.mjs";
+import { assertNoGpuErrors, guardGpuDevice } from "./gpu_guard.mjs";
 import { captureGlbBytes, captureGlbViews, captureLiveViews, captureShowcaseViews } from "./capture.mjs";
 import { installHarness } from "./harness.mjs";
 import {
@@ -333,7 +334,10 @@ globalThis.__T2A_RUST_BRIDGE__ = {
           }
           sess.wgBaker = new WebGpuBaker(sess.webgpuHandle);
         }
+        const device = sess.webgpuHandle.renderer.backend?.device;
+        guardGpuDevice(device);
         res = await sess.wgBaker.bakeNodeMaterialMeshes(grp.meshes, grp.material, bakeOpts, grp.materialId);
+        await assertNoGpuErrors(device, `the bake of material "${grp.material.name || grp.materialId}"`);
       } else {
         if (!sess.glBaker || sess.glBaker.renderer?.getContext?.()?.isContextLost?.()) {
           if (sess.ownedGlRenderer) {

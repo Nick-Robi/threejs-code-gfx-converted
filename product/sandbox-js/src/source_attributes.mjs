@@ -56,3 +56,22 @@ export function gatherCustomAttributes(ns, geometry, attributes, sourceVertices)
     geometry.setAttribute(name, new ns.BufferAttribute(out, itemSize, normalized));
   }
 }
+
+export function interleaveFloatAttributes(ns, geometry) {
+  const entries = Object.entries(geometry.attributes);
+  // WHY(platform): WebGPU guarantees eight vertex buffers. The bake adds UVs and tangents to an already populated source layout.
+  if (entries.length <= 8) return;
+  const attrs = entries.filter(([, attr]) => attr.array instanceof Float32Array && !attr.isInterleavedBufferAttribute);
+  const count = geometry.getAttribute("position").count;
+  const stride = attrs.reduce((sum, [, a]) => sum + a.itemSize, 0);
+  const packed = new Float32Array(count * stride), buffer = new ns.InterleavedBuffer(packed, stride);
+  let offset = 0;
+  for (const [name, attr] of attrs) {
+    const { array, itemSize } = attr;
+    for (let i = 0; i < count; i += 1) {
+      for (let c = 0; c < itemSize; c += 1) packed[i * stride + offset + c] = array[i * itemSize + c];
+    }
+    geometry.setAttribute(name, new ns.InterleavedBufferAttribute(buffer, itemSize, offset, attr.normalized));
+    offset += itemSize;
+  }
+}

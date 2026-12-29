@@ -1,0 +1,20 @@
+{
+  "root_cause": "Attribute names alone selected glTF NORMAL and COLOR_0, even for non-unit vectors or out-of-range HDR data.",
+  "prevention": "Check the stream domains before choosing a standard semantic. Preserve out-of-domain bytes as custom attributes with a source-name map.",
+  "scope": "Searched for direct glTF primitive attribute and matrix creation across the native geometry, package and canonical writers. Only the new native raw path used unconditioned GPU inputs directly.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-export/src/native_geometry.rs",
+    "product/crates/t2a-export/tests/native_package.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/native_package.rs",
+    "command": "cargo test --locked --offline -p t2a-export --test native_package",
+    "failure": "A zero normal and an HDR color failed the independent glTF validator probes.",
+    "success": "All three original tests pass, including the unchanged mesh sharing native streams and the malformed semantic and transform cases.",
+    "mutation": "Removed both domain guards in a scratch build. The semantic assertion failed on NORMAL and COLOR_0 where the test required custom streams. Two neighboring tests passed.",
+    "sha256": "6e05b2f9c2ec4fae50b69f3a72cc87da2bd028f484d2900177d5f71c936f8d6d"
+  }
+}

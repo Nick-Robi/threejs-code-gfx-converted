@@ -1,0 +1,20 @@
+{
+  "root_cause": "Three.js SampledTexture inherits Sampler, so inspecting isSampler first misclassified sampled textures as pure sampler slots.",
+  "prevention": "Choose resource kind using isSampledTexture first and reject writable textures. Test both flags on one sampled binding and require a separate sampler sharing its texture ID.",
+  "scope": "Searched repository source for isSampler and isSampledTexture, including sandbox, workers and Rust. Excluded generated vendor bundles, maps, external tools and dependencies. Only the new native draw capture classified these bindings.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/native_capture.mjs",
+    "product/sandbox-js/tests/native_capture.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/native_capture.test.mjs",
+    "command": "node --test product/sandbox-js/tests/native_capture.test.mjs",
+    "failure": "The first glove capture misclassified draw d002 group 1 texture slots 2 and 4 as sampler resources.",
+    "success": "All five native capture tests pass. Both RGBA8 and RG16F resources retain their texture IDs and exact channel bytes through capture.",
+    "mutation": "Reintroduced sampler-first dispatch with a Node module hook. Native texture test failed with two samplers rather than one sampler and one texture. Exit 1, three remaining tests passed.",
+    "sha256": "0d6ff0237877e791c2f69928b40a135628945563a653844636765295ca5f620c"
+  }
+}

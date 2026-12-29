@@ -1,0 +1,22 @@
+{
+  "root_cause": "The new exporter added five rationale comments without a concrete anchor. One range requirement was a normalization invariant labeled as an external specification.",
+  "prevention": "Reference each dependent function in the existing strict comment checks. The range rationale now identifies the normalization function that relies on full interpolation bounds.",
+  "scope": "Reviewed all new or changed source files with strict comment checking. Five unanchored comments appeared in glb_color, glb_motion, surface_bake and surface_bounds. No exporter behavior changed.",
+  "found": 5,
+  "fixed": 5,
+  "paths": [
+    "product/crates/t2a-export/src/glb_color.rs",
+    "product/crates/t2a-export/src/glb_motion.rs",
+    "product/crates/t2a-export/src/surface_bake.rs",
+    "product/crates/t2a-export/src/surface_bounds.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_comment_rules.mjs",
+    "command": "node --test scripts/test_comment_rules.mjs",
+    "failure": "Strict staged checking flagged five no-unanchored-why violations across four Rust source files.",
+    "success": "Strict checking passed all four corrected files. The five surface tests and seven GLB motion tests passed.",
+    "mutation": "Checked each original rationale against the comment rules. Restoring the original text reproduces the missing anchors, while the references to serialize, targets, normalize, near_cutout and extrema pass.",
+    "sha256": "3a1f8e9ffd5dec142da4d4d74288eae7d038bd162c96156bff502c58e7a0c79f"
+  }
+}

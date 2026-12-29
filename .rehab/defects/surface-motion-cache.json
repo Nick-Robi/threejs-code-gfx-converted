@@ -1,0 +1,19 @@
+{
+  "root_cause": "Caching the first shader and vertex layout allowed replaced shader graphs or removed attributes to silently retain stale inputs.",
+  "prevention": "Verify shader identity and all user attribute names, sizes, types and normalization before each readback.",
+  "scope": "Inspected the Three.js factory bridge, motion sampler, shared Rust pipeline, texture transforms, GLB writer and recipe generators used by both CLI and Studio. Each control is shared by those entry points.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/motion_surface.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/motion_surface.test.mjs",
+    "command": "node --test product/sandbox-js/tests/motion_surface.test.mjs",
+    "failure": "Replacing a color node or deleting its input returned the first shader response on a later pose.",
+    "success": "Four surface tests passed after restoring shader and attribute layout checks, exit 0.",
+    "mutation": "Disabling the cached graph and missing-attribute guard in memory produced a missing rejection in the layout test, exit 1.",
+    "sha256": "b818f5067d493a1c21d87c2b307e0612f317ddfebba629ac0c0ec73fd8f233d1"
+  }
+}

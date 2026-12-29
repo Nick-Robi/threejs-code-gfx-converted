@@ -13,6 +13,7 @@ import { validateSceneSkins } from "./scene_primitives.mjs";
 import { extractSkeletonFromScene } from "./skeleton_extract.mjs";
 import { extractRawPartsFromScene } from "./scene_extract.mjs";
 import { configureMotion, createMotionSampler, motionVertexClasses } from "./motion_capture.mjs";
+import { captureNative, nativeBlob, nativeClose } from "./native_capture.mjs";
 import { materialMutatesVertexNormals, runDisplacementReadback } from "./displacement.mjs";
 import { buildMaterialSummary } from "./material_meta.mjs";
 import { collectCustomAttributes, computeVertexClasses } from "./source_attributes.mjs";
@@ -185,6 +186,8 @@ globalThis.__T2A_RUST_BRIDGE__ = {
   async probeGpu() { return probeHostGpu(); },
 
   motionInfo() { return requireHarness().motionInfo ?? null; },
+  captureNative(index) { return captureNative(requireHarness(), index); },
+  nativeBlob, nativeClose,
 
   motionFrame(index) {
     const sample = requireHarness().motionSampler;
@@ -195,6 +198,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
   async extractRawScene(opts = {}) {
     const harness = requireHarness();
     harness.motionSampler = null;
+    if (opts.surfaceMotion && !harness.motionInfo) throw new Error("Surface motion requires an animated scene factory.");
     const assetIds = buildAssetIdSet(harness, opts.assetNodeIds);
     const creaseDeg = Number(opts.creaseAngleDeg ?? 40);
     const selection = { assetNodeIds: assetIds, includeInvisible: state.includeInvisible };
@@ -271,7 +275,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
       parts.push(entry);
     }
     if (harness.motionInfo) {
-      harness.motionSampler = createMotionSampler(harness, extracted.parts, parts, extractOptions, displacementStats);
+      harness.motionSampler = createMotionSampler(harness, extracted.parts, parts, extractOptions, displacementStats, opts.surfaceMotion);
     }
     return { parts, materials, instanceStats: extracted.instanceStats, displacementStats, skeleton };
   },

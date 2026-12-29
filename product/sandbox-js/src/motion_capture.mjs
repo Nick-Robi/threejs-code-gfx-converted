@@ -1,6 +1,7 @@
 import { THREE } from "./vendor_refs.mjs";
 import { toBase64 } from "./clock.mjs";
 import { extractRawPartsFromScene } from "./scene_extract.mjs";
+import { createSurfaceSampler } from "./motion_surface.mjs";
 
 const MAX_INTERVALS = 120;
 
@@ -38,6 +39,7 @@ export function configureMotion(harness, out) {
   const update = !out.isObject3D && typeof out.update === "function" ? out.update.bind(out) : null;
   harness.userUpdateFn = update;
   harness.motionInfo = null;
+  harness.captureSurface = false;
   if (out.animation === false) return;
   const clip = update ? null : out.animations?.[0] ?? root.animations?.[0];
   const settings = out.animation;
@@ -58,6 +60,8 @@ export function configureMotion(harness, out) {
   const times = Array.from({ length: keys + 1 }, (_, i) => i === keys ? duration : i * duration / keys);
   if (times.some((t, i) => i && Math.fround(t) <= Math.fround(times[i - 1]))) throw new Error("Indistinct animation timestamps.");
   if (clip) harness.userUpdateFn = clipPlayer(root, clip);
+  if (settings?.surface !== undefined && typeof settings.surface !== "boolean") throw new Error("Animation surface must be boolean.");
+  harness.captureSurface = settings?.surface === true;
   harness.motionInfo = { name, times, looped };
 }
 
@@ -168,7 +172,7 @@ function hasVertices(part) {
   return part.geometry.attributes.position?.count > 0;
 }
 
-export function createMotionSampler(harness, source, transfer, options, displacement) {
+export function createMotionSampler(harness, source, transfer, options, displacement, surfaceMotion = false) {
   const frozen = source.filter(hasVertices);
   const ids = transfer.map(part => part.id);
   if (frozen.some(part => part.sourceMesh.isSkinnedMesh)) throw new Error("Motion capture does not support skinned meshes.");
@@ -177,11 +181,7 @@ export function createMotionSampler(harness, source, transfer, options, displace
   const { scene, motionInfo: { times, looped } } = harness;
   const nodes = [];
   scene.traverse(obj => { if (obj.geometry) nodes.push(freezeNode(obj)); });
-  let firstFrame;
-  return function sample(index) {
-    if (!Number.isInteger(index) || index < 0 || index >= times.length) throw new RangeError("Invalid motion frame index.");
-    if (looped && index === times.length - 1) return firstFrame ?? sample(0);
-    if (!index && firstFrame) return firstFrame;
+  function pose(index) {
     const time = times[index];
     const result = harness.userUpdateFn(time, index ? time - times[index - 1] : 0);
     if (typeof result?.then === "function") throw new Error("Motion capture requires synchronous update(time, dt).");
@@ -193,6 +193,18 @@ export function createMotionSampler(harness, source, transfer, options, displace
       const entry = partMotion(frozen[i], parts[i], ids[i]);
       if (entry) frame.push(entry);
     }
+    return { parts, frame };
+  }
+  const surface = harness.captureSurface || surfaceMotion ? createSurfaceSampler(harness, frozen, ids, pose) : null;
+  let firstFrame;
+  return function sample(index) {
+    if (!Number.isInteger(index) || index < 0 || index >= times.length) throw new RangeError("Invalid motion frame index.");
+    if (looped && index === times.length - 1) {
+      const first = firstFrame ?? sample(0);
+      return surface ? first.then(entries => entries.map(({ restColorsB64, surfaceDepthWrite, ...entry }) => entry)) : first;
+    }
+    if (!index && firstFrame) return firstFrame;
+    const frame = surface ? surface(index) : pose(index).frame;
     if (index === 0) firstFrame = frame;
     return frame;
   };

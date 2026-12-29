@@ -2,6 +2,7 @@ mod args;
 mod commands;
 mod design;
 mod flagship_cmd;
+mod native;
 mod verify_cmd;
 
 use anyhow::Result;
@@ -30,6 +31,7 @@ async fn main() -> Result<()> {
         Commands::Mcp(args) => flagship_cmd::run_mcp(args).await,
         Commands::Turnaround(args) => flagship_cmd::run_turnaround(args),
         Commands::Convert(args) => run_convert(args).await,
+        Commands::CompileMaterials(args) => native::run(args).await,
         Commands::Probe(args) => run_probe(args).await,
         Commands::GoldSuite(args) => run_gold_suite_cmd(args).await,
         Commands::CorpusSuite(args) => run_corpus_suite_cmd(args).await,

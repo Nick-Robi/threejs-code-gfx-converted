@@ -65,6 +65,8 @@ pub struct ConversionOptions {
     pub studio_filter_overrides: Option<StudioFilterOverrides>,
     #[serde(default = "default_adaptive_material_resolution")]
     pub adaptive_material_resolution: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub surface_motion: bool,
     #[serde(default)]
     pub generate_lods: bool,
 }
@@ -95,6 +97,7 @@ impl Default for ConversionOptions {
             quad_target_faces: None,
             studio_filter_overrides: None,
             adaptive_material_resolution: default_adaptive_material_resolution(),
+            surface_motion: false,
             generate_lods: false,
         }
     }

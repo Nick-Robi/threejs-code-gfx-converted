@@ -1,0 +1,21 @@
+{
+  "root_cause": "Capturing positions and normals alone left the unlit shader response frozen for an entire clip.",
+  "prevention": "Sample actual source radiance and export its change using standard color morph accessors on the same clock as the shape.",
+  "scope": "Inspected the Three.js factory bridge, motion sampler, shared Rust pipeline, texture transforms, GLB writer and recipe generators used by both CLI and Studio. Each control is shared by those entry points.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/glb_motion.rs",
+    "product/crates/t2a-export/src/glb_color.rs",
+    "product/crates/t2a-export/src/glb_writer.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/glb_motion.rs",
+    "command": "cargo test --locked --offline -p t2a-export --test glb_motion",
+    "failure": "The original writer failed both additional color target tests, exit 101.",
+    "success": "All seven writer and replay tests passed after restoration, exit 0.",
+    "mutation": "Removing COLOR_0 from the second rigid target in the decoded GLB caused a missing morph attribute failure, exit 101.",
+    "sha256": "da23c76fe75ece5b8f186e8480d923314beccb0c2c714ecb9d3bc5c8b3cfa8a3"
+  }
+}

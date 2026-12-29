@@ -1,0 +1,24 @@
+{
+  "root_cause": "Stable draw identifiers doubled as draw order, so transparent draws could blend in the wrong order after depth sorting changed.",
+  "prevention": "Carry a separate permutation for each absolute key, validate that it contains every draw exactly once, and replay the nearest permutation in both native players.",
+  "scope": "Searched captureNative, native frame and order serialization and playback loops in the JS sandbox, runtime, exporter and Unity and WebGPU players. There was one loss of order at capture.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/sandbox-js/src/native_capture.mjs",
+    "product/sandbox-js/tests/native_capture.test.mjs",
+    "product/crates/t2a-runtime/src/native_material.rs",
+    "product/crates/t2a-runtime/src/native_schema.rs",
+    "product/workers/native-web/native.js",
+    "product/workers/unity/Native/T2ANativePlayer.cs"
+  ],
+  "proof": {
+    "test": "product/sandbox-js/tests/native_capture.test.mjs",
+    "command": "node --test product/sandbox-js/tests/native_capture.test.mjs",
+    "failure": "Reversing two transparent objects left draw order unchanged even with four passes.",
+    "success": "Capture tests preserve stable identities and the actual permutation. The generated glove contained four distinct valid permutations.",
+    "mutation": "Replaced the encounter order with draws.map((d,i)=>i). The reversed-pair assertion saw [0,1,2,3] in place of [2,3,0,1] and exited 1. Restoring the actual order passed.",
+    "sha256": "0d6ff0237877e791c2f69928b40a135628945563a653844636765295ca5f620c"
+  }
+}

@@ -253,3 +253,139 @@ fn invalid_motion_cannot_replace_a_valid_file() {
     });
     std::fs::remove_file(path).unwrap();
 }
+
+fn tinted() -> MotionClip {
+    let mut motion = clip();
+    let a = motion.parts.get_mut("a").unwrap();
+    a.rest_colors = [0.25, 0.625, 1.0].repeat(24);
+    a.colors = vec![vec![0.; 72]; 4];
+    a.colors[1][0..3].copy_from_slice(&[0.75, 0.125, -0.25]);
+    a.colors[2][71] = -1.;
+    motion
+}
+
+#[test]
+fn color_deltas_survive_binary_export_on_deforming_and_rigid_parts() {
+    let mut motion = tinted();
+    let rigid = PartMotion {
+        rest_colors: vec![0.75; 72],
+        colors: vec![vec![-0.5; 72]; 4],
+        transforms: vec![TransformTrs::default(); 4],
+        ..Default::default()
+    };
+    motion.parts.insert("b".into(), rigid);
+    let parts = ["a", "b", "c"].map(|id| common::make_watertight_cube_submesh(id, "shared", false));
+    let path = common::fresh_temp_dir("motion_colors").join("asset.glb");
+    let output = write_animated_glb_to_file(
+        &input(&parts, &common::make_test_skeleton()),
+        &motion,
+        &path,
+    )
+    .unwrap();
+    assert!(output.validation.valid);
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(bytes, output.bytes);
+    let doc = Gltf::from_slice(&bytes).unwrap();
+    let glb = gltf::binary::Glb::from_slice(&bytes).unwrap();
+    let raw: serde_json::Value = serde_json::from_slice(&glb.json).unwrap();
+    let data = |reference: &serde_json::Value| {
+        let index = reference.as_u64().expect("missing morph attribute") as usize;
+        let a = doc.accessors().nth(index).unwrap();
+        assert_eq!(a.dimensions(), gltf::accessor::Dimensions::Vec3);
+        assert_eq!(a.data_type(), gltf::accessor::DataType::F32);
+        assert_eq!(a.count(), 24);
+        values(&doc, a)
+    };
+    for (idx, id) in ["a", "b"].into_iter().enumerate() {
+        let primitive = &raw["meshes"][idx]["primitives"][0];
+        let part = &motion.parts[id];
+        assert_eq!(data(&primitive["attributes"]["COLOR_0"]), part.rest_colors);
+        let targets = primitive["targets"].as_array().unwrap();
+        assert_eq!(targets.len(), 3);
+        for (k, target) in targets.iter().enumerate() {
+            assert_eq!(data(&target["COLOR_0"]), part.colors[k]);
+            if id == "a" {
+                assert_eq!(data(&target["POSITION"]), part.positions[k]);
+                assert_eq!(data(&target["NORMAL"]), part.normals[k]);
+            } else {
+                assert_eq!(target["POSITION"], targets[0]["POSITION"]);
+                assert_eq!(data(&target["POSITION"]), vec![0.; 72]);
+            }
+        }
+    }
+    let still = &raw["meshes"][2]["primitives"][0];
+    assert!(still["attributes"].get("COLOR_0").is_none());
+    assert!(still.get("targets").is_none());
+    let anim = doc.animations().next().unwrap();
+    let samplers: Vec<_> = anim
+        .channels()
+        .filter(|ch| ch.target().property() == Property::MorphTargetWeights)
+        .map(|ch| ch.sampler().index())
+        .collect();
+    assert_eq!(samplers, [0, 0]);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn invalid_color_data_never_replaces_a_valid_file() {
+    let parts = [common::make_watertight_cube_submesh("a", "m", false)];
+    let path = common::fresh_temp_dir("invalid_colors").join("asset.glb");
+    std::fs::write(&path, b"prior asset").unwrap();
+    let reject = |change: fn(&mut PartMotion)| {
+        let mut motion = tinted();
+        change(motion.parts.get_mut("a").unwrap());
+        assert!(write_animated_glb_to_file(
+            &input(&parts, &common::make_test_skeleton()),
+            &motion,
+            &path
+        )
+        .is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"prior asset");
+    };
+    reject(|p| p.colors.clear());
+    reject(|p| p.rest_colors.clear());
+    reject(|p| p.rest_colors.truncate(71));
+    reject(|p| p.rest_colors[0] = f32::NAN);
+    reject(|p| p.rest_colors[0] = 1.1);
+    reject(|p| p.rest_colors[0] = -0.1);
+    reject(|p| p.colors.truncate(3));
+    reject(|p| p.colors[1].truncate(71));
+    reject(|p| p.colors[1][0] = f32::INFINITY);
+    reject(|p| p.colors[1][0] = f32::NAN);
+    reject(|p| p.colors[1][0] = 0.9);
+    reject(|p| p.colors[1][0] = -0.5);
+    reject(|p| p.colors[3][0] = 0.1);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn surface_option_round_trips_in_recipes_and_replay_scripts() {
+    use t2a_export::{
+        build_headless_recipe, render_reproduce_ps1, render_reproduce_sh, RecipeBuildInput,
+    };
+    use t2a_types::{ConversionOptions, RendererMode, SourceInputKind};
+    let mut hashes = Vec::new();
+    for enabled in [false, true] {
+        let recipe = build_headless_recipe(&RecipeBuildInput {
+            source_code: "export default function create() {}".into(),
+            entry_file: "scene.js".into(),
+            source_kind: SourceInputKind::WebgpuTslJs,
+            renderer_mode: RendererMode::WebgpuTsl,
+            options: ConversionOptions {
+                surface_motion: enabled,
+                ..Default::default()
+            },
+            created_at_iso: None,
+        })
+        .unwrap();
+        for command in [
+            recipe.cli_command.clone(),
+            render_reproduce_ps1(&recipe),
+            render_reproduce_sh(&recipe),
+        ] {
+            assert_eq!(command.contains("--surface-motion"), enabled);
+        }
+        hashes.push(recipe.recipe_hash);
+    }
+    assert_ne!(hashes[0], hashes[1]);
+}

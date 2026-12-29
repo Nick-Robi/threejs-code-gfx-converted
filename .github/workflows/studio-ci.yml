@@ -171,7 +171,10 @@ jobs:
         run: cargo clippy --locked --workspace --lib --bins --no-deps -- -D warnings
 
       - name: Test skin binding and moving parts
-        run: cargo test --locked -p t2a-export --test skin_binding --test moving_parts
+        run: cargo test --locked -p t2a-export --test skin_binding --test moving_parts --test glb_motion
+
+      - name: Test motion sampling, vertex remapping and texture budgets
+        run: cargo test --locked -p t2a-runtime --lib pipeline::motion
 
       - name: Test skinned normals under non-uniform scale
         run: cargo test --locked -p t2a-export --test skinned_normals

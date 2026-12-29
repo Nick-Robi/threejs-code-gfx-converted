@@ -8,8 +8,12 @@ use gltf_json::material::{
 use gltf_json::texture::{MagFilter, MinFilter, Sampler, WrappingMode};
 use gltf_json::validation::{Checked, USize64};
 use serde_json::value::RawValue;
+use serde_json::{json as json_val, Map, Value};
 use t2a_ir::sha256_hex;
-use t2a_types::{BakeChannelKind, EncodedMaterialTextures, MaterialAlphaMode};
+use t2a_types::{
+    BakeChannelKind, BakedMaterialIr, EncodedMaterialTextures, MaterialAlphaMode,
+    UNBAKEABLE_VIEW_DEPENDENT_UNFIT_CODE,
+};
 
 use crate::engine_scripts::allocate_unique_material_names;
 use crate::glb_extensions::{build_material_extensions, tex_info};
@@ -97,6 +101,48 @@ fn embed_png_texture(
     });
     image_cache.insert(key, tex_idx);
     tex_idx
+}
+
+fn build_material_extras(mat: &BakedMaterialIr, synthetic_ao: bool) -> Option<Box<RawValue>> {
+    let mut extras = Map::new();
+    if matches!(
+        mat.source_material_type.as_str(),
+        "LineBasicMaterial" | "LineDashedMaterial" | "PointsMaterial"
+    ) {
+        extras.insert("three2assetPrimitiveProxy".to_string(), Value::Bool(true));
+    }
+    if synthetic_ao {
+        extras.insert("three2assetSyntheticAo".to_string(), Value::Bool(true));
+    }
+    // WHY(compat): gltfpack `-ke` and Blender `export_extras` keep material extras but drop unknown extensions, so rim data lives here.
+    if let Some(rim) = mat.extensions.view_dependent_rim.as_ref().filter(|r| r.is_renderable()) {
+        extras.insert(
+            "three2assetViewRim".to_string(),
+            json_val!({
+                "model": "fresnel-additive",
+                "color": rim.color,
+                "strength": rim.strength,
+                "power": rim.power,
+                "colorSpace": rim.color_space,
+                "backface": rim.backface,
+                "toneMapped": rim.tone_mapped,
+                "fitRmse": rim.fit_rmse,
+            }),
+        );
+    }
+    if mat.extensions.tone_mapped == Some(false) {
+        extras.insert("three2assetToneMapped".to_string(), Value::Bool(false));
+    }
+    if let Some(diag) = mat.diagnostics.iter().find(|d| d.code == UNBAKEABLE_VIEW_DEPENDENT_UNFIT_CODE) {
+        extras.insert(
+            "three2assetUnbakeableViewDependent".to_string(),
+            Value::String(diag.message.clone()),
+        );
+    }
+    if extras.is_empty() {
+        return None;
+    }
+    RawValue::from_string(Value::Object(extras).to_string()).ok()
 }
 
 pub fn append_materials(
@@ -189,24 +235,7 @@ pub fn append_materials(
 
         let extensions = build_material_extensions(encoded, &channel_textures, extensions_used);
 
-        let is_prim_proxy = matches!(
-            mat.source_material_type.as_str(),
-            "LineBasicMaterial" | "LineDashedMaterial" | "PointsMaterial"
-        );
-        let synthetic_ao = ao_tex.is_some() && mat.synthetic_ao_baked;
-        let extras = match (is_prim_proxy, synthetic_ao) {
-            (true, true) => RawValue::from_string(
-                r#"{"three2assetPrimitiveProxy":true,"three2assetSyntheticAo":true}"#.to_string(),
-            )
-            .ok(),
-            (true, false) => {
-                RawValue::from_string(r#"{"three2assetPrimitiveProxy":true}"#.to_string()).ok()
-            }
-            (false, true) => {
-                RawValue::from_string(r#"{"three2assetSyntheticAo":true}"#.to_string()).ok()
-            }
-            (false, false) => None,
-        };
+        let extras = build_material_extras(mat, ao_tex.is_some() && mat.synthetic_ao_baked);
 
         let g_mat = json::Material {
             alpha_cutoff,

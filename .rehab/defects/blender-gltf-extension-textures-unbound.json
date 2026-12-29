@@ -1,0 +1,21 @@
+{
+  "root_cause": "Blender's glTF roundtrip drops the whole KHR_materials_iridescence extension when iridescenceFactor is 1.0 and iridescenceTexture and iridescenceThicknessTexture are bound, and enforce_material_parity could restore scalar factors only: texture slots were marked unrestorable, so the Roblox GLB kept material_parity.ok=false and the whole convert exited 1 for fixture 21.",
+  "prevention": "gltf_material_parity.rebind_extension_textures finds every material-extension texture slot that is bound in canonical and unbound after the roundtrip (any key ending in Texture, so clearcoat, sheen, transmission, thickness, specular, anisotropy and iridescence share one path) and gltf_texture_rebind.TextureCopier copies the texture, sampler and image bytes from the canonical GLB into the candidate. On the Roblox path a texture above --roblox-max-res is not embedded and is recorded as material_parity.downgrades[] with downgrade=extension_texture_omitted, so the size rule holds and the omission is named instead of failing the convert. Core texture slots stay fail-closed.",
+  "scope": "Searched product/workers/blender for enforce_material_parity: 3 call sites (Godot export, Godot after gltfpack, Roblox export), all served by the one fix. A 14-row table over every KHR extension texture slot was run through Blender 5.3.1: only the iridescence pair at factor 1.0 is dropped; clearcoat, sheen, specular, anisotropy, transmission and thickness textures stay bound. Reproducer out/_swarm/fx21/repro/out/canonical/asset.glb now exports with both slots rebound.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/workers/blender/gltf_material_parity.py",
+    "product/workers/blender/gltf_texture_rebind.py",
+    "product/workers/blender/convert_engines.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/workers/blender/tests/test_material_parity.py",
+    "command": "python -B -m unittest discover -s product/workers/blender/tests -p test_material_parity.py",
+    "failure": "With rebinding disabled convert_engines exits 1 and 2 tests fail on the unbound iridescence slots; with the Roblox cap ignored the downgrade list is [] instead of the two M_Coat iridescence entries.",
+    "success": "Ran 5 tests in 9.936s OK; all 14 extension texture slots are bound in the Godot GLB, the Roblox GLB rebinds the 64 px pair byte-identical, names the 1536 px pair as downgrades and embeds no image above 1024 px.",
+    "mutation": "Two isolated faults, each run with the command and restored byte-identical: 'if dim is None' forced True in rebind_extension_textures (exit 1, FAILED failures=2, mutation-J-rebind-disabled.txt) and the max_texture_dim check forced False (exit 1, FAILED failures=1, mutation-K-roblox-cap-ignored.txt). Evidence under out/_swarm/blender-pod/.",
+    "sha256": "334ce3c08d03d3205d8a8d03c4edb2f807d52f5c3bb7aebdf621aaa22a7203d8"
+  }
+}

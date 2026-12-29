@@ -1,0 +1,34 @@
+{
+  "root_cause": "Both UV bakers freeze the view: the WebGL2 baker replaces cameraPosition in a custom ShaderMaterial with a virtual camera on the surface normal, and the WebGPU node baker renders every channel under one fixed bake camera. Neither measured what that discards. A view-dependent term such as rimColor * pow(1 - N.V, power) * strength was dropped without being exported, and nothing measured was written to the asset: the candidate rendered the bare base, every view of a rim-lit shader failed parity (FLIP 0.0896, dE00 15.26), and the only trace was a source-regex diagnostic that never reaches the CLI warnings or the output files.",
+  "prevention": "Both bakers now measure view dependence after the base bake. bake_webgl2.mjs: view_rim_probe.mjs re-renders the UV bake at ten controlled per-texel view directions through the uT2aViewProbe uniform plus one perturbed-camera shot, and view_rim_fit.mjs least-squares fits the residual to an additive Fresnel rim and records the fit error. A fit is exported as ViewDependentRimIr in material.rs and written by glb_materials.rs to material extras.three2assetViewRim (no extension, nothing required). No residual exports nothing. A residual that does not fit, or view-matrix dependence the probe cannot steer, raises T2A_UNBAKEABLE_VIEW_DEPENDENT_UNFIT and extras.three2assetUnbakeableViewDependent. bake_webgpu.mjs: measureNodeViewDependence re-renders the base colour and emissive outputs under a moved camera and raises the same warning and extras key when they change; node materials are flagged, not fitted, because the node bake has no per-texel view steering. view_rim_material.mjs is the single GLSL source that rebuilds the rim from GLB data in the sandbox candidate renderer and, through r3f_view_rim.rs, in the generated R3F component.",
+  "scope": "Searched product/sandbox-js/src and product/crates for every place a view vector is frozen during a bake: cameraPosition, viewDir, vViewPosition, positionViewDirection, normalView, the virtual camera substitution and createBakeCamera. Two instances: the WebGL2 custom-shader path (patchCustomShaderMaterial), now measured and fitted or flagged, and the WebGPU node path (bakeNodeMaterialMeshes), now measured and flagged. Built-in WebGL2 materials bake physical channels, not shaded colour, so they carry no frozen view term. Rim data is only produced on the WebGL2 path and QA captures the candidate with the source's renderer, so the onBeforeCompile reconstruction is never asked to run under WebGPURenderer.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/assets/sandbox/runtime.min.js",
+    "product/crates/t2a-export/src/glb_materials.rs",
+    "product/crates/t2a-export/src/lib.rs",
+    "product/crates/t2a-export/src/r3f_component.rs",
+    "product/crates/t2a-export/src/r3f_view_rim.rs",
+    "product/crates/t2a-export/tests/view_rim_extras.rs",
+    "product/crates/t2a-types/src/material.rs",
+    "product/crates/t2a-types/tests/view_rim_roundtrip.rs",
+    "product/sandbox-js/src/bake_webgl2.mjs",
+    "product/sandbox-js/src/bake_webgl2_shaders.mjs",
+    "product/sandbox-js/src/bake_webgpu.mjs",
+    "product/sandbox-js/src/glb_stream_loader.mjs",
+    "product/sandbox-js/src/view_rim_fit.mjs",
+    "product/sandbox-js/src/view_rim_material.mjs",
+    "product/sandbox-js/src/view_rim_probe.mjs",
+    "product/sandbox-js/tests/view_rim.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/view_rim.test.mjs",
+    "command": "node --test product/sandbox-js/tests/view_rim.test.mjs",
+    "failure": "Baseline conversion of product/fixtures/04-shader-stylized-orb.js at 2048/ssaa 2 failed all 14 views (FLIP 0.0896, dE00 mean 15.26, SSIM 0.9145) with the rim absent from the candidate and warnings empty.",
+    "success": "Exit 0 (13/13). The same conversion with all seven targets exits 0 with parity passed and 0 failed views (FLIP 0.0112, dE00 mean 0.617, p95 2.452, SSIM 0.9956); fitted power 2.8 and strength 1.35 match the shader. A second shader (power 4.5, strength 0.7, orange) is recovered exactly and passes; a view-independent shader gets no extras; a fixed-light specular shader and a TSL node material with a view-dependent colorNode each get three2assetUnbakeableViewDependent and fail parity instead of passing; fixture 03 (TSL) still passes with no flag. cargo test -p t2a-export --test view_rim_extras (4/4) and -p t2a-types --test view_rim_roundtrip (2/2) pass.",
+    "mutation": "Disabling the rim branch in finalizeBakePayload failed the payload test. Raising ABS_TOL in view_rim_fit.mjs from 4e-3 to 4 failed the fixed-light specular test and the spatially varying rim test. Making measureNodeViewDependence always return none failed the node material test. Reverting each edit restored a full pass and the same bundle hash.",
+    "sha256": "4d43ac8823f96a132154bfaf21ef09512227e0b2980e1d1b4b39a1cee555cf99"
+  }
+}

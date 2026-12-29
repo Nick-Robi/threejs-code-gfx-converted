@@ -179,8 +179,16 @@ fn gltfpack_real_presets_guards_and_long_path_staging() {
     )
     .unwrap();
     assert!(unity_args.contains(&"-cc".to_string()));
-    assert!(unity_args.windows(2).any(|w| w == ["-vt", "16"]));
-    assert!(build_gltfpack_args(EngineTarget::Web, &Default::default()).unwrap().windows(2).any(|w| w == ["-vt", "16"]));
+    assert!(unity_args.contains(&"-noq".to_string()));
+    for target in EngineTarget::ALL {
+        let options = GltfpackOptions {
+            web_max_texture_size: Some(2048),
+            ..Default::default()
+        };
+        if let Ok(args) = build_gltfpack_args(target, &options) {
+            assert_eq!(t2a_ir::engine_target_profile(target).gltfpack_args, args, "{target:?}");
+        }
+    }
 
     let plan = plan_export_partitions(&EngineTarget::ALL, &dir.join("presets"), true, true);
     let mut seen_paths = HashSet::new();

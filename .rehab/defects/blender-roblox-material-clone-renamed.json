@@ -1,0 +1,20 @@
+{
+  "root_cause": "_export_roblox exported resolution-clamped material clones made with Material.copy(), and Blender names a copy 'name.001' while the original still exists, so 71 materials across 18 production assets shipped renamed in asset_roblox.glb and asset_roblox_opt.glb and no longer matched the texture manifest or engine material lookups.",
+  "prevention": "clamped_materials.clamped_material_scope swaps datablock names for the duration of the export so clones and their clamped images are written under the source names by construction, then restores names and frees the clones. The integration test asserts that material_parity.restored never contains a 'name' entry, so a renamed clone cannot be hidden by the post-export restore.",
+  "scope": "Searched product/workers/blender for Material.copy and clone_materials_clamped callers: 1 call site (_export_roblox) before this change; the new USDZ texture budget reuses the same scope so it cannot regress. Counted with the parity CLI: 142 name losses (71 materials x 2 files) before, 0 after on re-exported fixtures 06, 07, 10, 11.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/workers/blender/clamped_materials.py",
+    "product/workers/blender/convert_engines.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/workers/blender/tests/test_material_parity.py",
+    "command": "python -B -m unittest discover -s product/workers/blender/tests -p test_material_parity.py",
+    "failure": "AssertionError: 'name' unexpectedly found in {...}: roblox exported renamed material clones (M_Glass.001, M_Coat.001) when the material name swap is skipped.",
+    "success": "Ran 5 tests in 9.936s OK; restored property set for roblox contains no 'name' entry and material names equal canonical.",
+    "mutation": "Dropped the material pairs from the name swap list in clamped_material_scope, ran the command, observed exit 1 with FAILED (failures=1) in test_blender_glb_targets_keep_every_canonical_material_property, restored the file byte-identical and reran to OK. Evidence in out/_swarm/blender-pod/mutation-B-name-swap-removed.txt.",
+    "sha256": "334ce3c08d03d3205d8a8d03c4edb2f807d52f5c3bb7aebdf621aaa22a7203d8"
+  }
+}

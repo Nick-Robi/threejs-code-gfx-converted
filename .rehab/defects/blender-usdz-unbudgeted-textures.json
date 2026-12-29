@@ -1,0 +1,21 @@
+{
+  "root_cause": "_export_usdz handed Blender's USD exporter the packed canonical images at source resolution, and Blender rewrites every one as an RGBA PNG, so 4K and 8K assets shipped USDZ archives of 120 to 222 MB (fixture 16: 222.1 MB) while every other engine preset was clamped by the game_2048 image budget. Nothing bounded the archive size.",
+  "prevention": "usdz_textures.usdz_texture_scope stages every texture through the same role tiers as the Rust game_2048 budget (base colour and normal at the cap, ORM, emissive and extra at half, area-share tiers for small materials), downsampling sRGB in linear light, normals in vector space and data with a plain box filter, and _export_usdz steps the cap down (1.0, 0.75, 0.5) until the archive fits --usdz-max-bytes (35 MB). The export report records texture_max_res, within_byte_budget and per-texture source and exported sizes.",
+  "scope": "Searched product/workers/blender for usd_export: 1 production call site (_export_usdz) plus the test fixture builder. The UE5 .usd sibling is written by the same Blender operator from the UE5 pack and was left as is because it references the already budgeted pack textures. Re-exported fixtures 11, 15, 16 and 18: 120.8, 121.7, 222.1 and 125.6 MB before; 25.05 (cap stepped to 1536), 29.90, 25.69 and 27.52 MB after.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/workers/blender/usdz_textures.py",
+    "product/workers/blender/clamped_materials.py",
+    "product/workers/blender/convert_engines.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/workers/blender/tests/test_usdz_budget.py",
+    "command": "python -B -m unittest discover -s product/workers/blender/tests -p test_usdz_budget.py",
+    "failure": "With the cap removed (cap = 1 << 20) 3 tests fail on exported sizes and tier table; with gamma-space averaging the sRGB checker averages to (128,128,128) instead of 188; with USDZ_RES_STEPS = (1.0,) the byte-ceiling test reports (256, 256, 1, False) instead of (256, 128, 1, False).",
+    "success": "Ran 3 tests in 14.461s OK; BaseColor and Normal export at 256x128, ORM at 128x64, the 64x64 map passes through without re-encoding, and an unreachable byte ceiling steps the cap from 256 to 128.",
+    "mutation": "Three isolated faults, each run with the command and reverted: is_srgb forced False (exit 1, evidence mutation-C-gamma-space-average.txt), cap = 1 << 20 in target_dim (exit 1, 3 failures, mutation-D-no-budget.txt), USDZ_RES_STEPS = (1.0,) (exit 1, 1 failure, mutation-G-no-byte-stepdown.txt). Evidence under out/_swarm/blender-pod/.",
+    "sha256": "370f704646ab1d22e766beb18c90e331edc9470468a5deae613160d18ec33561"
+  }
+}

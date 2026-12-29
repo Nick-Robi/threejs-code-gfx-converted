@@ -1,0 +1,20 @@
+{
+  "root_cause": "pipeline_export.rs only generated LODs when the clay mesh held more than 10,000 triangles, a literal written inline in the export step. Production assets 02, 04, 05 and 06 (3,020 to 6,064 triangles) therefore shipped without any LOD and nothing reported the gap.",
+  "prevention": "The trigger is the single constant LOD_MIN_SOURCE_TRIANGLES (2,500) behind qualifies_for_lods in lod_plan.rs; pipeline_export.rs and the convert CLI both call that function instead of comparing a literal. lod_trigger_covers_assets_from_2500_triangles pins the boundary (2,499 no, 2,500 and 9,999 yes) and the two real-gltfpack chain tests run on spheres of 2,592 and 7,896 triangles that must come out with both levels written.",
+  "scope": "Searched product/crates and scripts for 10_000, 10000 and generate_lods. One trigger site (pipeline_export.rs). The remaining 10_000 in that file is the quad remesh face target and is unrelated. Assets 01 and 03 (908 and 1,068 triangles) stay below the new trigger.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/lod_plan.rs",
+    "product/crates/t2a-runtime/src/pipeline_export.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/lod_chain.rs",
+    "command": "cargo test -p t2a-export --test lod_chain -- --test-threads=1",
+    "failure": "out/production holds no presets/lods for 02, 04, 05 and 06 although each has more than 2,500 triangles.",
+    "success": "6 passed, 0 failed (exit 0). The four assets now produce lod1 and lod2 that pass the strict Blender audit: 02 2,326 and 1,418 triangles, 04 3,392 and 2,456, 05 1,698 and 1,234, 06 1,928 and 1,756.",
+    "mutation": "Setting LOD_MIN_SOURCE_TRIANGLES to 10_000 makes lod_trigger_covers_assets_from_2500_triangles fail with left 10000 right 2500 and the chain test fail on its fixture guard (exit 101, 2 of 4 then passing). Restored: all pass.",
+    "sha256": "79728400597b5385dc8c1eaa3324f2e6b98594857c3f3344c45768f744d1f045"
+  }
+}

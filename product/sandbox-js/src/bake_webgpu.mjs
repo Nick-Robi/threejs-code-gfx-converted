@@ -11,6 +11,7 @@ import {
   readWgCoverageDownsampled,
   readWgRtStriped,
 } from "./bake_webgpu_jfa.mjs";
+import { measureNodeViewDependence } from "./view_rim_probe.mjs";
 
 const EXTRA_FALLBACKS = {
   clearcoat: [0, 0, 0, 1], clearcoatNormal: [0.5, 0.5, 1, 1], transmission: [0, 0, 0, 1],
@@ -353,6 +354,10 @@ export class WebGpuBaker {
       const outBakeW = streamDs ? resolution : w, outBakeH = streamDs ? resolution : h;
       const tJfaEnd = realPerformanceNow();
       const aoRes = onCh ? { orm, aoDurationMs: 0 } : applyOptionalAoToOrm(bakeMeshes, orm, outBakeW, outBakeH, originBottomLeft, opts);
+      const [covProbe, ...colourProbes] = [nodes.coverageOutNode, nodes.baseColorNode, nodes.emissiveOutNode].map((n) => {
+        const m = cloneForUvRaster(material, nodes.bakeUv); m.outputNode = n; mats.push(m); return m;
+      });
+      const viewRim = await measureNodeViewDependence(r, scene, cam, bakeMeshes, covProbe, colourProbes, makeWgRt, readWgRtStriped);
       return Object.assign(finalizeBakePayload({
         materialId, sourceMaterial: material, isUnlit: nodes.isBasic,
         rendererPath: nodes.isBasic ? "unlit" : "webgpu-tsl",
@@ -360,7 +365,7 @@ export class WebGpuBaker {
         usedMrt, jfaPasses, baseColorIsSrgb: false,
         baseColor, normal, orm: aoRes.orm, emissive, coverage, extraChannels,
         bakeDurationMs: tBakeEnd - t0, jfaDurationMs: skipJfa ? 0 : tJfaEnd - tBakeEnd,
-        aoDurationMs: aoRes.aoDurationMs, options: opts,
+        aoDurationMs: aoRes.aoDurationMs, options: opts, viewRim,
       }), { preDownsampled: streamDs, streamedChannels: !!onCh });
     } finally {
       restoreTex(); jfa?.dispose();

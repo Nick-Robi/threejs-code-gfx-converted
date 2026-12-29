@@ -1,0 +1,19 @@
+{
+  "root_cause": "The conversion stage closed the sandbox after baking one pose and sent only static data to the canonical GLB writer.",
+  "prevention": "Carry typed per-part transforms and morph channels through the shared pipeline and verify serialized animation channels, cycle closure and frozen rest pose.",
+  "scope": "Searched the runtime, CLI, Studio and export crates for canonical writing and scene assembly. The shared canonical conversion stage was the single point that discarded all motion.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/pipeline_export.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/glb_motion.rs",
+    "command": "cargo test --offline --locked -p t2a-export --test glb_motion -j 2",
+    "success": "Four exporter tests passed after restoration with exit 0. The end-to-end animated factory test also passed on two identically named meshes.",
+    "failure": "The original conversion of a moving glove emitted zero clips and required a separate asset-specific adapter.",
+    "mutation": "Clearing the parsed animation list made the cyclic morph test expect one clip and find zero, exit 101.",
+    "sha256": "cb4c291bfd336c52b290a87e6215a6466f8545f518135f53773001a69be048e9"
+  }
+}

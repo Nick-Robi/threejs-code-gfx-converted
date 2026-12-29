@@ -5,7 +5,7 @@ use rayon::prelude::*;
 use t2a_types::{ConditionedSubmeshData, DualUvAtlasMetadata, SubmeshXrefSummary};
 
 use crate::conditioner::ConditionedPart;
-use crate::mesh_math::{remap_u16_attribute, remap_vec_attribute};
+use crate::mesh_math::{compose_remap, remap_u16_attribute, remap_vec_attribute};
 use crate::uv_area_weights::compute_material_chart_weights;
 use crate::uv_charts::{cluster_part_charts, ChartClusterOptions, ChartProjection, ProjectedChart};
 use crate::uv_pack::{pack_charts_skyline, PackOptions, PackRectInput, PackedChartRect};
@@ -42,6 +42,7 @@ impl Default for DualUvOptions {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DualUvOutput {
     pub submeshes: Vec<ConditionedSubmeshData>,
+    pub source_vertices: Vec<Vec<u32>>,
     pub xref_summaries: Vec<SubmeshXrefSummary>,
     pub metadata: DualUvAtlasMetadata,
     pub overlapping_chart_pairs: usize,
@@ -87,7 +88,7 @@ fn project_tri_raw_uvs(part: &ConditionedPart, chart: &ProjectedChart, f: u32) -
 fn remap_part_with_charts(
     part: &ConditionedPart,
     charts: &[(&ProjectedChart, PackedChartRect)],
-) -> (ConditionedSubmeshData, SubmeshXrefSummary, u32) {
+) -> (ConditionedSubmeshData, SubmeshXrefSummary, u32, Vec<u32>) {
     let orig_vcount = part.positions.len() / 3;
     let fcount = part.indices.len() / 3;
     let mut new_indices = vec![0u32; fcount * 3];
@@ -182,7 +183,12 @@ fn remap_part_with_charts(
         skin_inverse_bind_matrices: part.skin_inverse_bind_matrices.clone(),
     };
 
-    (submesh, summary, oob_count)
+    let source_vertices = if part.source_vertices.is_empty() {
+        Vec::new()
+    } else {
+        compose_remap(&part.source_vertices, &xref)
+    };
+    (submesh, summary, oob_count, source_vertices)
 }
 
 pub fn unwrap_and_pack_dual_uv(parts: &[ConditionedPart], opts: &DualUvOptions) -> DualUvOutput {
@@ -249,8 +255,7 @@ pub fn unwrap_and_pack_dual_uv(parts: &[ConditionedPart], opts: &DualUvOptions) 
             let mut sub_out = Vec::with_capacity(part_indices.len());
             for &pi in part_indices {
                 let assigned = by_part.remove(&pi).unwrap_or_default();
-                let (sub, xref_sum, oob) = remap_part_with_charts(&parts[pi], &assigned);
-                sub_out.push((pi, sub, xref_sum, oob));
+                sub_out.push((pi, remap_part_with_charts(&parts[pi], &assigned)));
             }
             (mat_id.clone(), packed, sub_out)
         })
@@ -258,6 +263,7 @@ pub fn unwrap_and_pack_dual_uv(parts: &[ConditionedPart], opts: &DualUvOptions) 
 
     let mut submeshes: Vec<Option<ConditionedSubmeshData>> = vec![None; parts.len()];
     let mut summaries: Vec<Option<SubmeshXrefSummary>> = vec![None; parts.len()];
+    let mut source_vertices: Vec<Option<Vec<u32>>> = vec![None; parts.len()];
     let mut packed_charts_by_material = BTreeMap::new();
     let (mut total_charts, mut total_oob, mut total_overlaps) = (0u32, 0u32, 0usize);
     let (mut sum_fill, mut sum_tpu, mut group_count) = (0.0f64, 0.0f64, 0.0f64);
@@ -271,7 +277,8 @@ pub fn unwrap_and_pack_dual_uv(parts: &[ConditionedPart], opts: &DualUvOptions) 
         effective_padding = effective_padding.min(packed.effective_padding_px);
         group_count += 1.0;
         packed_charts_by_material.insert(mat_id, packed.rects);
-        for (pi, sub, xref_sum, oob) in sub_out {
+        for (pi, (sub, xref_sum, oob, sources)) in sub_out {
+            source_vertices[pi] = Some(sources);
             total_oob += oob;
             submeshes[pi] = Some(sub);
             summaries[pi] = Some(xref_sum);
@@ -286,6 +293,7 @@ pub fn unwrap_and_pack_dual_uv(parts: &[ConditionedPart], opts: &DualUvOptions) 
 
     DualUvOutput {
         submeshes: final_submeshes,
+        source_vertices: source_vertices.into_iter().flatten().collect(),
         xref_summaries: final_summaries,
         metadata: DualUvAtlasMetadata {
             uv_attribute_name: "aBakeUv".to_string(),

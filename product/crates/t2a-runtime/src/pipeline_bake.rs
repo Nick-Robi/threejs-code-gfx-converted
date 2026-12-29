@@ -76,7 +76,8 @@ where
         .conditioned
         .submeshes
         .iter()
-        .map(serialize_bake_submesh)
+        .zip(&ctx.conditioned.source_vertices)
+        .map(|(sub, sources)| serialize_bake_submesh(sub, sources))
         .collect();
 
     let payload = PrepareBakeGroupsPayload {

@@ -1,7 +1,9 @@
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use bytemuck::cast_slice;
-use t2a_types::{ConditionedSubmeshData, SerializedBakeSubmesh, T2aError, T2aResult};
+use t2a_types::{
+    ConditionedSubmeshData, RawScenePart, SerializedBakeSubmesh, T2aError, T2aResult,
+};
 
 pub fn decode_f32_b64(encoded: &str, label: &str) -> T2aResult<Vec<f32>> {
     if encoded.is_empty() {
@@ -125,8 +127,27 @@ pub fn encode_u32_b64(values: &[u32]) -> String {
     STANDARD.encode(&bytes)
 }
 
-pub fn serialize_bake_submesh(sub: &ConditionedSubmeshData) -> SerializedBakeSubmesh {
+pub(crate) fn decode_vertex_classes(part: &RawScenePart, vcount: usize) -> T2aResult<Option<Vec<u32>>> {
+    let Some(raw) = part.vertex_class_b64.as_deref() else {
+        return Ok(None);
+    };
+    let classes = decode_u32_b64(raw, "vertex_class")?;
+    if classes.len() != vcount {
+        return Err(T2aError::Geometry(format!(
+            "part '{}' has {} vertex classes for {vcount} vertices",
+            part.id,
+            classes.len()
+        )));
+    }
+    Ok(Some(classes))
+}
+
+pub fn serialize_bake_submesh(
+    sub: &ConditionedSubmeshData,
+    source_vertices: &[u32],
+) -> SerializedBakeSubmesh {
     SerializedBakeSubmesh {
+        source_vertices_b64: (!source_vertices.is_empty()).then(|| encode_u32_b64(source_vertices)),
         id: sub.id.clone(),
         name: sub.name.clone(),
         source_node_id: sub.source_node_id.clone(),

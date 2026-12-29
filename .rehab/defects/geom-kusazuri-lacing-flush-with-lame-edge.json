@@ -1,0 +1,19 @@
+{
+  "root_cause": "In fixture 10 each kusazuri lacing block is a box whose bottom face ended at the height of the top edge of the next lame down. The two faces differ by the 0.06 rad row tilt (3.4 degrees), and because the tilt is applied about the world X axis after the panel yaw their separation runs from -18 to +10 mm across the six panels, so on every panel some part of the box bottom lies within 1 mm of the lame edge cap. The edge cap is a strip of 20 narrow triangles; 14-bit position quantization rotates one of them by about 0.8 degrees, which brings the pair inside the audit's 2.56 degree parallel test and produced back-to-back Mesh_2<->Mesh_4 (1 pair) in the unity and web presets only.",
+  "prevention": "The lacing block is extended downward by 12.5 - 0.9 * row mm with its top, front and sides unchanged, so its bottom face ends 2.3 to 4.0 mm inside the next lame on every panel and still 1.97 mm or more above the bottom edge of its own lame. A first attempt with a 13 mm extension made the bottom coplanar with the own lame edge and a 6 mm extension left other panels within 2 mm; both were rejected by measurement. Recurrence is caught by the back-to-back check of product/workers/blender/asset_audit.py, which scripts/production_matrix.py runs with --profile game --strict on the canonical GLB and on the quantized presets; scripts/test_production_matrix.py pins that command and that any audit warning fails the matrix.",
+  "scope": "Located the flagged pair in out/production/10-karakuri-shogun-mecha-shrine/presets/web with out/_swarm/geom-pod/tools/b2b_locate.py, then measured every silk box against every lame edge face out to 20 mm in the canonical GLB (out/_swarm/geom-pod/tools/silk_hist.py) before and after: 463 sample pairs on three row interfaces before, all inside -4.0 to -2.3 mm after. One construction site, the row loop that emits 24 boxes. Other near-parallel classes of 10 under 2 mm are surface intersections at a shallow angle, not thin clearances, and are not reported by the audit at 14 bits: overlapping skirt lames of neighbouring rows, chest plate against the reactor sleeve, shoulder lacing, foot soles 1.7 to 2.0 mm from the plinth top. They are listed in the hand-off and left unchanged.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/fixtures/10-karakuri-shogun-mecha-shrine.tsx"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_production_matrix.py",
+    "command": "gltfpack -i out/_swarm/geom-pod/10fix3-4k/canonical/asset.glb -o out/_swarm/geom-pod/q14/10fix3-4k-web14.glb -cc -tw color -tu normal,attrib -tq 10 -vt 16 -kn -km -ke && blender --background --python product/workers/blender/asset_audit.py -- --input out/_swarm/geom-pod/q14/10fix3-4k-web14.glb --profile game --strict --max-uv-overlap 0.01 --out out/_swarm/geom-pod/q14/10fix3-4k-web14.audit.json",
+    "failure": "HEAD fixture, production canonical packed with the same flags (out/_swarm/geom-pod/q14/10head-web14.audit.json): warnings ['back-to-back: Mesh_2<->Mesh_4 (1 pairs)'], a row 2 lame top edge against the row 1 lacing block, gap +0.96 mm.",
+    "success": "Edited fixture at --res 4096 --ssaa 2: canonical audit errors [] warnings [], packed copy errors [] warnings []; parity passed true on all 14 views, worst dE00 p95 2.170 and worst normal p95 4.065, no view more than +0.073 dE00 p95 above the production report.",
+    "mutation": "Setting the block back to G.box(0.18, 0.105, 0.088, ...) restores the HEAD control warning. Setting the extension to a flat 13 mm makes the locate tool report the block bottom 0.03 mm from the bottom edge of its own lame on row 2 (10fix1-geo.b2b.json); a flat 6 mm leaves lame edge pairs from -1.98 to +1.93 mm (10fix2-geo.b2b.json).",
+    "sha256": "f83c6c2b19e1913e20546e2a291e3d521549f531e80ef336417ab0ea22e49fc5"
+  }
+}

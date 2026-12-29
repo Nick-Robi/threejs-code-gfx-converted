@@ -196,7 +196,7 @@ function buildShogunGeometries() {
     for (let row = 0; row < 4; row += 1) {
       const target = row % 2 === 0 ? crimson : obsidian;
       target.push(G.xform(curvedArmorLame(0.27, 0.095, 0.36, 0.78, 0.028, 20), [Math.sin(ka) * (0.37 + row * 0.026), 1.18 - row * 0.086, Math.cos(ka) * (0.35 + row * 0.026)], [0.24 + row * 0.06, ka, 0]));
-      silk.push(G.box(0.18, 0.105, 0.088, [Math.sin(ka) * (0.355 + row * 0.026), 1.20 - row * 0.086, Math.cos(ka) * (0.335 + row * 0.026)], [0.24 + row * 0.06, ka, 0]));
+      silk.push(G.xform(new THREE.BoxGeometry(0.18, 0.1175 - row * 0.0009, 0.088).translate(0, row * 0.00045 - 0.00625, 0), [Math.sin(ka) * (0.355 + row * 0.026), 1.20 - row * 0.086, Math.cos(ka) * (0.335 + row * 0.026)], [0.24 + row * 0.06, ka, 0]));
     }
   }
 

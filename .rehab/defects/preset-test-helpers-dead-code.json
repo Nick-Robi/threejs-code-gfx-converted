@@ -1,0 +1,24 @@
+{
+  "root_cause": "tests/common/mod.rs held every shared fixture helper in one module, and each integration test binary that declared a private 'mod common;' compiled all of them. Binaries that used only a subset emitted dead_code warnings: preset_image_budget never used make_unbaked_unlit_material and compose_gltf_world_matrices, export_pipeline never used encode_legacy_rgba8_png and decode_glb_images (4 warnings in total).",
+  "prevention": "The helpers are split into one file per purpose under tests/common (cube, pbr_material, unlit_material, skeleton, png, temp, world_matrices, glb_images, glb_json, glb_patch). Test binaries declare an inline 'mod common { pub mod ...; }' listing only the files they use, so an unused helper is never compiled; mod.rs remains a facade that re-exports exactly the eight helpers the existing 'mod common;' users need. 'cargo test -p t2a-export' now compiles with zero warnings.",
+  "scope": "Compiled all t2a-export test binaries with 'cargo test -p t2a-export --no-run' before and after: 4 dead_code warnings across 2 binaries before, 0 after. Checked every test file that declares the common module (export_pipeline, glb_image_opt_and_instancing, moving_parts, preset_image_budget, skinned_normals and the new preset tests). CI clippy runs with --lib --bins only, so test-target warnings are not gated there; adding --tests to that step was reported to the lead.",
+  "found": 4,
+  "fixed": 4,
+  "paths": [
+    "product/crates/t2a-export/tests/common/mod.rs",
+    "product/crates/t2a-export/tests/common/glb_images.rs",
+    "product/crates/t2a-export/tests/common/unlit_material.rs",
+    "product/crates/t2a-export/tests/common/world_matrices.rs",
+    "product/crates/t2a-export/tests/preset_image_budget.rs",
+    "product/crates/t2a-export/tests/glb_image_opt_and_instancing.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/preset_image_budget.rs",
+    "command": "cargo test -p t2a-export --test preset_image_budget --no-run",
+    "failure": "warning: function `make_unbaked_unlit_material` is never used; `t2a-export` (test \"preset_image_budget\") generated 1 warning.",
+    "success": "Finished `test` profile with 0 warning lines for the preset_image_budget test binary and for the whole 'cargo test -p t2a-export' build.",
+    "mutation": "Added 'pub mod unlit_material;' to the inline common block of preset_image_budget.rs so the binary compiled a helper it does not use, ran the command and observed the dead_code warning, restored the file byte-for-byte and reran to 0 warnings. Evidence in out/_swarm/export-presets/mutation-job4.log.",
+    "sha256": "22c3d98c57df00e57cabc7bf7c3859adf204ebdedd6e621adf5b0fd4c2ce9706"
+  }
+}

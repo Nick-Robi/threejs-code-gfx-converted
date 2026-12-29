@@ -47,6 +47,7 @@ fn make_part(
     idx: &[u32],
 ) -> RawScenePart {
     RawScenePart {
+        vertex_class_b64: None,
         id: id.to_string(),
         name: id.to_string(),
         source_node_id: format!("node_{id}"),

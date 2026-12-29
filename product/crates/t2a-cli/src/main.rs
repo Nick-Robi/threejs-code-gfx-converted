@@ -2,6 +2,7 @@ mod args;
 mod commands;
 mod design;
 mod flagship_cmd;
+mod verify_cmd;
 
 use anyhow::Result;
 use clap::Parser;
@@ -10,8 +11,9 @@ use tracing_subscriber::EnvFilter;
 use crate::args::{Cli, Commands};
 use crate::commands::{
     run_convert, run_corpus_suite_cmd, run_emit_colab_batch, run_gold_suite_cmd, run_probe,
-    run_render_glb, run_serve, run_verify_glb,
+    run_render_glb, run_serve,
 };
+use crate::verify_cmd::run_verify_glb;
 
 #[tokio::main]
 async fn main() -> Result<()> {

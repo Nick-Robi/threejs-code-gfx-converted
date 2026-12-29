@@ -15,10 +15,18 @@ pub mod glb_validate;
 pub mod glb_writer;
 pub mod gltfpack;
 mod gltfpack_exec;
+pub mod lod_chain;
+mod lod_geometry;
+mod lod_glb_io;
+pub mod lod_plan;
+mod lod_proximity;
+mod lod_topology;
 pub mod packager;
 pub mod physics_scripts;
 pub mod pixel_ops;
+mod preset_material_guard;
 pub mod r3f_component;
+pub mod r3f_view_rim;
 pub mod recipe;
 pub mod skeleton_math;
 pub mod skeleton_nodes;
@@ -67,6 +75,14 @@ pub use gltfpack::{
     run_gltfpack_preset, validate_gltfpack_args, GltfpackOptions, GltfpackRunResult,
     WINDOWS_LONG_PATH_THRESHOLD,
 };
+pub use lod_chain::{
+    audit_lod_glb, build_lod_level, generate_lod_chain, LodChainReport, LodChainRequest,
+    LodLevelReport, LodSimplifier,
+};
+pub use lod_plan::{
+    lod_image_budget, qualifies_for_lods, LodLevelSpec, LOD_LEVEL_SPECS, LOD_MIN_SOURCE_TRIANGLES,
+};
+pub use lod_topology::LodDefectKind;
 pub use packager::{
     build_and_write_manifest, collect_allowlisted_bundle_files, is_allowed_bundle_rel_path,
     package_deterministic_zip, BundleManifestInput, CollectedBundleFiles, ZipPackageResult,

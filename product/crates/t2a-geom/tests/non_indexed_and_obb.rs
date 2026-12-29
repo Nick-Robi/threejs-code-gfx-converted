@@ -40,6 +40,7 @@ fn make_scene(parts: Vec<RawScenePart>) -> RawSceneExtract {
 
 fn make_part(id: &str, pos: &[f32], norm: &[f32], idx: &[u32]) -> RawScenePart {
     RawScenePart {
+        vertex_class_b64: None,
         id: id.to_string(),
         name: id.to_string(),
         source_node_id: format!("node_{id}"),

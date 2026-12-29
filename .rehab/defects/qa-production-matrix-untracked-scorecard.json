@@ -1,0 +1,21 @@
+{
+  "root_cause": "The production scorecard came from four untracked, untested scripts (export_all_18.ps1, verify_all_102_presets.ps1, audit_all_glbs.ps1, summarize_18.py). The verify loop trusted each report's stored passed flag, the summary re-checked only 4 of the 7 per-view metrics and only on the canonical report, fixture 04 and all LODs were left out of verification, and the fixture list with bake resolutions was copied into each script. A report with passed=true and failing views was therefore printed as PASS.",
+  "prevention": "scripts/production_matrix.py is the single tracked entry point, driven by product/fixtures/production_manifest.json. Its summary recounts failed views for canonical, six presets and both LODs from the stored per-view metrics and thresholds (all 7 metrics, same comparisons as the Rust gate) and merges the report's typed failedViews, so a stored passed flag is never trusted. Missing reports, missing audits, Blender errors, a missing USDZ and a failed export all make the run exit non-zero. Unit tests with fake runners cover manifest parsing, selection, staleness, deletion limits, per-view counting, aggregation and exit codes, and run in CI through the existing unittest discovery of scripts/test_*.py.",
+  "scope": "Compared the four prior scripts line by line with the new stages. Searched scripts/, tools/ and .github/workflows for other parity or audit scorecards: none are tracked. Applied to the existing out/production reports the new summary counts 54 failed preset views in 15 preset GLBs and 16 failed canonical views (14 on fixture 04, which already failed, plus 1 each on 09 and 12 that were reported as passed), matching the manual audit.",
+  "found": 4,
+  "fixed": 4,
+  "paths": [
+    "scripts/production_matrix.py",
+    "scripts/test_production_matrix.py",
+    "product/fixtures/production_manifest.json"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_production_matrix.py",
+    "command": "python -IB -m unittest discover -s scripts -p \"test_production_matrix.py\"",
+    "failure": "verify_all_102_presets.ps1 at 3187ff6 printed PASS for 11-abyssal-elder-wyrm-bust roblox although 7 of its 14 views failed, and summarize_18.py could not see albedo p95, SSIM or normal p95 failures.",
+    "success": "Ran 13 tests, OK. Summary stage over the existing reports exits 1 and lists every failed view per target.",
+    "mutation": "Making failed_views skip the per-view recount when the report says passed fails test_any_failed_view_report_audit_or_export_fails_the_matrix and test_every_metric_is_counted_per_view_at_its_limit (2 failures of 13). Restored: 13 pass.",
+    "sha256": "f83c6c2b19e1913e20546e2a291e3d521549f531e80ef336417ab0ea22e49fc5"
+  }
+}

@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use t2a_types::{T2aError, T2aResult};
 
+use crate::r3f_view_rim::{push_view_rim_helper, push_view_rim_hook};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct R3fComponentBundle {
     pub component_name: String,
@@ -351,6 +353,7 @@ pub fn render_r3f_component_tsx(
     }
     let url_lit = serde_json::to_string(glb_rel_path)?;
     tsx.push_str("  };\n};\n\n");
+    push_view_rim_helper(&doc, &mut tsx);
     tsx.push_str(&format!(
         "export const DEFAULT_MODEL_URL = {url_lit};\n\n"
     ));
@@ -363,6 +366,7 @@ pub fn render_r3f_component_tsx(
     tsx.push_str(&format!(
         "  const {{ nodes, materials }} = useGLTF(modelUrl) as unknown as {comp}GLTFResult;\n"
     ));
+    push_view_rim_hook(&doc, &mut tsx);
     tsx.push_str("  return (\n    <group {...props} dispose={null}>\n");
 
     if let Some(scene) = doc.default_scene().or_else(|| doc.scenes().next()) {

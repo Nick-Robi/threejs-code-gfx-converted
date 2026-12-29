@@ -31,6 +31,9 @@ use crate::skeleton_math::{apply_trs, trs_to_mat4};
 use crate::skeleton_nodes::{append_skeleton_nodes_detailed, SkeletonBuildOutput};
 use crate::skin_binding::build_skins;
 
+#[path = "glb_motion.rs"]
+mod glb_motion;
+
 pub struct CanonicalGlbInput<'a> {
     pub asset_name: &'a str,
     pub submeshes: &'a [ConditionedSubmeshData],
@@ -118,6 +121,10 @@ fn push_node_child(
 }
 
 pub fn write_canonical_glb(input: &CanonicalGlbInput<'_>) -> T2aResult<CanonicalGlbOutput> {
+    write_glb(input, None)
+}
+
+fn write_glb(input: &CanonicalGlbInput<'_>, motion: Option<&t2a_types::MotionClip>) -> T2aResult<CanonicalGlbOutput> {
     if input.submeshes.is_empty() {
         return Err(T2aError::Export(
             "cannot write canonical GLB with zero submeshes".to_string(),
@@ -163,12 +170,14 @@ pub fn write_canonical_glb(input: &CanonicalGlbInput<'_>) -> T2aResult<Canonical
     let skin_joints: HashSet<&str> = input.submeshes.iter()
         .flat_map(|s| s.skin_bone_node_ids.iter().map(String::as_str))
         .collect();
+    let moving = |sub: &ConditionedSubmeshData| motion.is_some_and(|clip| clip.parts.contains_key(&sub.id));
+    let mut motion_nodes = HashMap::new();
     let rigid_parents: Vec<Option<(json::Index<json::Node>, Mat4)>> = input
         .submeshes
         .iter()
         .zip(&skins)
         .map(|(sub, skin)| {
-            if skin.is_some() { return None; }
+            if skin.is_some() || moving(sub) { return None; }
             let nid = resolve_target_skeleton_node(sub, &skel_out, &part_by_name)?;
             let world = *skel_out.node_world_matrices.get(nid)?;
             if !skel_out.node_rigid_unit.get(nid).copied().unwrap_or(false) {
@@ -197,6 +206,9 @@ pub fn write_canonical_glb(input: &CanonicalGlbInput<'_>) -> T2aResult<Canonical
 
         let skin = skins[sub_i].as_ref();
         let skin_idx = skin.map(|s| s.index);
+        if moving(sub) && skin_idx.is_some() {
+            return Err(T2aError::Export(format!("world-space motion cannot target skinned submesh '{}'", sub.id)));
+        }
         let bound_node_id = resolve_target_skeleton_node(sub, &skel_out, &part_by_name).map(str::to_string);
         let rigid_parent = if skin_idx.is_none() { rigid_parents[sub_i] } else { None };
         let frame = skin.and_then(|s| s.frame);
@@ -207,7 +219,7 @@ pub fn write_canonical_glb(input: &CanonicalGlbInput<'_>) -> T2aResult<Canonical
             None
         };
         let to_local = frame.map(|t| trs_to_mat4(&t).inverse()).or_else(|| rigid_parent.map(|(_, inv)| inv));
-        let inst = if skin_idx.is_none() && authored.owner(sub).is_none() {
+        let inst = if !moving(sub) && skin_idx.is_none() && authored.owner(sub).is_none() {
             shared_planner.get(sub_i)
         } else {
             None
@@ -308,6 +320,13 @@ pub fn write_canonical_glb(input: &CanonicalGlbInput<'_>) -> T2aResult<Canonical
         };
         let mesh_node_idx = root.push(mesh_node);
         push_node_child(&mut root, parent_node, mesh_node_idx);
+        if moving(sub) && motion_nodes.insert(sub.id.as_str(), (mesh_node_idx, vcount)).is_some() {
+            return Err(T2aError::Export(format!("ambiguous motion target '{}'", sub.id)));
+        }
+    }
+
+    if let Some(clip) = motion {
+        glb_motion::append(&mut root, &mut bin, clip, &motion_nodes)?;
     }
 
     let scene_idx = root.push(json::Scene { extensions: None, extras: None, name: Some("Three2AssetScene".to_string()), nodes: vec![asset_root_idx] });
@@ -330,7 +349,18 @@ pub fn write_canonical_glb(input: &CanonicalGlbInput<'_>) -> T2aResult<Canonical
 }
 
 pub fn write_canonical_glb_to_file(input: &CanonicalGlbInput<'_>, out_path: &Path) -> T2aResult<CanonicalGlbOutput> {
-    let output = write_canonical_glb(input)?;
+    save_glb(write_canonical_glb(input)?, out_path)
+}
+
+pub fn write_animated_glb_to_file(
+    input: &CanonicalGlbInput<'_>,
+    motion: &t2a_types::MotionClip,
+    out_path: &Path,
+) -> T2aResult<CanonicalGlbOutput> {
+    save_glb(write_glb(input, Some(motion))?, out_path)
+}
+
+fn save_glb(output: CanonicalGlbOutput, out_path: &Path) -> T2aResult<CanonicalGlbOutput> {
     if let Some(parent) = out_path.parent() { fs::create_dir_all(parent)?; }
     fs::write(out_path, &output.bytes)?;
     Ok(output)

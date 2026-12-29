@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use axum::body::Bytes;
@@ -8,13 +9,14 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
-use t2a_types::T2aResult;
+use t2a_types::{T2aError, T2aResult};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use crate::server_assets::{
-    load_sandbox_bundles, lookup_user_module, sanitize_user_rel_path, SANDBOX_HTML,
+    load_sandbox_bundles, lookup_user_module, resolve_local_file, sanitize_user_rel_path,
+    SANDBOX_HTML,
 };
 
 pub use crate::server_assets::resolve_sandbox_assets_dir;
@@ -35,6 +37,7 @@ struct ServerState {
     user_modules: RwLock<HashMap<String, String>>,
     assets: RwLock<HashMap<String, StoredAsset>>,
     uploads: RwLock<HashMap<String, Vec<u8>>>,
+    local_root: RwLock<Option<PathBuf>>,
 }
 
 pub struct LoopbackServer {
@@ -136,6 +139,24 @@ async fn handle_asset(
     }
 }
 
+async fn handle_local(
+    State(state): State<Arc<ServerState>>,
+    AxumPath(path): AxumPath<String>,
+) -> Response {
+    let root = state
+        .local_root
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let Some((file, content_type)) = root.and_then(|dir| resolve_local_file(&dir, &path)) else {
+        return (StatusCode::NOT_FOUND, "local asset not found").into_response();
+    };
+    match tokio::fs::read(&file).await {
+        Ok(bytes) => bytes_response(bytes, content_type, true),
+        Err(_) => (StatusCode::NOT_FOUND, "local asset not found").into_response(),
+    }
+}
+
 async fn handle_upload(
     State(state): State<Arc<ServerState>>,
     AxumPath(token): AxumPath<String>,
@@ -170,6 +191,7 @@ impl LoopbackServer {
             user_modules: RwLock::new(HashMap::new()),
             assets: RwLock::new(HashMap::new()),
             uploads: RwLock::new(HashMap::new()),
+            local_root: RwLock::new(None),
         });
 
         let app = Router::new()
@@ -181,6 +203,7 @@ impl LoopbackServer {
             .route("/basis/basis_transcoder.wasm", get(handle_basis_wasm))
             .route("/user/{*path}", get(handle_user_path))
             .route("/assets/{*key}", get(handle_asset))
+            .route("/local/{*path}", get(handle_local))
             .route(
                 "/upload/{*token}",
                 post(handle_upload).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
@@ -237,6 +260,22 @@ impl LoopbackServer {
                 guard.insert(clean, code);
             }
         }
+    }
+
+    pub fn set_local_root(&self, dir: &Path) -> T2aResult<()> {
+        let root = std::fs::canonicalize(dir)?;
+        if !root.is_dir() {
+            return Err(T2aError::Validation(format!(
+                "local asset root '{}' is not a directory",
+                dir.display()
+            )));
+        }
+        *self
+            .state
+            .local_root
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = Some(root);
+        Ok(())
     }
 
     pub fn register_asset(

@@ -157,6 +157,103 @@ impl ParityThresholds {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ParityGateProfile {
+    SameRenderer,
+    CrossEngine,
+    Lod1,
+    Lod2,
+}
+
+impl ParityGateProfile {
+    pub const fn for_mode(mode: ParityComparisonMode) -> Self {
+        match mode {
+            ParityComparisonMode::SameRenderer => Self::SameRenderer,
+            ParityComparisonMode::CrossEngine => Self::CrossEngine,
+        }
+    }
+
+    pub const fn thresholds(self) -> ParityThresholds {
+        match self {
+            Self::SameRenderer => ParityThresholds::for_mode(ParityComparisonMode::SameRenderer),
+            Self::CrossEngine => ParityThresholds::for_mode(ParityComparisonMode::CrossEngine),
+            Self::Lod1 => LOD1_THRESHOLDS,
+            Self::Lod2 => LOD2_THRESHOLDS,
+        }
+    }
+}
+
+// WHY(invariant): `LOD1_THRESHOLDS` relaxes only silhouette IoU and normals of `ParityThresholds::for_mode`; decimation keeps UVs, so color limits stay.
+pub const LOD1_THRESHOLDS: ParityThresholds = ParityThresholds {
+    flip_mean_max: 0.05,
+    silhouette_iou_min: 0.97,
+    albedo_delta_e00_mean_max: 1.5,
+    albedo_delta_e00_p95_max: 3.0,
+    ssim_min: 0.96,
+    world_normal_error_mean_deg_max: 3.0,
+    world_normal_error_p95_deg_max: 7.5,
+};
+
+// WHY(invariant): `LOD2_THRESHOLDS` differs from `LOD1_THRESHOLDS` only in normal limits: 2x the full-detail limit where LOD1 allows 1.5x.
+pub const LOD2_THRESHOLDS: ParityThresholds = ParityThresholds {
+    world_normal_error_mean_deg_max: 4.0,
+    world_normal_error_p95_deg_max: 10.0,
+    ..LOD1_THRESHOLDS
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ParityViewCheck {
+    FlipMean,
+    SilhouetteIou,
+    AlbedoDeltaE00Mean,
+    AlbedoDeltaE00P95,
+    Ssim,
+    WorldNormalErrorMean,
+    WorldNormalErrorP95,
+    NormalGreenChannel,
+}
+
+impl ParityViewCheck {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::FlipMean => "FLIP mean",
+            Self::SilhouetteIou => "silhouette IoU",
+            Self::AlbedoDeltaE00Mean => "albedo dE00 mean",
+            Self::AlbedoDeltaE00P95 => "albedo dE00 p95",
+            Self::Ssim => "SSIM",
+            Self::WorldNormalErrorMean => "world normal error mean",
+            Self::WorldNormalErrorP95 => "world normal error p95",
+            Self::NormalGreenChannel => "inverted DirectX -Y green normal channel",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ParityViewFailure {
+    pub check: ParityViewCheck,
+    pub value: f64,
+    pub limit: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ParityFailedView {
+    pub view: ParityCameraViewKind,
+    pub failures: Vec<ParityViewFailure>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ParityReportDocument {
+    #[serde(flatten)]
+    pub report: ParityReport,
+    pub gate_profile: ParityGateProfile,
+    pub failed_views: Vec<ParityFailedView>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ParityReport {

@@ -1,5 +1,6 @@
 import { GLTFLoader, KTX2Loader, MeshoptDecoder, THREE } from "./vendor_refs.mjs";
 import { realFetch } from "./clock.mjs";
+import { applyViewRimToScene } from "./view_rim_material.mjs";
 
 const GL_FILTERS = {
   9728: "NearestFilter",
@@ -85,6 +86,7 @@ export async function loadGlbForRenderer(url, renderer, opts = {}) {
       ktx2Loader.dispose();
     }
   }
+  applyViewRimToScene(gltf.scene);
   const loadedTextures = new Set();
   if (deferred.size > 0 && renderer && typeof renderer.initTexture === "function") {
     const rawAniso = typeof renderer.getMaxAnisotropy === "function"

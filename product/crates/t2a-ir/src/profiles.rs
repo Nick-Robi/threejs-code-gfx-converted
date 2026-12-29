@@ -140,8 +140,7 @@ pub fn engine_target_profile(target: EngineTarget) -> EngineTargetProfile {
             base.handedness = CoordinateHandedness::LeftHanded;
             base.channel_packing = ChannelPackingScheme::UrpMetallicSmoothness;
             base.supports_meshopt = true;
-            base.requires_unquantized_positions = false;
-            base.gltfpack_args = s_vec(&["-kn", "-km", "-ke"]);
+            base.gltfpack_args = s_vec(&["-noq", "-kn", "-km", "-ke"]);
             base
         }
         EngineTarget::Godot => {
@@ -149,6 +148,7 @@ pub fn engine_target_profile(target: EngineTarget) -> EngineTargetProfile {
             base
         }
         EngineTarget::Roblox => {
+            base.gltfpack_args = s_vec(&["-noq", "-kn", "-km", "-ke"]);
             base.unit_scale_from_meters = 3.5714;
             base.unit_label = "studs".to_string();
             base.channel_packing = ChannelPackingScheme::UnpackedSurfaceAppearance;
@@ -159,16 +159,16 @@ pub fn engine_target_profile(target: EngineTarget) -> EngineTargetProfile {
         EngineTarget::Web => {
             base.max_texture_resolution = TextureResolution::Res2048;
             base.supports_meshopt = true;
-            base.requires_unquantized_positions = false;
             base.gltfpack_args = s_vec(&[
                 "-cc",
+                "-noq",
+                "-tu",
+                "normal,attrib",
+                "-tq",
+                "10",
                 "-kn",
                 "-km",
                 "-ke",
-                "-tc",
-                "color",
-                "-tu",
-                "normal,attrib",
                 "-tl",
                 "2048",
             ]);

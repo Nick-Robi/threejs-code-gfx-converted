@@ -1,0 +1,25 @@
+{
+  "root_cause": "The per-view gate added in view-integrity only produced free-text reasons such as 'view_00 (ortho-front) failed silhouette IoU' with no measured value or limit, and parity-report.json carried no list of failed views. verify-glb rebuilt its own failedViews list with a second threshold pass that ignored the green-channel check, so two code paths could disagree and every scorecard consumer had to re-derive failed views by hand. That is how 54 failed preset views and 2 failed canonical views of the 3187ff6 production run stayed invisible in reports whose stored passed flag was true.",
+  "prevention": "evaluate_gates now returns one typed list (ParityFailedView with ParityViewCheck, value and limit) that is the single source for failedReasons, the contact-sheet badges, the report file (failedViews, gateProfile) and VerifyGlbResult.failed_views. view_failures is the only place that compares a view with ParityThresholds. Tests assert the exact typed list, the reason text with value and limit, and the saved report for a view that fails while the asset mean passes.",
+  "scope": "Searched product/crates for view_passes_thresholds, failed_reasons, failed_views and ParityThresholds comparisons. Found two independent derivations: t2a-qa gates.rs (strings only) and t2a-runtime verify_glb.rs (names only, no green check). Both now read the same typed list. t2a-studio and t2a-server only read report.passed and failed_reasons and were not changed. ParityReport itself keeps its fields so existing struct literals in t2a-ir and t2a-studio tests still compile; the new data lives in ParityReportDocument.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-types/src/qa.rs",
+    "product/crates/t2a-qa/src/gates.rs",
+    "product/crates/t2a-qa/src/runner.rs",
+    "product/crates/t2a-qa/src/lib.rs",
+    "product/crates/t2a-runtime/src/verify_glb.rs",
+    "product/crates/t2a-qa/tests/view_integrity.rs",
+    "product/crates/t2a-qa/tests/gate_profiles.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-qa/tests/view_integrity.rs",
+    "command": "cargo test -p t2a-qa --test view_integrity -- --test-threads=1",
+    "failure": "Baseline HEAD binary on out/production/11-abyssal-elder-wyrm-bust roblox: exit 1 but reasons carry no numbers and the report has no failedViews key; the 3187ff6 report for the same GLB says passed=true with 7 failing views (IoU 0.9766 to 0.9808, normal mean 2.49 and 2.89 deg).",
+    "success": "10 passed, 0 failed. Agent-built binary on the same GLB: exit 1, 7 failedViews entries, reasons such as 'view_00 (ortho-front) failed silhouette IoU 0.9766 (limit 0.9900)'; 13 r3f still exits 0 with 0 failed views.",
+    "mutation": "Replacing reasons.extend(failed_views.iter().map(describe_failed_view)) in evaluate_gates with a no-op makes the gate aggregate-only again: the_report_lists_each_failed_view_with_metric_value_and_limit, one_corrupt_view_fails_even_when_the_mean_passes and individual_lighting_and_tail_errors_survive_passing_aggregates fail (7 passed, 3 failed). Restored: 10 passed.",
+    "sha256": "587b77dde6bfba631e35fe529090e3c2e010b8267bc69c26e334cb1dac3d5afd"
+  }
+}

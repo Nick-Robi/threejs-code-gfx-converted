@@ -41,6 +41,7 @@ fn make_part(id: &str, mat_id: &str, positions: Vec<f32>, indices: Vec<u32>) -> 
     let vcount = positions.len() / 3;
     let bounds = compute_tight_bounds(&positions).expect("tight bounds");
     ConditionedPart {
+        source_vertices: Vec::new(),
         id: id.to_string(),
         name: id.to_string(),
         source_node_id: format!("node_{id}"),

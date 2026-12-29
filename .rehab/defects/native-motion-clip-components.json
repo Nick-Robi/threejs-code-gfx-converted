@@ -1,0 +1,19 @@
+{
+  "root_cause": "Resolving only a property name allowed a misspelled component to create a new field with no effect on exported motion.",
+  "prevention": "Validate indexed vector and morph target components before passing tracks to AnimationMixer and reject unsupported targets.",
+  "scope": "Inspected Three.js factory mounting, extraction of groups and draw ranges, clip bindings, and timing at the JS and Rust transfer boundary. One shared capture implementation handles the CLI and Studio.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/sandbox-js/src/motion_capture.mjs"
+  ],
+  "proof": {
+    "test": "product/sandbox-js/tests/motion_capture.test.mjs",
+    "command": "node --test product/sandbox-js/tests/motion_capture.test.mjs",
+    "success": "All nine sandbox motion tests passed with exit 0 after restoring the guard.",
+    "failure": "A position track for component zZ produced no animation without signaling a malformed track.",
+    "mutation": "Removing component validation in memory failed the malformed component test with a missing exception, exit 1.",
+    "sha256": "b099693fa7d8029d8aa8f75489fe64c299fbae6c9911317797eb25d4fcae00ad"
+  }
+}

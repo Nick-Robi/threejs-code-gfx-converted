@@ -1,4 +1,13 @@
-mod common;
+mod common {
+    pub mod cube;
+    pub mod glb_images;
+    pub mod pbr_material;
+    pub mod png;
+    pub mod skeleton;
+    pub mod temp;
+    pub mod unlit_material;
+    pub mod world_matrices;
+}
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -11,11 +20,13 @@ use t2a_export::{
 };
 use t2a_types::{BakeChannelKind, KhrMaterialExtensionsIr};
 
-use common::{
-    compose_gltf_world_matrices, decode_glb_images, encode_legacy_rgba8_png, fresh_temp_dir,
-    make_baked_pbr_material, make_test_skeleton, make_unbaked_unlit_material,
-    make_watertight_cube_submesh,
-};
+use common::cube::make_watertight_cube_submesh;
+use common::glb_images::{decode_glb_images, encode_legacy_rgba8_png};
+use common::pbr_material::make_baked_pbr_material;
+use common::skeleton::make_test_skeleton;
+use common::temp::fresh_temp_dir;
+use common::unlit_material::make_unbaked_unlit_material;
+use common::world_matrices::compose_gltf_world_matrices;
 
 #[test]
 fn glb_image_opt_downscales_normalizes_normals_and_strips_opaque_alpha() {

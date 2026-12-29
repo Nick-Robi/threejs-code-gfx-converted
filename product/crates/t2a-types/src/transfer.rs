@@ -12,6 +12,38 @@ use crate::material::{
 };
 use crate::skeleton::{PivotNormalization, SkeletonIr};
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MotionClip {
+    pub name: String,
+    pub times: Vec<f32>,
+    pub looped: bool,
+    pub parts: BTreeMap<String, PartMotion>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PartMotion {
+    pub rest_position: [f32; 3],
+    pub positions: Vec<Vec<f32>>,
+    pub normals: Vec<Vec<f32>>,
+    pub transforms: Vec<crate::TransformTrs>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MotionInfo {
+    pub name: String,
+    pub times: Vec<f32>,
+    pub looped: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MotionSample {
+    pub id: String,
+    pub positions_b64: Option<String>,
+    pub normals_b64: Option<String>,
+    pub transform: Option<crate::TransformTrs>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RawScenePart {
@@ -33,6 +65,8 @@ pub struct RawScenePart {
     pub uvs_b64: Option<String>,
     pub colors_b64: Option<String>,
     pub indices_b64: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertex_class_b64: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin_joints_b64: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,6 +144,8 @@ pub struct ConditionedSubmeshData {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SerializedBakeSubmesh {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_vertices_b64: Option<String>,
     pub id: String,
     pub name: String,
     pub source_node_id: String,

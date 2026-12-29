@@ -1,0 +1,19 @@
+{
+  "root_cause": "The web preset encoded base colour and emissive maps with gltfpack '-tw color -tq 10', which is lossy WebP with YUV 4:2:0 chroma subsampling at every quality level gltfpack 1.3 exposes. Half-resolution chroma smears sharp saturated albedo edges, so web views of 10 and 18 measured albedo dE00 p95 up to 4.07 and 4.62 while the lossless presets of the same assets stayed at 2.35 and 1.59.",
+  "prevention": "build_gltfpack_args no longer converts the colour class for Web (base colour stays the optimised PNG, normal/ORM stay KTX2 UASTC) and validate_gltfpack_args rejects '-tw' or '-tc' applied to colour for the Web target, so a lossy colour codec cannot be reintroduced through defaults or extra_args. tests/preset_lossless_color_and_positions.rs runs the real web preset on a saturated striped texture and requires the base colour image to decode bit-exact.",
+  "scope": "Benchmarked every colour encoding gltfpack 1.3 offers on the 4K canonicals of 09, 10 and 18 with verify-glb --strict (lossy WebP, ETC1S, UASTC q2..q10, PNG, plus lossless WebP from the image crate): ETC1S and lossy WebP fail 10 and 18, UASTC passes 10 and 18 but pushes all 14 views of 09 above 3.0, lossless WebP from image-webp is 15 percent larger than the optimised PNG. Searched product/crates for texture codec flags: build_gltfpack_args is the only place that drives gltfpack; the descriptive table in product/crates/t2a-ir/src/profiles.rs and assertions in tests/skin_and_r3f.rs still name the old flags and were reported to the lead.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/gltfpack.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/preset_lossless_color_and_positions.rs",
+    "command": "cargo test -p t2a-export --test preset_lossless_color_and_positions -- --test-threads=1",
+    "failure": "web_args_keep_base_color_lossless_and_reject_lossy_color_codecs and web_preset_base_color_pixels_are_bit_exact FAILED (2 passed; 2 failed, exit 101): the web base colour texture carried no core PNG source once '-tw color' was back.",
+    "success": "test result: ok. 4 passed; 0 failed; regenerated web presets verify at worst-view albedo dE00 p95 2.35 (10) and 1.59 (18), equal to the canonical GLB measured in the same run.",
+    "mutation": "Inserted \"-tw\", \"color\" into the Web argument list and neutralised the new validation clause, ran the command and observed exit 101 with both web colour tests failing, restored the file byte-for-byte and reran to 4 passed. Evidence in out/_swarm/export-presets/mutation-job2.log.",
+    "sha256": "f2976ef8573bd19e72a730d4b4be444c65f4e037d95be87540d5ce5ca27dd020"
+  }
+}

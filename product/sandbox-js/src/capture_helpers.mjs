@@ -54,8 +54,9 @@ const SRGB_TO_LIN = Float32Array.from({ length: 256 }, (_, i) => {
 });
 
 export function downsampleAlbedoSsaa2(src, w, h, opts = {}) {
-  const { isFloat = false, flipY = false, useAlpha = true } = opts;
+  const { isFloat = false, flipY = false, useAlpha = true, coverageMask = null } = opts;
   const sw = w * 2, sh = h * 2;
+  if (!isFloat && (!coverageMask || coverageMask.length !== src.length)) throw new Error("8-bit albedo SSAA needs a binary coverage mask.");
   const lut = isFloat && src instanceof Uint16Array ? getHalfLut() : null;
   const out = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y += 1) {
@@ -73,12 +74,14 @@ export function downsampleAlbedoSsaa2(src, w, h, opts = {}) {
               b += lut ? lut[src[si + 2]] : src[si + 2];
               cov += 1;
             }
-          } else {
-            const sr = src[si], sg = src[si + 1], sb = src[si + 2], sa = src[si + 3];
-            if (useAlpha ? sa >= 128 : (sr > 0 || sg > 0 || sb > 0)) {
-              r += SRGB_TO_LIN[sr];
-              g += SRGB_TO_LIN[sg];
-              b += SRGB_TO_LIN[sb];
+          } else if (coverageMask[si] === 255) {
+            const sa = src[si + 3];
+            // WHY(invariant): `coverageMask` decides inclusion; MSAA resolve stores colour times coverage, so divide by alpha to undo it.
+            const un = useAlpha && sa > 0 && sa < 255 ? 255 / sa : 1;
+            if (!useAlpha || sa > 0) {
+              r += SRGB_TO_LIN[Math.min(255, Math.round(src[si] * un))];
+              g += SRGB_TO_LIN[Math.min(255, Math.round(src[si + 1] * un))];
+              b += SRGB_TO_LIN[Math.min(255, Math.round(src[si + 2] * un))];
               cov += 1;
             }
           }
@@ -159,12 +162,12 @@ export function readWebGlCanvasToPng(renderer, canvas, ctx, scratch, w, h) {
   return canvas.toDataURL("image/png");
 }
 
-export function readWebGlCanvasSsaa2ToPng(renderer, canvas, ctx, scratch2, w, h, hasAlpha) {
+export function readWebGlCanvasSsaa2ToPng(renderer, canvas, ctx, scratch2, w, h, hasAlpha, coverageMask) {
   const gl = renderer.getContext();
   gl.finish();
   gl.readPixels(0, 0, w * 2, h * 2, gl.RGBA, gl.UNSIGNED_BYTE, scratch2);
   const img = ctx.createImageData(w, h);
-  img.data.set(downsampleAlbedoSsaa2(scratch2, w, h, { isFloat: false, flipY: true, useAlpha: hasAlpha }));
+  img.data.set(downsampleAlbedoSsaa2(scratch2, w, h, { isFloat: false, flipY: true, useAlpha: hasAlpha, coverageMask }));
   ctx.putImageData(img, 0, 0);
   return canvas.toDataURL("image/png");
 }

@@ -26,6 +26,8 @@ import {
 } from "./jfa_ao.mjs";
 import { applyOptionalAoToOrm } from "./ao_bvh.mjs";
 import { classifyCategory, createPatchedBakeMaterial, usesDirectFragColor } from "./bake_webgl2_shaders.mjs";
+import { applyViewRimDiagnostics, viewProbeVector } from "./view_rim_fit.mjs";
+import { measureViewRim, sourceToneMapped } from "./view_rim_probe.mjs";
 
 const MAX_MRT_TEXELS = 4096 * 4096;
 const EXTRA_CHANNEL_CODES = {
@@ -84,6 +86,12 @@ export function buildBakeScene(meshes, material) {
 export function finalizeBakePayload(p) {
   const { alphaMode, alphaCutoff } = extractAlphaMetadata(p.sourceMaterial);
   const { extensions, dispersion } = extractKhrExtensions(p.sourceMaterial, p.isUnlit);
+  if (p.viewRim?.kind === "rim") {
+    const { color, strength, power, colorSpace, backface, toneMapped, fitRmse } = p.viewRim;
+    extensions.viewDependentRim = { color, strength, power, colorSpace, backface, toneMapped, fitRmse };
+  }
+  // WHY(compat): three.js skips renderer tone mapping when `sourceToneMapped` is false, so the exported material must say so.
+  if (!sourceToneMapped(p.sourceMaterial)) extensions.toneMapped = false;
   const factors = extractMaterialFactors(p.sourceMaterial);
   return {
     materialId: p.materialId, materialName: p.sourceMaterial.name || p.sourceMaterial.type,
@@ -100,7 +108,8 @@ export function finalizeBakePayload(p) {
     usesWorldSpaceShading: isWorldSpaceShader(p.sourceMaterial),
     baseColorFactor: factors.baseColorFactor, metallicFactor: factors.metallicFactor,
     roughnessFactor: factors.roughnessFactor, emissiveFactor: factors.emissiveFactor,
-    extensions, dispersion, diagnostics: collectShaderDiagnostics(p.sourceMaterial, p.options.sourceCode),
+    extensions, dispersion,
+    diagnostics: applyViewRimDiagnostics(collectShaderDiagnostics(p.sourceMaterial, p.options.sourceCode), p.viewRim, p.sourceMaterial.type),
     bakeDurationMs: Math.max(0, p.bakeDurationMs), jfaDurationMs: Math.max(0, p.jfaDurationMs), aoDurationMs: Math.max(0, p.aoDurationMs),
   };
 }
@@ -146,9 +155,9 @@ export class WebGl2Baker {
     const useTiling = streamDs && (w > MAX_TILE_DIM || h > MAX_TILE_DIM);
     const useMrt = !useTiling && this.supportsMrt5 && !opts.forceMultipass && cat !== "custom-shader" && !usesDirectFragColor(material) && w * h <= MAX_MRT_TEXELS;
     const chanUniform = { value: 0 };
-    const sbUniform = { value: new THREE.Vector4(2, 2, -1, -1) };
+    const sbUniform = { value: new THREE.Vector4(2, 2, -1, -1) }, probeUniform = { value: new THREE.Vector3().fromArray(viewProbeVector()) };
     const restoreTex = boostTexturesForBake(material, this.maxAnisotropy);
-    const bakeMat = createPatchedBakeMaterial(material, cat, useMrt, chanUniform, sbUniform);
+    const bakeMat = createPatchedBakeMaterial(material, cat, useMrt, chanUniform, sbUniform, probeUniform);
     const extraMat = extraNames.length > 0 && useMrt ? createPatchedBakeMaterial(material, cat, false, chanUniform, sbUniform) : null;
     const { scene, bakeMeshes, disposableGeos } = buildBakeScene(meshes, bakeMat);
     const cam = createBakeCamera();
@@ -343,12 +352,19 @@ export class WebGl2Baker {
       }
       const tJfaEnd = realPerformanceNow();
       const aoRes = onCh ? { orm, aoDurationMs: 0 } : applyOptionalAoToOrm(bakeMeshes, orm, outBakeW, outBakeH, true, opts);
+      const baseColorIsSrgb = cat === "custom-shader" && detectCustomShaderIsSrgb(material);
+      let viewRim = null;
+      if (cat === "custom-shader") {
+        covMat = covMat || makeCoverageMaterial(sbUniform);
+        viewRim = measureViewRim(this.renderer, scene, cam, covMat, probeUniform, sbUniform, bakeMat);
+        if (viewRim.kind === "rim") Object.assign(viewRim, { colorSpace: baseColorIsSrgb ? "srgb" : "linear", toneMapped: sourceToneMapped(material) });
+      }
       return Object.assign(finalizeBakePayload({
         materialId, sourceMaterial: material, isUnlit,
         rendererPath: isUnlit ? "unlit" : "webgl2-mrt",
         resolution, bakeWidth: outBakeW, bakeHeight: outBakeH, ssaaFactor, originBottomLeft: true,
         usedMrt: useMrt, jfaPasses,
-        baseColorIsSrgb: cat === "custom-shader" && detectCustomShaderIsSrgb(material),
+        baseColorIsSrgb, viewRim,
         baseColor, normal, orm: aoRes.orm, emissive, coverage, extraChannels,
         bakeDurationMs: tBakeEnd - t0, jfaDurationMs: skipJfa ? 0 : tJfaEnd - tBakeEnd,
         aoDurationMs: aoRes.aoDurationMs, options: opts,

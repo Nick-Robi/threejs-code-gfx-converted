@@ -73,6 +73,7 @@ fn build_fixture_extract() -> RawSceneExtract {
     ];
     RawSceneExtract {
         parts: vec![RawScenePart {
+            vertex_class_b64: None,
             id: "big_quad".to_string(),
             name: "big_quad".to_string(),
             source_node_id: "node_big".to_string(),

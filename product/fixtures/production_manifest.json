@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "captureRes": 1024,
+  "fixtures": [
+    {"path": "product/fixtures/01-kitbash-turret.tsx", "res": 2048},
+    {"path": "product/fixtures/02-procedural-relic.js", "res": 2048},
+    {"path": "product/fixtures/03-tsl-webgpu-crystal.js", "res": 2048},
+    {"path": "product/fixtures/04-shader-stylized-orb.js", "res": 2048},
+    {"path": "product/fixtures/05-instanced-flora.js", "res": 2048},
+    {"path": "product/fixtures/06-bare-r3f-lantern.tsx", "res": 2048},
+    {"path": "product/fixtures/07-abyssal-sunken-galleon.js", "res": 2048},
+    {"path": "product/fixtures/08-wasteland-war-interceptor.js", "res": 2048},
+    {"path": "product/fixtures/09-celestial-armillary-chronometer.js", "res": 4096},
+    {"path": "product/fixtures/10-karakuri-shogun-mecha-shrine.tsx", "res": 4096},
+    {"path": "product/fixtures/11-abyssal-elder-wyrm-bust.js", "res": 4096},
+    {"path": "product/fixtures/12-gothic-cathedral-rose-reliquary.tsx", "res": 4096},
+    {"path": "product/fixtures/13-radial-aviation-engine-cutaway.js", "res": 4096},
+    {"path": "product/fixtures/14-ancient-juniper-bonsai-terrarium.tsx", "res": 4096},
+    {"path": "product/fixtures/15-artisan-bespoke-chronograph-sneaker.tsx", "res": 4096},
+    {"path": "product/fixtures/16-baroque-damascus-flintlock-pistol.js", "res": 8192},
+    {"path": "product/fixtures/17-artisanal-espresso-grouphead-station.tsx", "res": 4096},
+    {"path": "product/fixtures/18-cassini-deep-space-probe-bus.js", "res": 4096}
+  ]
+}

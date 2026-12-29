@@ -10,6 +10,7 @@ pub mod flagship_glb_qa;
 pub mod flagship_pipeline;
 pub mod gold_suite;
 pub mod material_budget;
+pub mod native_material;
 pub mod pipeline;
 pub mod pipeline_bake;
 pub mod pipeline_export;

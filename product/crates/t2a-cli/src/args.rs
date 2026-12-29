@@ -26,6 +26,8 @@ pub enum Commands {
     #[command(about = "Compose a calibrated 8-view turnaround PNG from rendered views")]
     Turnaround(crate::flagship_cmd::TurnaroundArgs),
     Convert(ConvertArgs),
+    #[command(about = "Compile native WebGPU materials and components from a Three.js scene")]
+    CompileMaterials(crate::native::NativeArgs),
     Probe(ProbeArgs),
     GoldSuite(GoldSuiteArgs),
     CorpusSuite(CorpusSuiteArgs),
@@ -38,6 +40,8 @@ pub enum Commands {
 #[derive(Debug, Args)]
 pub struct ConvertArgs {
     pub input: PathBuf,
+    #[arg(long, help = "Also generate live engine shaders and a component-preserving native GLB")]
+    pub native_materials: bool,
     #[arg(long, alias = "out-dir")]
     pub out: PathBuf,
     #[arg(long, alias = "resolution", default_value_t = 2048)]

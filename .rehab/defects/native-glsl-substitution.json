@@ -1,0 +1,20 @@
+{
+  "root_cause": "A WebGPU renderer can silently substitute a node material when the source uses WebGL ShaderMaterial or onBeforeCompile. Recording that shader produced incorrect native output.",
+  "prevention": "Reject custom WebGL programs and material hooks before recording the draw. The error identifies the ordinary convert baker as the WebGL path.",
+  "scope": "Searched GPU material paths in the sandbox, runtime and CLI. Only the new WebGPU-only capture path could mistake renderer substitutions for submitted WebGL material math.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/sandbox-js/src/native_capture.mjs",
+    "product/sandbox-js/tests/native_capture.test.mjs"
+  ],
+  "proof": {
+    "test": "product/sandbox-js/tests/native_capture.test.mjs",
+    "command": "node --test product/sandbox-js/tests/native_capture.test.mjs",
+    "failure": "Fixtures 02 and 04 appeared to compile even though WebGPU skipped their GLSL. The added test exited 1 with Missing expected rejection.",
+    "success": "The native tests pass, both unsupported fixtures now fail without publishing, and the TSL crystal and glove compile.",
+    "mutation": "Ran the test before the shader and hook check. ShaderMaterial resolved instead of rejecting and Node exited 1. Restored the check and reran with valid MeshBasicNodeMaterial as the passing neighbor.",
+    "sha256": "28f6ae3d8b8f1aae010a94cf2403ae6b5b8f520a606b386aa5678eaf32685210"
+  }
+}

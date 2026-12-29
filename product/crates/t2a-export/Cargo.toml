@@ -11,6 +11,7 @@ glam.workspace = true
 gltf.workspace = true
 gltf-json.workspace = true
 image.workspace = true
+naga = { version = "30.0.2", features = ["wgsl-in", "hlsl-out", "spv-out"] }
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true

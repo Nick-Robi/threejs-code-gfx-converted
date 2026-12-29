@@ -28,6 +28,27 @@ Three2Asset evaluates linear RGB at each vertex and sample time. It divides the 
 
 Color morphs require importer support. Check the actual engine with a playing clip. An importer that only reads base vertex colors displays the frozen tint. The GLB contains the sampled appearance for the authored camera and lighting. It does not execute the source shader, relight the unlit materials, or include camera postprocessing.
 
+## Compiling native materials
+
+Use a WebGPU-capable Chrome or Chromium and a Three.js factory. Choose a new output directory. If your source uses local files, add `--assets path/to/public`.
+
+```sh
+three2asset convert scene.js --out build --targets canonical-glb --native-materials
+three2asset compile-materials scene.js --out raw
+```
+
+The first command creates the usual portable model and a separate `build/native` folder. Its `asset.glb` and `asset.gltf` plus `asset.bin` pair preserve the baked fallback for ordinary loaders. They also contain an optional `T2A_native_materials` extension. Native output stays outside the conventional engine ZIP. Use `--surface-motion` as well for compatible animated unlit color bakes.
+
+The second command skips conditioning, retopology, atlas generation and baking. Its standard glTF geometry exposes the first pose with one node per captured component. The original shader channels are mapped in primitive extras. Native playback retains the sampled animation. To include a previously baked fallback, supply `--glb build/canonical/asset.glb` **from the same scene and pose**. The command checks the container and trusts you to pair the correct scene.
+
+- **WebGPU** â€” Open `player.html` locally and select the GLB or both split files. Scrub, orbit, isolate or explode parts. Run `node pack.mjs` with Node 24 in that folder to make a self-contained HTML preview.
+- **Unity** â€” Copy the contents of `Unity/` to `Assets/` and copy `material.json`, `unity.json` and `data/` into `Assets/StreamingAssets/Three2Asset/`. Attach `Three2Asset.T2ANativePlayer` to the camera. Use Linear color, the Built-in Render Pipeline and Direct3D 11. Match the authored aspect ratio. Use `Sample(seconds)` and `SetComponentVisible(id, visible)` for playback. Enable `useUnityCamera` to override recognized camera uniforms.
+- **Vulkan** â€” `Vulkan/` holds SPIR-V stages. `vulkan.json` maps draw IDs to entry points. Bind the vertex locations, descriptor sets and bindings in `material.json`. Supply your own renderer.
+
+The compiler captures submitted triangle draws, vertex streams, uniforms, samplers, static 2D RGBA8 or RG/RGBA16F textures, pipeline state and WGSL. Naga validates the programs and lowers them to HLSL and SPIR-V. The GLB extension stores the manifest and a map from content-addressed files to buffer views. Frame tracks store one shared value or one per key. Native players use the nearest sampled pass order. Size scales with the number of changing streams and keys.
+
+Use stable non-instanced, unskinned meshes, fixed topology and synchronous absolute-time animation. The direct path needs a position attribute and transforms without shear. It preserves non-unit normals and HDR vertex colors as custom data. Custom WebGL GLSL, animated textures, arbitrary render passes, lens effects, scene scripts and game-engine rigging are outside this compiler. Shading can retain source-specific lighting and view assumptions. Standard glTF importers ignore the optional extension. Only open trusted shader packages.
+
 ## Local Workstation Baseline & Quick Checks
 
 - **Target Hardware & Toolchain**: Local NVIDIA RTX 5080 (16 GB), Node `24`, Python `3.12`, Blender `5.2.3 LTS`, `gltfpack 1.3`, Chromium WebGPU/ANGLE-Vulkan.

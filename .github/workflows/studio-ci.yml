@@ -139,6 +139,7 @@ jobs:
 
       - name: Test sandbox extraction, standalone clearance, Web NeDO runtime & shared-process isolation
         run: |
+          node --test product/workers/native-web/native.test.mjs
           node --test product/sandbox-js/tests/flagship_clearance.test.mjs
           node --test product/sandbox-js/tests/web_nedo_runtime.test.mjs
           node --test product/sandbox-js/tests/*.test.mjs
@@ -157,6 +158,9 @@ jobs:
         run: |
           cargo test --locked -p t2a-runtime --lib pipeline::motion
           cargo test --locked -p t2a-export --lib surface_bake
+          cargo test --locked -p t2a-runtime --lib native_material
+          cargo test --locked -p t2a-export --lib native_spirv
+          cargo test --locked -p t2a-export --test native_package --test native_unity
 
       - name: Test skinned normals under non-uniform scale
         run: cargo test --locked -p t2a-export --test skinned_normals

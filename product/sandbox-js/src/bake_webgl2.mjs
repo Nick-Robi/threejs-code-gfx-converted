@@ -27,7 +27,7 @@ import {
 import { applyOptionalAoToOrm } from "./ao_bvh.mjs";
 import { classifyCategory, createPatchedBakeMaterial, usesDirectFragColor } from "./bake_webgl2_shaders.mjs";
 
-const MAX_MRT_TEXELS = 8192 * 8192;
+const MAX_MRT_TEXELS = 4096 * 4096;
 const EXTRA_CHANNEL_CODES = {
   clearcoat: 5, clearcoatNormal: 6, transmission: 7, sheen: 8, iridescence: 9, anisotropy: 10, specular: 11,
 };

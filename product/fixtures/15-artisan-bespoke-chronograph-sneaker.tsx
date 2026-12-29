@@ -239,10 +239,10 @@ function buildSneakerGeometries() {
     }),
     ...[-1, 1].map((s) =>
       G.tube([
-        [s * 0.205, 0.68, -0.56],
-        [s * 0.265, 0.54, -0.14],
-        [s * 0.255, 0.47, 0.28],
-        [s * 0.215, 0.56, 0.06],
+        [s * 0.209, 0.68, -0.56],
+        [s * 0.272, 0.54, -0.14],
+        [s * 0.262, 0.47, 0.28],
+        [s * 0.220, 0.56, 0.06],
       ], 32, 0.024, 10, false),
     ),
   ]);
@@ -252,12 +252,12 @@ function buildSneakerGeometries() {
     const mudBack: number[][] = [];
     for (let i = 0; i <= 10; i += 1) {
       const t = 0.60 + (i / 10) * 0.22;
-      mudBack.push(evalShellPoint(0.21, 0.62, t, s > 0 ? 0.24 : 0.76, 0.013));
+      mudBack.push(evalShellPoint(0.21, 0.62, t, s > 0 ? 0.24 : 0.76, 0.0165));
     }
     const mudToe: number[][] = [];
     for (let i = 0; i <= 6; i += 1) {
       const t = 0.855 + (i / 6) * 0.13;
-      mudToe.push(evalShellPoint(0.21, 1.0, t, s > 0 ? 0.172 : 0.828, 0.016));
+      mudToe.push(evalShellPoint(0.21, 1.0, t, s > 0 ? 0.172 : 0.828, 0.0195));
     }
     const stayFu = s > 0 ? 0.37 : 0.63;
     const heelFu = s > 0 ? 0.25 : 0.75;
@@ -265,14 +265,14 @@ function buildSneakerGeometries() {
       G.saddleStitchRun(mudBack, 18, 0.0028, 0.0044, [s, 0.4, 0]),
       G.saddleStitchRun(mudToe, 10, 0.0028, 0.0044, [s * 0.5, 0.3, 0.8]),
       G.saddleStitchRun([
-        evalShellPoint(0.242, 1.0, 0.30, stayFu, 0.020),
-        evalShellPoint(0.242, 1.0, 0.46, stayFu, 0.020),
-        evalShellPoint(0.242, 1.0, 0.66, s > 0 ? 0.35 : 0.65, 0.020),
+        evalShellPoint(0.242, 1.0, 0.30, stayFu, 0.023),
+        evalShellPoint(0.242, 1.0, 0.46, stayFu, 0.023),
+        evalShellPoint(0.242, 1.0, 0.66, s > 0 ? 0.35 : 0.65, 0.023),
       ], 24, 0.0028, 0.0044, [s * 0.8, 0.6, 0]),
       G.saddleStitchRun([
-        evalShellPoint(0.20, 1.0, 0.14, heelFu, 0.0145),
-        evalShellPoint(0.20, 1.0, 0.23, heelFu, 0.0145),
-        evalShellPoint(0.20, 1.0, 0.32, heelFu, 0.0145),
+        evalShellPoint(0.20, 1.0, 0.14, heelFu, 0.0135),
+        evalShellPoint(0.20, 1.0, 0.23, heelFu, 0.0135),
+        evalShellPoint(0.20, 1.0, 0.32, heelFu, 0.0135),
       ], 16, 0.0026, 0.0042, [s, 0.2, 0]),
     );
   }

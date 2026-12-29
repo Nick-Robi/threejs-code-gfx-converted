@@ -1,0 +1,20 @@
+{
+  "root_cause": "Studio status banner laid out a full-width truncated label before the right-to-left Dismiss button inside a horizontal container, causing long export paths to paint over Dismiss.",
+  "prevention": "Reserve the right-to-left Dismiss button and spacing before laying out the left-to-right truncated banner label in app.rs, and enforce non-overlapping bounding rectangles in theme_contrast.rs.",
+  "scope": "Audited status_banner rendering in product/crates/t2a-studio/src/app.rs. Fixed the 1 banner overlap defect.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-studio/src/app.rs",
+    "product/crates/t2a-studio/tests/theme_contrast.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/tests/theme_contrast.rs",
+    "command": "cargo test --locked --offline -p t2a-studio --test theme_contrast",
+    "failure": "Pre-fix Pass 4 Studio captures showed long export paths painting over Dismiss in the top status banner.",
+    "success": "Exit 0 across all 3 theme_contrast tests including status_banner_truncates_before_dismiss_without_overlap and visually verified Pass 4 Studio captures with clean truncation before Dismiss.",
+    "mutation": "Reverting to horizontal left-first layout causes b.right() + 4.0 <= d.left() to fail cleanly before restoring right-to-left reservation.",
+    "sha256": "c2e59e7ff2217d5e2c47f75656c9f96e942399eba2bfa7f8f28f68b782dc4592"
+  }
+}

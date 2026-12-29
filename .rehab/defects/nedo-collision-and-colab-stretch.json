@@ -1,0 +1,21 @@
+{
+  "root_cause": "Rust NeDO solver skipped pinned vertices, reported only final-frame penetration metrics, omitted triangle midpoint/inter-layer checks, and reapplied spring length constraints after collider projection; Colab PyTorch cloth sweep used under-damped Jacobi steps yielding 478% stretch error and static colliders.",
+  "prevention": "Measure all vertices including pins, edge midpoints, centroids, and layer clearances across every simulation step in nedo_solver.rs, enforce verified spring post-length clearance, and use 6-color race-free GPU XPBD Gauss-Seidel with sway-synced capsules, all-frame checks, <=2% stretch gating, and real GLB garment extraction in colab_nedo_and_turnaround_sweep.py.",
+  "scope": "Audited product/crates/t2a-geom/src/nedo_solver.rs and scripts/colab_nedo_and_turnaround_sweep.py across overlapping capsules, pinned-inside-body cases, and high-res 28,440-tri plus real exported GLB garment sweeps.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-geom/src/nedo_solver.rs",
+    "product/crates/t2a-geom/tests/nedo_solver.rs",
+    "scripts/colab_nedo_and_turnaround_sweep.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-geom/tests/nedo_solver.rs",
+    "command": "cargo test --locked --offline -p t2a-geom --test nedo_solver",
+    "failure": "Pre-fix nedo_solver missed pinned-inside-body and transient mid-step penetrations; Colab T4 28,440-tri sweep recorded 47 penetrations and 35.6 mm (478%) mean stretch error.",
+    "success": "Exit 0 across all 11 nedo_solver tests (adversarial pins, overlapping capsules, triangle midpoints, layer clearance, spring post-length clearance) plus live Colab T4 runs: 28,440-tri 120-frame sweep (0 penetrations, 1.20% stretch) and real Vanguard skirt GLB (1,408 verts, 0 penetrations, 0.205% stretch, Active assignments: 0).",
+    "mutation": "Removing pin penetration checks, mid-step tracking, or final spring clearance failed nedo_solver with exit 101 before restoring exit 0.",
+    "sha256": "75ccf2bf0ef803b878b1357ee36ac02d0bdbe977a10cf3bd840250d257af4620"
+  }
+}

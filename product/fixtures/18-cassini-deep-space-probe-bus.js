@@ -108,7 +108,7 @@ function buildAdapterAndPropulsion() {
   for (let q = 0; q < 4; q += 1) {
     const qa = (q / 4) * Math.PI * 2 + Math.PI * 0.25;
     const rx = Math.cos(qa) * 0.625, rz = Math.sin(qa) * 0.625;
-    truss.push(G.box(0.11, 0.09, 0.11, [rx, 1.38, rz], [0, -qa, 0]));
+    truss.push(G.box(0.14, 0.09, 0.11, [Math.cos(qa) * 0.610, 1.38, Math.sin(qa) * 0.610], [0, -qa, 0]));
     for (const dir of [[1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1]]) {
       bells.push(G.cyl(0.008, 0.024, 0.055, 14, [rx + dir[0] * 0.065, 1.38 + dir[1] * 0.06, rz + dir[2] * 0.065], [dir[2] * 1.57, 0, -dir[0] * 1.57]));
     }
@@ -125,7 +125,7 @@ function buildCrinkledKaptonBusAndPayloads() {
       const deca = 1 + Math.cos(ang * 12) * 0.018;
       const crinkle = (tileFbm2D(u3d, v3d, 12, 4, 501) - 0.5) * 0.042;
       const radScale = deca + crinkle;
-      return [x * radScale, y + 1.02, z * radScale];
+      return [x * radScale, y + 1.015, z * radScale];
     }),
     G.sculptGeometry(new THREE.CylinderGeometry(0.46, 0.56, 0.44, 60, 24), (x, y, z) => {
       const u3d = Math.atan2(z, x) / (Math.PI * 2) + 0.5;
@@ -183,8 +183,17 @@ function buildCrinkledKaptonBusAndPayloads() {
     const x1 = -0.54 - t1 * boomLen, y1 = 1.58 + t1 * 0.14;
     for (let e = 0; e < 3; e += 1) {
       const [ay, az] = corners[e], [by, bz] = corners[(e + 1) % 3];
-      trussExtra.push(G.tube([[x0, y0 + ay, az], [x0, y0 + by, bz]], 4, 0.007, 6, false));
-      if (b < bays) trussExtra.push(G.tube([[x0, y0 + ay, az], [x1, y1 + by, bz]], 4, 0.006, 6, false));
+      const lerp = (p, q, f) => p + (q - p) * f;
+      trussExtra.push(G.tube([
+        [x0, y0 + lerp(ay, by, 0.09), lerp(az, bz, 0.09)],
+        [x0, y0 + lerp(ay, by, 0.91), lerp(az, bz, 0.91)],
+      ], 4, 0.007, 6, false));
+      if (b < bays) {
+        trussExtra.push(G.tube([
+          [lerp(x0, x1, 0.10), lerp(y0 + ay, y1 + by, 0.10), lerp(az, bz, 0.10)],
+          [lerp(x0, x1, 0.90), lerp(y0 + ay, y1 + by, 0.90), lerp(az, bz, 0.90)],
+        ], 4, 0.006, 6, false));
+      }
     }
   }
   goldBus.push(G.box(0.14, 0.14, 0.14, [-0.54 - boomLen - 0.06, 1.72, 0]));

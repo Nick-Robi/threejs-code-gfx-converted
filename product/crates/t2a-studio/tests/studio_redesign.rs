@@ -17,9 +17,9 @@ use t2a_studio::headless_capture::{
     capture_studio_proof_views, render_state_snapshot_png, HeadlessCaptureConfig,
 };
 use t2a_studio::right_pane::EXPORT_TARGET_PRESETS;
-use t2a_studio::state::{StudioState, WorkbenchTab};
+use t2a_studio::state::{ConsoleDrawerTab, LeftActivityTab, StudioState, WorkbenchTab};
 use t2a_studio::syntax::{color_for_token, highlight_code_layout_job, SyntaxTokenKind};
-use t2a_studio::theme::apply_dcc_theme;
+use t2a_studio::theme::{apply_dcc_theme, ThemeGrade};
 use t2a_studio::top_bar::{evaluate_hardware_health, HealthLevel};
 use t2a_types::{Box3Bounds, EngineTarget, GpuAdapterInfo, GpuBackendKind, HostGpuProbeResult};
 
@@ -294,11 +294,51 @@ fn popover_click_outside_escape_and_narrow_1080x680_panels_succeed() {
         if let Ok(job_path) = std::env::var("T2A_STUDIO_AUDIT_JOB_DIR") {
             state.colab_modal.open = false;
             state.show_history = true;
+            state.left_activity = LeftActivityTab::History;
+            state.show_console_drawer = true;
+            state.console_tab = ConsoleDrawerTab::Telemetry;
             state.load_fixture("01-kitbash-turret");
             state.load_job_from_dir(std::path::Path::new(&job_path));
             state.active_tab = WorkbenchTab::OutputsRecipe;
             if let Ok(out_png) = render_state_snapshot_png(&mut state, 1440, 900, 1.0) {
                 let _ = fs::write(dir.join("outputs-real-job.png"), out_png);
+            }
+            state.show_history = false;
+            state.left_activity = LeftActivityTab::Code;
+            state.show_console_drawer = false;
+            state.status_banner = None;
+            state.active_tab = WorkbenchTab::Viewport3D;
+            if let Ok(narrow_png) = render_state_snapshot_png(&mut state, 1080, 680, 1.0) {
+                let _ = fs::write(dir.join("narrow-1080x680.png"), narrow_png);
+            }
+            state.command_palette_open = true;
+            state.command_palette_query = "preset".to_string();
+            if let Ok(pal_png) = render_state_snapshot_png(&mut state, 1440, 900, 1.0) {
+                let _ = fs::write(dir.join("command-palette.png"), pal_png);
+            }
+            state.command_palette_open = false;
+            state.show_settings_modal = true;
+            if let Ok(set_png) = render_state_snapshot_png(&mut state, 1440, 900, 1.0) {
+                let _ = fs::write(dir.join("settings-modal.png"), set_png);
+            }
+            state.show_settings_modal = false;
+            state.new_script_modal.open = true;
+            if let Ok(new_png) = render_state_snapshot_png(&mut state, 1440, 900, 1.0) {
+                let _ = fs::write(dir.join("new-script-modal.png"), new_png);
+            }
+            state.new_script_modal.open = false;
+            state.left_activity = LeftActivityTab::Fixtures;
+            state.code_dirty = true;
+            state.request_load_fixture("07-abyssal-sunken-galleon");
+            if let Ok(fix_png) = render_state_snapshot_png(&mut state, 1440, 900, 1.0) {
+                let _ = fs::write(dir.join("fixtures-confirm.png"), fix_png);
+            }
+            state.confirm_prompt = None;
+            state.code_dirty = false;
+            state.left_activity = LeftActivityTab::Code;
+            state.theme_grade = ThemeGrade::Dark;
+            if let Ok(dark_png) = render_state_snapshot_png(&mut state, 1440, 900, 1.0) {
+                let _ = fs::write(dir.join("dark-viewport.png"), dark_png);
             }
         }
     }

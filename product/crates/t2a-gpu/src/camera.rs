@@ -8,6 +8,8 @@ pub struct OrbitCamera {
     pub pitch: f32,
     pub distance: f32,
     pub fov_y_rad: f32,
+    pub orthographic: bool,
+    pub ortho_half_height: f32,
     pub near: f32,
     pub far: f32,
 }
@@ -20,6 +22,8 @@ impl Default for OrbitCamera {
             pitch: 0.35,
             distance: 3.0,
             fov_y_rad: 45.0_f32.to_radians(),
+            orthographic: false,
+            ortho_half_height: 0.0,
             near: 0.02,
             far: 200.0,
         }
@@ -76,6 +80,10 @@ impl OrbitCamera {
         if !factor.is_finite() || factor <= 0.0 {
             return;
         }
+        if self.orthographic && self.ortho_half_height > 0.0 {
+            self.ortho_half_height = (self.ortho_half_height * factor).clamp(1e-5, 5000.0);
+            return;
+        }
         self.distance = (self.distance * factor).clamp(0.05, 5000.0);
         self.near = (self.distance * 0.005).clamp(0.002, 1.0);
         self.far = (self.distance * 50.0).max(self.near + 100.0);
@@ -108,18 +116,58 @@ impl OrbitCamera {
     }
 
     pub fn projection_matrix(&self, aspect: f32) -> Mat4 {
-        let h = 1.0 / (0.5 * self.fov_y_rad).tan();
-        let w = h / aspect.max(1e-4);
-        let r = self.far / (self.near - self.far);
-        Mat4::from_cols(
-            Vec4::new(w, 0.0, 0.0, 0.0),
-            Vec4::new(0.0, h, 0.0, 0.0),
-            Vec4::new(0.0, 0.0, r, -1.0),
-            Vec4::new(0.0, 0.0, r * self.near, 0.0),
-        )
+        let aspect = aspect.max(1e-4);
+        if self.orthographic {
+            let half_h = if self.ortho_half_height > 0.0 {
+                self.ortho_half_height
+            } else {
+                (self.distance * (0.5 * self.fov_y_rad).tan()).max(1e-5)
+            };
+            let half_w = half_h * aspect;
+            let depth = 1. / (self.near - self.far);
+            Mat4::from_cols(
+                Vec4::X / half_w, Vec4::Y / half_h, Vec4::Z * depth,
+                Vec4::new(0., 0., self.near * depth, 1.),
+            )
+        } else {
+            let h = 1. / (0.5 * self.fov_y_rad).tan();
+            let r = self.far / (self.near - self.far);
+            Mat4::from_cols(
+                Vec4::X * (h / aspect), Vec4::Y * h,
+                Vec4::new(0., 0., r, -1.), Vec4::Z * (r * self.near),
+            )
+        }
     }
 
     pub fn view_proj(&self, aspect: f32) -> Mat4 {
         self.projection_matrix(aspect) * self.view_matrix()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn orthographic_pixel_scale_is_isotropic_and_depth_independent() {
+        let mut cam = OrbitCamera {
+            orthographic: true, ortho_half_height: 2., near: 0.1, far: 100.,
+            pitch: 0., yaw: 0., target: [0.; 3], ..Default::default()
+        };
+        for height in [2., 0.] {
+            cam.ortho_half_height = height;
+            let matrix = cam.view_proj(2.);
+            let width = |z| {
+                let p = |v| matrix.project_point3(Vec3::new(0., 0., z) + v);
+                let delta = p(Vec3::X + Vec3::Y) - p(Vec3::ZERO);
+                assert!((delta.x * 400. - delta.y * 200.).abs() < 1e-5);
+                delta.x * 400.
+            };
+            assert!((width(0.) - width(-50.)).abs() < 1e-5);
+            if height > 0. { assert!((width(0.) - 100.).abs() < 1e-5); }
+            let projection = cam.projection_matrix(2.);
+            let depth = |d| projection.project_point3(Vec3::NEG_Z * d).z;
+            assert!(depth(cam.near).abs() < 1e-6 && (depth(cam.far) - 1.).abs() < 1e-6);
+        }
     }
 }

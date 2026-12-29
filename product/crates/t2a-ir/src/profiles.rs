@@ -79,6 +79,8 @@ pub const PINNED_VENDOR_SPECIFIERS: &[&str] = &[
     "three/addons/curves/CurveExtras.js",
     "three/examples/jsm/modifiers/SimplifyModifier.js",
     "three/addons/modifiers/SimplifyModifier.js",
+    "three/examples/jsm/libs/meshopt_decoder.module.js",
+    "three/addons/libs/meshopt_decoder.module.js",
 ];
 
 pub fn is_pinned_vendor_specifier(specifier: &str) -> bool {

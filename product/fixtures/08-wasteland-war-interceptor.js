@@ -95,7 +95,7 @@ function buildChassisAndCage() {
   for (const [y, z, w] of [[0.38, -1.68, 0.96], [0.38, -0.72, 0.98], [0.38, 0.15, 0.98], [0.38, 0.88, 0.96], [0.42, 1.62, 0.92], [1.44, 0.22, 0.94], [1.44, -0.72, 0.94], [0.92, -1.72, 1.08], [0.84, 0.78, 1.12]]) {
     cage.push(pipeCurve([pt3(-w * 0.5, y, z), pt3(0, y + 0.015, z), pt3(w * 0.5, y, z)], 10, 0.028, 8));
   }
-  cage.push(pipeCurve([pt3(-0.46, 1.42, -0.72), pt3(0.46, 0.82, -1.68)], 14, 0.024, 8), pipeCurve([pt3(0.46, 1.42, -0.72), pt3(-0.46, 0.82, -1.68)], 14, 0.024, 8), slab(0.96, 0.04, 2.72, [0, 0.335, -0.2]), slab(0.86, 0.04, 0.62, [0, 0.48, 1.88], [-0.46, 0, 0]));
+  cage.push(pipeCurve([pt3(-0.46, 1.42, -0.72), pt3(0.46, 0.82, -1.68)], 14, 0.024, 8), pipeCurve([pt3(0.46, 1.42, -0.72), pt3(-0.46, 0.82, -1.68)], 14, 0.024, 8), slab(0.90, 0.04, 2.72, [0, 0.330, -0.2]), slab(0.86, 0.04, 0.62, [0, 0.48, 1.88], [-0.46, 0, 0]));
   for (const sx of [-0.24, 0.24]) trim.push(slab(0.36, 0.08, 0.42, [sx, 0.46, -0.18]), slab(0.36, 0.54, 0.08, [sx, 0.76, -0.44], [-0.26, 0, 0]), slab(0.06, 0.44, 0.16, [sx - 0.18, 0.7, -0.36], [-0.24, 0, 0.1]), slab(0.06, 0.44, 0.16, [sx + 0.18, 0.7, -0.36], [-0.24, 0, -0.1]));
   trim.push(slab(0.98, 0.16, 0.24, [0, 0.88, 0.58], [0.22, 0, 0]), new THREE.TorusGeometry(0.145, 0.018, 10, 22).rotateX(0.32).translate(-0.24, 0.94, 0.34), pipeCurve([pt3(-0.24, 0.86, 0.62), pt3(-0.24, 0.94, 0.34)], 8, 0.02, 8), pipeCurve([pt3(0, 0.34, 0.12), pt3(0.02, 0.76, 0.08)], 8, 0.014, 8));
   return { cageGeo: combineGeos(cage), interiorGeo: combineGeos(trim) };
@@ -141,13 +141,13 @@ function buildSuperchargedV8(mats) {
   ];
   const chParts = [
     extrudePoly([[-0.22, -0.09], [0.22, -0.09], [0.26, 0.08], [-0.26, 0.08]], 0.42, 0.018, 2).translate(0, 1.24, 1.0),
-    slab(0.46, 0.04, 0.46, [0, 1.12, 1.18]),
+    slab(0.46, 0.04, 0.46, [0, 1.114, 1.18]),
     ...[-0.14, 0, 0.14].map((bx) => new THREE.TorusGeometry(0.062, 0.014, 10, 20).translate(bx, 1.24, 1.44)),
   ];
   const exParts = [];
   for (const s of [-1, 1]) {
     alParts.push(slab(0.18, 0.16, 0.68, [s * 0.26, 0.76, 1.16], [0, 0, s * -0.72]));
-    for (let c = 0; c < 4; c += 1) exParts.push(pipeCurve([pt3(s * 0.3, 0.74, 0.92 + c * 0.16), pt3(s * 0.58, 0.78, 0.88 + c * 0.16), pt3(s * 0.695, 0.62, 0.78 + c * 0.12), pt3(s * (0.705 + c * 0.004), 0.45 + (c % 2) * 0.11, 0.66 - c * 0.05)], 18, 0.025, 9));
+    for (let c = 0; c < 4; c += 1) exParts.push(pipeCurve([pt3(s * 0.3, 0.74, 0.92 + c * 0.16), pt3(s * 0.58, 0.845, 0.88 + c * 0.16), pt3(s * 0.725, 0.62, 0.78 + c * 0.12), pt3(s * (0.705 + c * 0.004), 0.45 + (c % 2) * 0.11, 0.66 - c * 0.05)], 18, 0.025, 9));
     exParts.push(
       pipeCurve([pt3(s * 0.76, 0.44, 0.74), pt3(s * 0.795, 0.435, -0.25), pt3(s * 0.815, 0.475, -1.24), pt3(s * 0.935, 0.535, -1.42)], 24, 0.046, 12),
       pipeCurve([pt3(s * 0.70, 0.58, 0.66), pt3(s * 0.745, 0.555, -0.28), pt3(s * 0.77, 0.59, -1.22), pt3(s * 0.89, 0.65, -1.38)], 24, 0.040, 12),
@@ -199,7 +199,7 @@ function buildOffroadWheel([name, side, zPos, xHub, yHub, tireR, tireW], mats, t
   const [dummy, tint] = [new THREE.Object3D(), new THREE.Color()];
   for (let row = 0; row < 3; row += 1) for (let k = 0; k < 24; k += 1) {
     const [idx, ang] = [row * 24 + k, (k / 24) * Math.PI * 2 + row * 0.13];
-    dummy.position.set((row - 1) * hw * 0.58, Math.cos(ang) * (rC - 0.004), Math.sin(ang) * (rC - 0.004));
+    dummy.position.set((row - 1) * hw * 0.58, Math.cos(ang) * (rC - 0.008), Math.sin(ang) * (rC - 0.008));
     dummy.rotation.set(ang, row === 1 ? 0.24 : (row === 0 ? -0.34 : 0.34), 0);
     dummy.scale.set(row === 1 ? 1.15 : 0.92, 1, 1);
     dummy.updateMatrix();

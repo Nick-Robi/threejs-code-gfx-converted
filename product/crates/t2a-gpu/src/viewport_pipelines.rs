@@ -5,7 +5,7 @@ use wgpu::util::DeviceExt;
 use crate::glb_loader::{CpuTexture, LoadedMaterial, MeshVertex};
 use crate::skeleton_overlay::OverlayVertex;
 
-const PBR_WGSL: &str = include_str!("shaders/pbr_viewport.wgsl");
+const PBR_WGSL: &str = concat!(include_str!("shaders/pbr_viewport.wgsl"), include_str!("shaders/viewport_lighting.wgsl"));
 const OVERLAY_WGSL: &str = include_str!("shaders/overlay.wgsl");
 
 #[repr(C)]
@@ -15,6 +15,8 @@ pub struct SceneUniform {
     pub camera_pos: [f32; 4],
     pub flags: [u32; 4],
     pub overlay_params: [f32; 4],
+    pub shading_params: [f32; 4],
+    pub ortho_view: [f32; 4],
 }
 
 #[repr(C)]
@@ -25,12 +27,15 @@ pub struct MaterialUniform {
     pub pbr_params: [f32; 4],
     pub optical_params: [f32; 4],
     pub mat_flags: [u32; 4],
+    pub shade_toony: [f32; 4],
+    pub outline_color_width: [f32; 4],
 }
 
 pub struct GpuMaterial {
     pub bind_group: wgpu::BindGroup,
     pub alpha_mode: MaterialAlphaMode,
     pub double_sided: bool,
+    pub outline_width_m: f32,
 }
 
 pub struct ViewportPipelines {
@@ -42,6 +47,7 @@ pub struct ViewportPipelines {
     pub default_linear_white: wgpu::TextureView,
     pub default_flat_normal: wgpu::TextureView,
     pub opaque_pipe: wgpu::RenderPipeline,
+    pub outline_pipe: wgpu::RenderPipeline,
     pub double_sided_pipe: wgpu::RenderPipeline,
     pub blend_pipe: wgpu::RenderPipeline,
     pub wireframe_pipe: Option<wgpu::RenderPipeline>,
@@ -136,14 +142,17 @@ fn make_pbr_pipeline(
     color_format: wgpu::TextureFormat,
     spec: PbrPipeSpec,
 ) -> wgpu::RenderPipeline {
+    let outline = spec.cull_mode == Some(wgpu::Face::Front);
+    let mesh = [Some(MeshVertex::layout())];
+    let hull = [Some(MeshVertex::layout()), Some(crate::hull_normals::HullNormals::layout())];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("t2a-vp-pbr-pipe"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module,
-            entry_point: Some("vs_main"),
+            entry_point: Some(if outline { "vs_outline" } else { "vs_main" }),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[Some(MeshVertex::layout())],
+            buffers: if outline { &hull } else { &mesh },
         },
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
@@ -156,7 +165,7 @@ fn make_pbr_pipeline(
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module,
-            entry_point: Some("fs_main"),
+            entry_point: Some(if outline { "fs_outline" } else { "fs_main" }),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: color_format,
@@ -225,7 +234,7 @@ impl ViewportPipelines {
         let mat_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("t2a-vp-mat-bgl"),
             entries: &[
-                uniform_bgl_entry(0, wgpu::ShaderStages::FRAGMENT),
+                uniform_bgl_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -305,6 +314,10 @@ impl ViewportPipelines {
             default_linear_white: make_1x1(device, queue, "t2a-vp-wl", [255; 4], wgpu::TextureFormat::Rgba8Unorm),
             default_flat_normal: make_1x1(device, queue, "t2a-vp-nf", [128, 128, 255, 255], wgpu::TextureFormat::Rgba8Unorm),
             opaque_pipe,
+            outline_pipe: make_pbr_pipeline(device, &pbr_layout, &pbr_mod, color_format, PbrPipeSpec {
+                cull_mode: Some(wgpu::Face::Front), blend: None, depth_write: true,
+                polygon_mode: wgpu::PolygonMode::Fill,
+            }),
             double_sided_pipe,
             blend_pipe,
             wireframe_pipe,
@@ -331,8 +344,10 @@ impl ViewportPipelines {
                 base_color_factor: mat.base_color_factor,
                 emissive_factor_strength: [mat.emissive_factor[0], mat.emissive_factor[1], mat.emissive_factor[2], mat.emissive_strength],
                 pbr_params: [mat.metallic_factor, mat.roughness_factor, mat.normal_scale, mat.occlusion_strength],
-                optical_params: [mat.ior, mat.alpha_cutoff, 0.0, 0.0],
-                mat_flags: [alpha_code, u32::from(mat.unlit), u32::from(mat.normal_tex.is_some()), 0],
+                optical_params: [mat.ior, mat.alpha_cutoff, mat.shading_shift, 0.0],
+                shade_toony: glam::Vec3::from(mat.shade_color.unwrap_or_default()).extend(mat.shading_toony).to_array(),
+                outline_color_width: glam::Vec3::from(mat.outline_color).extend(mat.outline_width_m).to_array(),
+                mat_flags: [alpha_code, u32::from(mat.unlit), u32::from(mat.normal_tex.is_some()), u32::from(mat.shade_color.is_some())],
             }),
             usage: wgpu::BufferUsages::UNIFORM,
         });
@@ -348,6 +363,6 @@ impl ViewportPipelines {
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(emit_v.as_ref().unwrap_or(&self.default_white_srgb)) },
             ],
         });
-        GpuMaterial { bind_group, alpha_mode: mat.alpha_mode, double_sided: mat.double_sided }
+        GpuMaterial { bind_group, alpha_mode: mat.alpha_mode, double_sided: mat.double_sided, outline_width_m: mat.outline_width_m }
     }
 }

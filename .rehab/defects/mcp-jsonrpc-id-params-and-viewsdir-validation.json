@@ -1,0 +1,20 @@
+{
+  "root_cause": "parse_strict_jsonrpc accepted boolean/array/object JSON-RPC id and explicit null params, and tool_render_turnaround only validated viewsDir when outputPng was also present.",
+  "prevention": "Enforce strict JSON-RPC 2.0 id (string/number/null) and params (object/array) type validation returning -32600, and run validate_turnaround_views_dir whenever viewsDir is supplied regardless of outputPng.",
+  "scope": "Audited JSON-RPC framing and turnaround MCP tool handling in product/crates/t2a-server/src/mcp_stdio.rs and tests/mcp_server.rs.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-server/src/mcp_stdio.rs",
+    "product/crates/t2a-server/tests/mcp_server.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-server/tests/mcp_server.rs",
+    "command": "cargo test --locked --offline -p t2a-server --test mcp_server",
+    "failure": "Release binary returned success for boolean/array/object id and null params on ping, and returned isError=false for missing/empty viewsDir when outputPng was omitted.",
+    "success": "Exit 0; invalid id/params return -32600 with proper id handling and nonexistent/empty viewsDir returns isError=true both with and without outputPng.",
+    "mutation": "Relaxing id or params type guards or skipping viewsDir validation without outputPng fails mcp_server assertions cleanly.",
+    "sha256": "995a6296eb98b2861d074b8ceee4a5816e28460552a98d1a5b6e1cbec40baff3"
+  }
+}

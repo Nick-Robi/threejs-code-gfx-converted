@@ -1,0 +1,196 @@
+{
+  "scope": "D2 selected FBX prefab creation and reload, Unity 6000.3.29f1",
+  "verdict": "PASS",
+  "combined_pipeline": "HOLD",
+  "base": "3c3e3a9790b59abf8c10f94543973804a1f5dc8e",
+  "delivery": "Copy the reviewed importer and Editor~/Three2AssetPrefab.cs to Assets/Editor once per project. For each additional pack import only the FBX and PNG texture folder. Use Assets/Three2Asset/Create Prefab from Selected FBX.",
+  "verification": "The batch checker uses repository sources, invokes the selection handler and then the registered menu, checks the first prefab's bytes and reimports the second. The CLI requires prefab files and reload evidence. The legacy Python import-only API accepts older reports.",
+  "command_template": "python -B product/workers/unity/verify_import.py --input {input} --kind {kind} --out out/d2-verify-{case}-03",
+  "checks": [
+    {
+      "command": "python -B -m unittest discover -s product/workers/unity/tests",
+      "exit_code": 0,
+      "passed": 19
+    },
+    {
+      "command": "cargo test --locked --offline -p t2a-export",
+      "exit_code": 0,
+      "passed": 22,
+      "notes": "Includes deterministic ZIP delivery from two independent exports. Existing test helpers emitted dead-code warnings."
+    },
+    {
+      "command": "node scripts/comment_rules.ts --strict product/crates/t2a-export/src/engine_scripts.rs product/workers/unity/Editor/Three2AssetPrefab.cs product/workers/unity/Editor/Three2AssetCheck.cs product/workers/unity/verify_import.py product/workers/unity/tests/test_prefab.py product/evidence/deliverables/prompt-to-playable/editor.json",
+      "exit_code": 0
+    },
+    {
+      "command": "python -B scripts/check_repository.py",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/verify_changes.py",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/verify_changes.py --fix",
+      "exit_code": 0,
+      "notes": "Shared checkout. First run exited 1 for missing defect evidence. Later run passed with parallel design defect records. No D2 defect record in this feature lane."
+    },
+    {
+      "mutation": "Replaced verify_prefab with a no-op in memory for test_new_prefab_must_exist_on_disk. The test detected the false PASS.",
+      "exit_code": 1,
+      "expected_exit_code": 1
+    }
+  ],
+  "verified_sources_sha256_lf": {
+    "product/crates/t2a-export/src/engine_scripts.rs": "afff32415774cda3f4d0851f9949c2e3a1b0edca61381968c0aa407fcff10a41",
+    "product/workers/unity/Editor/Three2AssetPrefab.cs": "1ebcafd2b731bd4f68391fc81feababa9b09f88874cba97052229a1e44ae28f4",
+    "product/workers/unity/Editor/Three2AssetCheck.cs": "f2b93780e20c9f0f2065af8262928de1c08ad34c5b0c6b3666d3e297539c257d",
+    "product/workers/unity/verify_import.py": "ad2f09d519a560d3bdcbc562c20bfe498755c24e97b7d6810cd446e00d4c7d66",
+    "product/workers/unity/tests/test_prefab.py": "8a4c9c641a24ced90aec6d924afce3da60f615b9ca3c3721b838a564696cd984"
+  },
+  "unity": [
+    {
+      "case": "explorer",
+      "input": "out/prompt-to-playable/pass1/explorer-job/presets/unity/asset_unity.fbx",
+      "report": "out/d2-verify-explorer-03/report.json",
+      "exit_code": 0,
+      "status": "PASS",
+      "staged_fbx_sha256": "abce27c9eeba602729c910a0d447bfe6c01558c0f87dbdcb208f67a99481b481",
+      "kind": "character",
+      "version": "6000.3.29f1",
+      "prefabReloaded": true,
+      "originalPreserved": true,
+      "isolated": true,
+      "prefabPath": "Assets/Bundle/asset_unity 1.prefab",
+      "triangles": 27336,
+      "bindings": 32,
+      "avatarPath": "Assets/Bundle/asset_unity 1.asset",
+      "weightedVertices": 25958,
+      "bentVertices": 1885,
+      "maxRestErrorMetres": 5.266248308544164e-7,
+      "bones": 17
+    },
+    {
+      "case": "pilot",
+      "input": "out/prompt-to-playable/pass1/pilot-job/presets/unity/asset_unity.fbx",
+      "report": "out/d2-verify-pilot-03/report.json",
+      "exit_code": 0,
+      "status": "PASS",
+      "staged_fbx_sha256": "5ad665a1ed2eebe17ad58259f1a0d9f9f020a2adb10d65d379a7341e0d982a54",
+      "kind": "character",
+      "version": "6000.3.29f1",
+      "prefabReloaded": true,
+      "originalPreserved": true,
+      "isolated": true,
+      "prefabPath": "Assets/Bundle/asset_unity 1.prefab",
+      "triangles": 21928,
+      "bindings": 32,
+      "avatarPath": "Assets/Bundle/asset_unity 1.asset",
+      "weightedVertices": 19940,
+      "bentVertices": 1921,
+      "maxRestErrorMetres": 3.2680793538020225e-7,
+      "bones": 17
+    },
+    {
+      "case": "prop",
+      "input": "out/prompt-to-playable/pass1/prop-job/presets/unity/asset_unity.fbx",
+      "report": "out/d2-verify-prop-03/report.json",
+      "exit_code": 0,
+      "status": "PASS",
+      "staged_fbx_sha256": "259186dc85f2cbba7d62e8ef77c4b7954644e75f3bb247fc86994c2db70e550c",
+      "kind": "prop",
+      "version": "6000.3.29f1",
+      "prefabReloaded": true,
+      "originalPreserved": true,
+      "isolated": true,
+      "prefabPath": "Assets/Bundle/asset_unity 1.prefab",
+      "triangles": 7096,
+      "bindings": 28,
+      "bodyHit": true
+    },
+    {
+      "case": "vehicle",
+      "input": "out/b4-inputs-01/vehicle/unity/asset_unity.fbx",
+      "report": "out/d2-verify-vehicle-03/report.json",
+      "exit_code": 0,
+      "status": "PASS",
+      "staged_fbx_sha256": "7b83091edd7c5924221d0d58cc9340b26923df32a77e5f7ed1ac7d414c71cb83",
+      "kind": "vehicle",
+      "version": "6000.3.29f1",
+      "prefabReloaded": true,
+      "originalPreserved": true,
+      "isolated": true,
+      "prefabPath": "Assets/Bundle/asset_unity 1.prefab",
+      "triangles": 108,
+      "bindings": 4,
+      "bodyHit": true,
+      "wheelsMoved": 4
+    },
+    {
+      "case": "room",
+      "input": "out/b4-inputs-01/environment/unity/asset_unity.fbx",
+      "report": "out/d2-verify-room-03/report.json",
+      "exit_code": 0,
+      "status": "PASS",
+      "staged_fbx_sha256": "e362b9726b312a046173a2dc95dd575287cea70c5708e9398fadcd77521e6f47",
+      "kind": "environment",
+      "version": "6000.3.29f1",
+      "prefabReloaded": true,
+      "originalPreserved": true,
+      "isolated": true,
+      "prefabPath": "Assets/Bundle/asset_unity 1.prefab",
+      "triangles": 24,
+      "bindings": 4,
+      "floorHits": 3,
+      "doors": 1
+    },
+    {
+      "case": "negative",
+      "input": "out/b4-inputs-01/vehicle/unity/asset_unity.fbx",
+      "report": "out/d2-verify-negative-03/report.json",
+      "exit_code": 1,
+      "status": "FAIL",
+      "staged_fbx_sha256": "31c201102004bbe17ab71c4e4612c74266ef133b4ef0325ed34d054728ba00e2",
+      "kind": "vehicle",
+      "version": "6000.3.29f1",
+      "prefabReloaded": false,
+      "isolated": true,
+      "error": "expected one T2A_Part_Wheel_FL, found 0",
+      "mutation": "Replaced T2A_Part_Wheel_FL with T2A_Part_Spare_FL only in the staged disposable FBX. Original export unchanged."
+    },
+    {
+      "case": "multi",
+      "input": "out/prompt-to-playable/pass1/explorer-job/presets/unity/asset_unity.fbx",
+      "report": "out/d2-verify-multi-03/report.json",
+      "exit_code": 0,
+      "status": "PASS",
+      "staged_fbx_sha256": "abce27c9eeba602729c910a0d447bfe6c01558c0f87dbdcb208f67a99481b481",
+      "kind": "character",
+      "version": "6000.3.29f1",
+      "prefabReloaded": true,
+      "originalPreserved": true,
+      "isolated": true,
+      "prefabPath": "Assets/Bundle/asset_unity 1.prefab",
+      "triangles": 27336,
+      "bindings": 32,
+      "avatarPath": "Assets/Bundle/asset_unity 1.asset",
+      "weightedVertices": 25958,
+      "bentVertices": 1885,
+      "maxRestErrorMetres": 5.266248308544164e-7,
+      "bones": 17,
+      "also_staged": "Added only the backpack FBX and validated PNGs under Assets/Backpack. One installed menu, no prefab written in that unselected pack."
+    }
+  ],
+  "exceptions": [
+    {
+      "case": "pass1 vehicle before moving-part preservation",
+      "report": "out/d2-verify-vehicle-02/report.json",
+      "exit_code": 1,
+      "observation": "Empty or nested wheel T2A_Part_Wheel_FL. All four wheel nodes in the pass1 canonical GLB have zero descendant meshes. All eight meshes are static material groups. The menu cannot restore merged geometry."
+    },
+    {
+      "scope": "Combined release verification",
+      "observation": "Vehicle and environment successes use B4 test exports. Retest newly generated production car and room after the moving-part changes land. Legacy pass1 room lacks a door marker."
+    }
+  ]
+}

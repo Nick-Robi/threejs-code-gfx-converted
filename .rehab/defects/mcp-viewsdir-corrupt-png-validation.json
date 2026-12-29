@@ -1,0 +1,23 @@
+{
+  "root_cause": "validate_turnaround_views_dir in mcp_stdio.rs checked only byte length >= 33 and the 8-byte PNG signature without decoding PNG image data, allowing corrupt 33-byte fake-header cardinal files to pass t2a_render_turnaround when outputPng was omitted.",
+  "prevention": "Export decode_and_validate_png from t2a-runtime to perform full PNG bitstream decoding and non-zero dimension checks, and invoke it in validate_turnaround_views_dir before returning for both outputPng and spec-only requests.",
+  "scope": "Audited turnaround viewsDir validation in product/crates/t2a-server/src/mcp_stdio.rs and PNG decoding helpers in product/crates/t2a-runtime/src/flagship_pipeline.rs.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-runtime/src/flagship_pipeline.rs",
+    "product/crates/t2a-runtime/src/lib.rs",
+    "product/crates/t2a-server/src/mcp_stdio.rs",
+    "product/crates/t2a-server/tests/mcp_server.rs",
+    "product/crates/t2a-cli/tests/flagship_cli.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-cli/tests/flagship_cli.rs",
+    "command": "cargo test --locked --offline -p t2a-cli --test flagship_cli",
+    "failure": "Four 33-byte files containing the PNG magic header plus 25 zero bytes passed t2a_render_turnaround with isError: false when outputPng was omitted.",
+    "success": "Exit 0 (6/6 tests); corrupt 33-byte fake-header PNGs fail with isError: true both with and without outputPng, while genuine PNG cardinal views succeed in both modes.",
+    "mutation": "Reverting validate_turnaround_views_dir to signature-only checks caused the corrupt-viewsDir-without-outputPng test to observe isError: false instead of true.",
+    "sha256": "2c35a095cfc9dad526b3a69ee1f1bb55bbdff058fc38a824bad0ecba0906819d"
+  }
+}

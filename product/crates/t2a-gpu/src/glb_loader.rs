@@ -1,4 +1,6 @@
-use std::path::Path;
+use std::{collections::{BTreeMap, BTreeSet}, path::Path, sync::Arc};
+use crate::scene_pose::{PrimitiveSkin, ScenePose};
+use gltf::{Document, Node};
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
@@ -50,6 +52,12 @@ pub struct LoadedMaterial {
     pub alpha_cutoff: f32,
     pub double_sided: bool,
     pub unlit: bool,
+    pub shade_color: Option<[f32; 3]>,
+    pub shading_toony: f32,
+    pub shading_shift: f32,
+    pub outline_width_m: f32,
+    pub outline_color: [f32; 3],
+    pub scene_pose: Option<Arc<ScenePose>>,
     pub base_color_tex: Option<CpuTexture>,
     pub normal_tex: Option<CpuTexture>,
     pub orm_tex: Option<CpuTexture>,
@@ -72,6 +80,12 @@ impl Default for LoadedMaterial {
             alpha_cutoff: 0.5,
             double_sided: false,
             unlit: false,
+            shade_color: None,
+            shading_toony: 0.92,
+            shading_shift: -0.04,
+            outline_width_m: 0.,
+            outline_color: [0.015, 0.008, 0.021],
+            scene_pose: None,
             base_color_tex: None,
             normal_tex: None,
             orm_tex: None,
@@ -92,6 +106,40 @@ pub struct LoadedGlbScene {
     pub primitives: Vec<LoadedPrimitive>,
     pub materials: Vec<LoadedMaterial>,
     pub bounds: Box3Bounds,
+}
+
+impl Default for LoadedGlbScene {
+    fn default() -> Self {
+        Self {
+            primitives: Vec::new(), materials: Vec::new(),
+            bounds: Box3Bounds { min: [-0.5, 0.0, -0.5], max: [0.5, 1.0, 0.5] },
+        }
+    }
+}
+
+fn mtoon_material(mat: &gltf::Material<'_>) -> LoadedMaterial {
+    use gltf::json::{deserialize::from_str, Value};
+    let mut out = LoadedMaterial::default();
+    let extras = mat.extras().as_ref().and_then(|raw| from_str::<Value>(raw.get()).ok());
+    let Some(profile) = mat.extension_value("VRMC_materials_mtoon")
+        .or_else(|| extras.as_ref()?.get("vrmMtoon"))
+        .or_else(|| extras.as_ref()?.get("t2aMtoon"))
+    else { return out; };
+    let number = |v: &Value| v.as_f64().map(|n| n as f32).filter(|n| n.is_finite());
+    let get = |key: &str| profile.get(format!("{key}Factor")).or_else(|| profile.get(key));
+    let rgb = |key| {
+        let c = get(key)?.as_array()?;
+        Some([number(c.first()?)?, number(c.get(1)?)?, number(c.get(2)?)?].map(|v| v.clamp(0., 1.)))
+    };
+    out.shade_color = rgb("shadeColor");
+    out.shading_toony = get("shadingToony").and_then(number).unwrap_or(out.shading_toony).clamp(0., 1.);
+    out.shading_shift = get("shadingShift").and_then(number).unwrap_or(out.shading_shift).clamp(-1., 1.);
+    if matches!(profile["outlineWidthMode"].as_str(), None | Some("worldCoordinates")) {
+        out.outline_width_m = get("outlineWidth").or_else(|| profile.get("outlineWidthM"))
+            .and_then(number).unwrap_or(0.).max(0.);
+    }
+    out.outline_color = rgb("outlineColor").unwrap_or(out.outline_color);
+    out
 }
 
 fn fallback_tangent(n: Vec3) -> Vec4 {
@@ -125,13 +173,13 @@ fn compute_missing_normals(positions: &[Vec3], indices: &[u32]) -> Vec<Vec3> {
 
 fn extract_node_primitives(
     node: &gltf::Node<'_>,
-    parent_world: Mat4,
+    world: Mat4,
     buffers: &[gltf::buffer::Data],
     out: &mut Vec<LoadedPrimitive>,
+    pose: &mut ScenePose,
     bmin: &mut Vec3,
     bmax: &mut Vec3,
 ) {
-    let world = parent_world * Mat4::from_cols_array_2d(&node.transform().matrix());
     let linear3 = Mat3::from_mat4(world);
     let det = linear3.determinant();
     let normal_mat = if det.abs() > 1e-12 {
@@ -143,9 +191,7 @@ fn extract_node_primitives(
 
     if let Some(mesh) = node.mesh() {
         for prim in mesh.primitives() {
-            if prim.mode() != gltf::mesh::Mode::Triangles {
-                continue;
-            }
+            if prim.mode() != gltf::mesh::Mode::Triangles { continue; }
             let reader = prim.reader(|buf| Some(&buffers[buf.index()]));
             let Some(pos_iter) = reader.read_positions() else {
                 continue;
@@ -209,16 +255,19 @@ fn extract_node_primitives(
                 });
             }
 
+            if let (Some(skin), Some(joints), Some(weights)) = (node.skin(), reader.read_joints(0), reader.read_weights(0)) {
+                pose.primitive_skins.insert(out.len(), PrimitiveSkin {
+                    joint_names: skin.joints().map(|j| j.name().unwrap_or_default().to_owned()).collect(),
+                    joints: joints.into_u16().collect(),
+                    weights: weights.into_f32().collect(),
+                });
+            }
             out.push(LoadedPrimitive {
                 vertices,
                 indices,
                 material_index: prim.material().index().map(|idx| idx + 1).unwrap_or(0),
             });
         }
-    }
-
-    for child in node.children() {
-        extract_node_primitives(&child, world, buffers, out, bmin, bmax);
     }
 }
 
@@ -229,6 +278,7 @@ pub fn load_glb_bytes(bytes: &[u8]) -> T2aResult<LoadedGlbScene> {
     let tex_for = |idx: usize| cpu_images.get(idx).cloned();
 
     let mut materials = Vec::with_capacity(doc.materials().len() + 1);
+    let (nodes, mut pose) = posed_nodes(&doc);
     materials.push(LoadedMaterial::default());
     for mat in doc.materials() {
         let pbr = mat.pbr_metallic_roughness();
@@ -259,22 +309,22 @@ pub fn load_glb_bytes(bytes: &[u8]) -> T2aResult<LoadedGlbScene> {
             normal_tex: normal_info.and_then(|i| tex_for(i.texture().source().index())),
             orm_tex: combine_orm_textures(mr_tex.as_ref(), occ_tex.as_ref()),
             emissive_tex: mat.emissive_texture().and_then(|i| tex_for(i.texture().source().index())),
+            ..mtoon_material(&mat)
         });
     }
 
     let mut primitives = Vec::new();
     let mut bmin = Vec3::splat(f32::INFINITY);
     let mut bmax = Vec3::splat(f32::NEG_INFINITY);
-    if let Some(scene) = doc.default_scene().or_else(|| doc.scenes().next()) {
-        for node in scene.nodes() {
-            extract_node_primitives(&node, Mat4::IDENTITY, &buffers, &mut primitives, &mut bmin, &mut bmax);
-        }
+    for (node, world) in nodes {
+        extract_node_primitives(&node, world, &buffers, &mut primitives, &mut pose, &mut bmin, &mut bmax);
     }
 
+    materials[0].scene_pose = Some(Arc::new(pose));
     let bounds = if bmin.is_finite() && bmax.is_finite() && bmin.x <= bmax.x {
         Box3Bounds { min: bmin.to_array(), max: bmax.to_array() }
     } else {
-        Box3Bounds { min: [-0.5, 0.0, -0.5], max: [0.5, 1.0, 0.5] }
+        LoadedGlbScene::default().bounds
     };
 
     Ok(LoadedGlbScene { primitives, materials, bounds })
@@ -282,4 +332,47 @@ pub fn load_glb_bytes(bytes: &[u8]) -> T2aResult<LoadedGlbScene> {
 
 pub fn load_glb_file(path: &Path) -> T2aResult<LoadedGlbScene> {
     load_glb_bytes(&std::fs::read(path)?)
+}
+
+fn posed_nodes(doc: &Document) -> (Vec<(Node<'_>, Mat4)>, ScenePose) {
+    let joints: BTreeSet<_> = doc.skins().flat_map(|skin| skin.joints().map(|j| j.index())).collect();
+    let (mut pose, mut nodes, mut worlds) = (ScenePose::default(), Vec::new(), BTreeMap::new());
+    let roots: Vec<_> = if let Some(scene) = doc.default_scene().or_else(|| doc.scenes().next()) {
+        scene.nodes().collect()
+    } else {
+        let children: BTreeSet<_> = doc.nodes().flat_map(|n| n.children().map(|c| c.index())).collect();
+        doc.nodes().filter(|n| !children.contains(&n.index())).collect()
+    };
+    let mut stack: Vec<_> = roots.into_iter().map(|node| (node, Mat4::IDENTITY, None)).collect();
+    stack.reverse();
+    while let Some((node, parent, mut previous)) = stack.pop() {
+        if worlds.contains_key(&node.index()) { continue; }
+        let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
+        let position = world.w_axis.truncate().to_array();
+        worlds.insert(node.index(), world);
+        if let Some(name) = node.name() { pose.insert(name, world); }
+        let joint = joints.contains(&node.index());
+        if joint || (joints.is_empty() && node.name().is_some() && node.mesh().is_none()) {
+            pose.skin_joint_count += usize::from(joint);
+            if let Some((start, upper)) = previous {
+                pose.bone_edges.push((start, position));
+                if let (Some(parent), Some(child)) = (upper, node.name()) {
+                    pose.joint_hierarchy.push((String::from(parent), child.into()));
+                }
+            }
+            previous = Some((position, node.name()));
+        }
+        let base = stack.len();
+        stack.extend(node.children().map(|child| (child, world, previous)));
+        stack[base..].reverse();
+        nodes.push((node, world));
+    }
+    if let Some(aliases) = doc.extension_value("VRMC_vrm")
+        .and_then(|ext| ext.pointer("/humanoid/humanBones")).and_then(|v| v.as_object())
+    {
+        for (bone, value) in aliases {
+            if let Some(world) = value["node"].as_u64().and_then(|id| worlds.get(&(id as usize))) { pose.insert(bone, *world); }
+        }
+    }
+    (nodes, pose)
 }

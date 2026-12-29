@@ -1,0 +1,22 @@
+{
+  "root_cause": "Each Unity script generator returned a transient material from OnAssignMaterialModel. Unity 6 discarded the assignment. Both applied model settings and filename-based texture rules to unrelated assets, and neither bound the built-in Standard base map.",
+  "prevention": "Both exporters use the same reviewed, bundle-scoped OnPreprocessMaterialDescription template. The disposable Unity verifier stages the reviewed template and allowlisted data, checks persistent renderer texture slots, shader flags, mesh streams and kind-specific behavior, and reimports unrelated controls with distinct settings. It validates every bind matrix, permits connected unweighted ancestors above Hips, and rejects every influence outside the Hips hierarchy.",
+  "scope": "Searched tracked source, tests and import guidance across the repository for both Unity postprocessor names, material and preprocessing callbacks, texture keywords, FBX filenames and the pack_unity_textures callers. The native Rust and Blender generators were the two affected definitions. Checked both output paths and the staged export report format. The new checker also distinguishes ancestor bind entries from active bone weights.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-export/src/engine_scripts.rs",
+    "product/workers/blender/channel_packer.py",
+    "product/workers/unity/verify_import.py",
+    "product/workers/unity/Editor/Three2AssetCheck.cs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/workers/unity/tests/test_verify_import.py",
+    "command": "python -B -m unittest discover -s product/workers/unity/tests",
+    "failure": "At 310f5e6 Unity 6000.3.29f1 exited 7 in the disposable relic probe. Both Standard materials lacked main textures, Unity logged that OnAssignMaterial must return a persistent material, and unrelated model scale 2 became 1 with a default texture forced to NormalMap.",
+    "success": "Ten Python tests exited 0. The real relic prop exited 0 with two meshes, 4224 triangles, nine bound maps and unchanged controls. The explorer's 92 skins included Scene and T2A_Assembly as unweighted ancestors. All 25958 vertices passed weight checks, 1885 moved under the elbow bend and the largest rest error was under 0.00000053 metres.",
+    "mutation": "Replacing the reviewed callback name with OnAssignMaterialModel in memory failed test_shipped_callback_scopes_settings_and_updates_persistent_import with exit 1. In fresh Unity projects the relic as a vehicle failed for missing T2A_Part_Wheel_FL, and zeroing explorer bind 0 or changing the first influence to Scene each failed at BellowsPocket_brass_mesh with exit 1. The original FBXs remained unchanged.",
+    "sha256": "8bb37f48aaacb6e62bc45b5484fba1f9be81a8dfedf35a69087c739db1645dd2"
+  }
+}

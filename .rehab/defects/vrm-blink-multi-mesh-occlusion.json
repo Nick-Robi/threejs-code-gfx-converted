@@ -1,0 +1,21 @@
+{
+  "root_cause": "VRM expression morph synthesis bound exclusively to FaceSculpt, leaving separate iris, sclera, lash, brow, and lip meshes stationary during blink.",
+  "prevention": "Synthesize coordinated multi-mesh facial morph targets across eyelids, lashes, irises, sclerae, brows, and lips in vrm_morphs.rs and gate full blink occlusion via front-projection depth testing in vrm_and_physics.rs.",
+  "scope": "Audited facial morph synthesis and VRM validation in product/crates/t2a-export/src/vrm_morphs.rs and vrm_writer.rs across anime_vanguard, anime_swapped, realistic_atelier, and multi-mesh unit fixtures.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/vrm_morphs.rs",
+    "product/crates/t2a-export/src/vrm_writer.rs",
+    "product/crates/t2a-export/tests/vrm_and_physics.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/vrm_and_physics.rs",
+    "command": "cargo test --locked --offline -p t2a-export --test vrm_and_physics full_blink_occludes_each_eye_in_front_projection -- --exact",
+    "failure": "Pre-fix Pass 4 VRM front-projection sampling at full blink retained 803/1898 and 815/1868 visible iris samples on anime characters and 1499/1945 on realistic_atelier.",
+    "success": "Exit 0; full blink retains [0, 0] visible iris samples across fixture, anime_vanguard, anime_swapped, and realistic_atelier with isolated blinkLeft and blinkRight.",
+    "mutation": "Disabling Eye and White recession deltas failed full_blink_occludes_each_eye_in_front_projection with 16458 visible iris samples per eye before restoring.",
+    "sha256": "1445dac246c7f7db13e0f0169d89e78ea7c4a06672362956f3a2399d9a386982"
+  }
+}

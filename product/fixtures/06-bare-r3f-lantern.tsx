@@ -76,7 +76,7 @@ export default function Lantern() {
             position={[Math.cos(angle) * 0.21, 0.44, Math.sin(angle) * 0.21]}
             castShadow
           >
-            <cylinderGeometry args={[0.018, 0.02, 0.62, 10]} />
+            <cylinderGeometry args={[0.018, 0.02, 0.632, 10]} />
             <meshStandardMaterial color="#1f2329" metalness={0.88} roughness={0.36} />
           </mesh>
         ))}

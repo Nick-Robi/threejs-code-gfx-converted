@@ -36,13 +36,13 @@ function gothicLancetArch(width: number, height: number, thick: number, depth: n
 
 function buildCathedralMaterials() {
   const stoneMaps = buildMicroPbrMaps(THREE, {
-    preset: "chiselled_limestone", size: 2048, repeat: [7, 7], normalStrength: 4.0,
+    preset: "chiselled_limestone", size: 2048, repeat: [4, 4], normalStrength: 2.6,
     primaryRgb: [0.76, 0.72, 0.64], secondaryRgb: [0.38, 0.35, 0.30],
     baseRoughness: 0.78, baseMetalness: 0.02, seed: 1301,
   });
   const limestone = new THREE.MeshStandardMaterial({
     name: "chartres_chiselled_ashlar_limestone",
-    ...stoneMaps, normalScale: new THREE.Vector2(1.35, 1.35),
+    ...stoneMaps, normalScale: new THREE.Vector2(1.0, 1.0),
   });
 
   const darkStoneMaps = buildMicroPbrMaps(THREE, {
@@ -109,10 +109,10 @@ function buildCathedralMaterials() {
 function buildCathedralGeometries() {
   const stone: THREE.BufferGeometry[] = [
     G.box(3.10, 0.16, 2.36, [0, 0.08, 0]),
-    G.box(2.84, 0.14, 2.12, [0, 0.23, 0]),
-    G.box(2.58, 0.12, 1.88, [0, 0.36, 0]),
-    G.box(1.48, 2.26, 1.24, [0, 1.55, -0.04]),
-    G.extrudePoly([[-0.78, 0], [0.78, 0], [0, 0.78]], [[-0.50, 0.08], [0.50, 0.08], [0, 0.56]].length ? [[[-0.46, 0.08], [0.46, 0.08], [0, 0.54]][0]] : [], 1.28, 0.014, 4).translate(0, 2.68, -0.04),
+    G.box(2.84, 0.144, 2.12, [0, 0.228, 0]),
+    G.box(2.58, 0.124, 1.88, [0, 0.358, 0]),
+    G.box(1.48, 2.268, 1.24, [0, 1.550, -0.04]),
+    G.extrudePoly([[-0.78, 0], [0.78, 0], [0, 0.78]], [[-0.50, 0.08], [0.50, 0.08], [0, 0.56]].length ? [[[-0.46, 0.08], [0.46, 0.08], [0, 0.54]][0]] : [], 1.28, 0.014, 4).translate(0, 2.676, -0.04),
   ];
   const slate: THREE.BufferGeometry[] = [];
   const copper: THREE.BufferGeometry[] = [];
@@ -147,9 +147,9 @@ function buildCathedralGeometries() {
     ...[-0.14, 0.14].flatMap((dx) => [0.64, 0.98].map((dy) => G.ringBand(0.042, 0.016, 0.012, 24, [dx, dy, 0.602], [Math.PI * 0.5, 0, 0]))),
   );
 
-  const roseY = 2.02, roseZ = 0.61, roseR = 0.46;
+  const roseY = 2.02, roseZ = 0.615, roseR = 0.46;
   stone.push(
-    G.ringBand(roseR + 0.045, 0.11, 0.052, 96, [0, roseY, roseZ], [Math.PI * 0.5, 0, 0]),
+    G.ringBand(roseR + 0.045, 0.11, 0.078, 96, [0, roseY, roseZ], [Math.PI * 0.5, 0, 0]),
     G.ringBand(roseR * 0.52, 0.08, 0.034, 72, [0, roseY, roseZ + 0.01], [Math.PI * 0.5, 0, 0]),
     G.ringBand(roseR * 0.20, 0.08, 0.028, 48, [0, roseY, roseZ + 0.015], [Math.PI * 0.5, 0, 0]),
   );
@@ -161,13 +161,13 @@ function buildCathedralGeometries() {
       G.xform(new THREE.TorusGeometry(0.056, 0.012, 12, 24), [Math.cos(a + Math.PI / 16) * (roseR * 0.80), roseY + Math.sin(a + Math.PI / 16) * (roseR * 0.80), roseZ + 0.018 + (p % 2) * 0.004]),
     );
   }
-  glass.push(G.cyl(roseR, roseR, 0.028, 72, [0, roseY, roseZ - 0.01], [Math.PI * 0.5, 0, 0]));
+  glass.push(G.cyl(roseR, roseR, 0.020, 72, [0, roseY, roseZ - 0.008], [Math.PI * 0.5, 0, 0]));
   glow.push(G.cyl(0.28, 0.28, 0.04, 36, [0, roseY, 0.34], [Math.PI * 0.5, 0, 0]));
 
   for (const s of [-1, 1]) {
     const tx = s * 0.96, tz = 0.24;
     stone.push(
-      G.box(0.56, 2.46, 0.56, [tx, 1.65, tz]),
+      G.box(0.56, 2.47, 0.56, [tx, 1.648, tz]),
       G.cyl(0.30, 0.33, 0.62, 8, [tx, 3.18, tz]),
       G.xform(gothicLancetArch(0.32, 0.68, 0.05, 0.08), [tx, 1.82, tz + 0.29]),
       G.xform(gothicLancetArch(0.26, 0.48, 0.042, 0.08), [tx, 2.94, tz + 0.29]),
@@ -179,14 +179,14 @@ function buildCathedralGeometries() {
     gold.push(
       G.cyl(0.014, 0.018, 0.34, 14, [tx, 4.56, tz]),
       G.box(0.14, 0.022, 0.022, [tx, 4.62, tz]),
-      G.lathe([[0.01, -0.02], [0.068, -0.02], [0.062, 0.04], [0.036, 0.13], [0.008, 0.17]], 24, [tx, 3.49, tz + 0.24]),
+      G.lathe([[0.01, -0.02], [0.068, -0.02], [0.062, 0.04], [0.036, 0.13], [0.008, 0.17]], 24, [tx, 3.485, tz + 0.24]),
     );
 
     for (const bz of [-0.38, 0.22]) {
       const pierX = s * 1.30;
       stone.push(
         G.box(0.24, 1.96, 0.26, [pierX, 1.39, bz]),
-        G.cyl(0.02, 0.13, 0.48, 8, [pierX, 2.61, bz]),
+        G.cyl(0.02, 0.13, 0.48, 8, [pierX, 2.604, bz]),
         G.tube([[pierX, 1.92, bz], [s * 1.02, 2.22, bz], [s * 0.74, 2.34, bz]], 24, 0.052, 10, false),
         G.tube([[pierX, 1.38, bz], [s * 1.02, 1.66, bz], [s * 0.74, 1.78, bz]], 24, 0.048, 10, false),
       );

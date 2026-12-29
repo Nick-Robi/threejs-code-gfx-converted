@@ -12,6 +12,7 @@ globalThis.__T2A_VENDOR__ = {
 const { extractRawPartsFromScene } = await import("../src/scene_extract.mjs");
 const { extractSkeletonFromScene } = await import("../src/skeleton_extract.mjs");
 const {
+  MAX_TILE_DIM,
   accumulateChannelStrip,
   accumulateCoverageStrip,
   blitTileRgba,
@@ -185,4 +186,18 @@ test("usesWorldSpaceShading and resolveGroupBakeResolution propagate metadata an
   const opts = { resolution: 4096, perMaterialResolutions: { mat_001: 512 } };
   assert.equal(resolveGroupBakeResolution(opts, "mat_000"), 4096);
   assert.equal(resolveGroupBakeResolution(opts, "mat_001"), 512);
+});
+
+test("MAX_TILE_DIM splits 4K SSAA=2 (8192^2) into four 4096x4096 tiles", () => {
+  assert.equal(MAX_TILE_DIM, 4096);
+  const grid = computeUvTileGrid(8192, 8192, 2, MAX_TILE_DIM);
+  assert.equal(grid.specs.length, 4);
+  assert.equal(grid.specs[0].tileW, 4096);
+  assert.equal(grid.specs[0].tileH, 4096);
+  assert.equal(grid.specs[0].outW, 2048);
+  assert.equal(grid.specs[0].outH, 2048);
+  assert.deepEqual(uvTileScaleBias(grid.specs[0], 8192, 8192, false), [4, 4, -1, -3]);
+  assert.deepEqual(uvTileScaleBias(grid.specs[3], 8192, 8192, false), [4, 4, -3, -1]);
+  assert.deepEqual(uvTileScaleBias(grid.specs[0], 8192, 8192, true), [4, 4, -1, -1]);
+  assert.deepEqual(uvTileScaleBias(grid.specs[3], 8192, 8192, true), [4, 4, -3, -3]);
 });

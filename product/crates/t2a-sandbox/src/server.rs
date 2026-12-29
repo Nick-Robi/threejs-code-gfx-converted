@@ -30,6 +30,8 @@ struct StoredAsset {
 struct ServerState {
     vendor_js: Arc<Vec<u8>>,
     runtime_js: Arc<Vec<u8>>,
+    basis_js: Option<Arc<Vec<u8>>>,
+    basis_wasm: Option<Arc<Vec<u8>>>,
     user_modules: RwLock<HashMap<String, String>>,
     assets: RwLock<HashMap<String, StoredAsset>>,
     uploads: RwLock<HashMap<String, Vec<u8>>>,
@@ -80,6 +82,24 @@ async fn handle_runtime(State(state): State<Arc<ServerState>>) -> Response {
         "application/javascript; charset=utf-8",
         false,
     )
+}
+
+async fn handle_basis_js(State(state): State<Arc<ServerState>>) -> Response {
+    match &state.basis_js {
+        Some(bytes) => bytes_response(
+            (**bytes).clone(),
+            "application/javascript; charset=utf-8",
+            false,
+        ),
+        None => (StatusCode::NOT_FOUND, "basis_transcoder.js not found").into_response(),
+    }
+}
+
+async fn handle_basis_wasm(State(state): State<Arc<ServerState>>) -> Response {
+    match &state.basis_wasm {
+        Some(bytes) => bytes_response((**bytes).clone(), "application/wasm", false),
+        None => (StatusCode::NOT_FOUND, "basis_transcoder.wasm not found").into_response(),
+    }
 }
 
 async fn handle_user_path(
@@ -145,6 +165,8 @@ impl LoopbackServer {
         let state = Arc::new(ServerState {
             vendor_js: Arc::clone(&bundles.vendor_js),
             runtime_js: Arc::clone(&bundles.runtime_js),
+            basis_js: bundles.basis_js.as_ref().map(Arc::clone),
+            basis_wasm: bundles.basis_wasm.as_ref().map(Arc::clone),
             user_modules: RwLock::new(HashMap::new()),
             assets: RwLock::new(HashMap::new()),
             uploads: RwLock::new(HashMap::new()),
@@ -155,6 +177,8 @@ impl LoopbackServer {
             .route("/favicon.ico", get(handle_favicon))
             .route("/vendor.min.js", get(handle_vendor))
             .route("/runtime.min.js", get(handle_runtime))
+            .route("/basis/basis_transcoder.js", get(handle_basis_js))
+            .route("/basis/basis_transcoder.wasm", get(handle_basis_wasm))
             .route("/user/{*path}", get(handle_user_path))
             .route("/assets/{*key}", get(handle_asset))
             .route(

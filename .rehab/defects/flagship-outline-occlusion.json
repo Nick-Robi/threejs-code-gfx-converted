@@ -1,0 +1,28 @@
+{
+  "root_cause": "Flagship anime builders emitted closed reversed-winding *_Contour outline shells in kit.js that t2a-geom conditioner's closed-shell winding repair flipped outward, occluding canonical anime meshes in dark ink and causing sleeve z-fighting in Studio. Additionally, Colab high-res NeDO capsule colliders stayed static while the pinned waistband swayed, causing 47 penetrations at peak sway on 28,440-tri runs, and Studio turnaround headers hardcoded 54 instead of 104 rig bones.",
+  "prevention": "Remove duplicate closed *_Contour geometry shells from kit.js and carry crisp anime outlines exclusively via per-material userData.vrmMtoon metadata consumed by native VRM 1.0 export and t2a-gpu MToonCel, while asserting zero contour meshes, positive signed volume on every closed mesh, valid vrmMtoon outline metadata, and tighter character triangle caps in flagship_builders.test.mjs. Synchronize Colab NeDO body capsules with hip sway using 2-pass alternating projection and report exact 104 character rig bones in Studio.",
+  "scope": "Audited all flagship JS builders under product/crates/t2a-ir/src/flagship/, Studio turnaround rendering in t2a-studio/src/physics_lighting_panel.rs, and Colab cloth burst script scripts/colab_nedo_and_turnaround_sweep.py. Found and removed 1 outline generator emitting 51 contour shells on anime_vanguard and 47 on anime_swapped, 1 static-collider sway bug in the Colab NeDO sweep, and 1 hardcoded 54-bone Studio turnaround header.",
+  "found": 3,
+  "fixed": 3,
+  "paths": [
+    "product/crates/t2a-ir/src/flagship/kit.js",
+    "product/crates/t2a-ir/src/flagship/character_body.js",
+    "product/crates/t2a-ir/src/flagship/character_hair.js",
+    "product/crates/t2a-ir/src/flagship/character_wardrobe.js",
+    "product/crates/t2a-ir/src/flagship/world_vehicle_prop.js",
+    "product/crates/t2a-ir/src/flagship/material_3d.js",
+    "product/crates/t2a-ir/src/flagship/mod.rs",
+    "product/sandbox-js/tests/flagship_builders.test.mjs",
+    "product/crates/t2a-studio/src/physics_lighting_panel.rs",
+    "scripts/colab_nedo_and_turnaround_sweep.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/flagship_builders.test.mjs",
+    "command": "node --test product/sandbox-js/tests/flagship_builders.test.mjs",
+    "failure": "Pre-fix Pass 2 anime_vanguard and anime_swapped canonical renders occluded faces and limbs in #291524 ink and failed the new zero-contour regression test with exit 1; Colab T4 28,440-tri 120-step NeDO sweep exited 1 with 47 penetrations.",
+    "success": "Exit 0 across all 33 flagship_builders tests (0 contour meshes, positive signed volume, valid vrmMtoon outlines, 39,432 detailed tris), 26 t2a-ir tests, 8 creator_studio tests, Pass 3 canonical GPU hero/turnaround renders visually verified clean, and Colab T4 28,440-tri 120-step sweep exited 0 with 0 penetrations.",
+    "mutation": "Reintroducing a contour shell, removing vrmMtoon outline metadata, or injecting degenerate/non-manifold/bad-skin/clipping faults triggered 11/11 deliberate mutation failures with exit 1 before restoring the passing suite at exit 0.",
+    "sha256": "c434e6e003a42afaeaca3364294d1ed40fa15246e7f51a541c858e2b3d35508d"
+  }
+}

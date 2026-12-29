@@ -12,7 +12,7 @@ use t2a_types::{
 
 use crate::contact_sheet::{render_contact_sheet, ContactSheetView};
 use crate::flip::{compute_ldr_flip_with_ppd, DEFAULT_PPD};
-use crate::gates::{aggregate_metrics, evaluate_gates, ViewGateSummary};
+use crate::gates::{camera_id, evaluate_gates, ViewGateSummary};
 use crate::magma::render_flip_magma;
 use crate::metrics::{
     compute_albedo_delta_e00_with_samples, compute_silhouette_iou_masks, compute_ssim,
@@ -80,21 +80,10 @@ pub fn evaluate_parity_directories_with_options(
     let started = Instant::now();
     validate_directories(ref_dir, test_dir, out_dir)?;
 
-    let evaluated: Vec<EvaluatedView> = ParityCameraViewKind::ALL
-        .par_iter()
-        .map(|&view| evaluate_single_view(ref_dir, test_dir, view, options.ppd))
-        .collect::<T2aResult<Vec<_>>>()?;
-
-    let heatmaps_dir = out_dir.join("heatmaps");
-    fs::create_dir_all(&heatmaps_dir)?;
-
-    evaluated.par_iter().try_for_each(|ev| -> T2aResult<()> {
-        let path = heatmaps_dir.join(format!("view_{:02}_flip_magma.png", ev.metrics.view.index()));
-        ev.flip_magma
-            .save(&path)
-            .map_err(|err| T2aError::Qa(format!("failed to save {}: {err}", path.display())))
-    })?;
-
+    if options.ppd <= 0.0 || !options.ppd.powi(2).is_normal() || options.ppd > f64::from(u32::MAX) {
+        return Err(T2aError::Qa(format!("invalid FLIP ppd={}", options.ppd)));
+    }
+    let evaluated = evaluate_views(ref_dir, test_dir, options.ppd)?;
     let summaries: Vec<ViewGateSummary<'_>> = evaluated
         .iter()
         .map(|ev| ViewGateSummary {
@@ -105,10 +94,22 @@ pub fn evaluate_parity_directories_with_options(
         })
         .collect();
 
-    let aggregate = aggregate_metrics(&summaries);
-    let failed_reasons = evaluate_gates(&aggregate, thresholds, &summaries);
+    let (aggregate, failed_reasons) = evaluate_gates(thresholds, &summaries)?;
     let passed = failed_reasons.is_empty();
     let views: Vec<ParityViewMetrics> = evaluated.iter().map(|ev| ev.metrics.clone()).collect();
+
+    let heatmaps_dir = out_dir.join("heatmaps");
+    fs::create_dir_all(&heatmaps_dir)?;
+
+    evaluated.par_iter().try_for_each(|ev| -> T2aResult<()> {
+        let path = heatmaps_dir.join(format!(
+            "view_{:02}_flip_magma.png",
+            ev.metrics.view.index()
+        ));
+        ev.flip_magma
+            .save(&path)
+            .map_err(|err| T2aError::Qa(format!("failed to save {}: {err}", path.display())))
+    })?;
 
     let report = ParityReport {
         schema_version: SCHEMA_VERSION.to_string(),
@@ -222,7 +223,8 @@ fn open_image(path: &Path) -> T2aResult<DynamicImage> {
             path.display()
         )));
     }
-    image::open(path).map_err(|err| T2aError::Qa(format!("failed to read {}: {err}", path.display())))
+    image::open(path)
+        .map_err(|err| T2aError::Qa(format!("failed to read {}: {err}", path.display())))
 }
 
 fn normalize_uri_path(path: &Path) -> String {
@@ -231,6 +233,32 @@ fn normalize_uri_path(path: &Path) -> String {
 
 fn pass_path(base_dir: &Path, pass: &str, file_name: &str) -> PathBuf {
     base_dir.join(pass).join(file_name)
+}
+
+fn evaluate_views(ref_dir: &Path, test_dir: &Path, ppd: f64) -> T2aResult<Vec<EvaluatedView>> {
+    let results: Vec<_> = ParityCameraViewKind::ALL
+        .par_iter()
+        .map(|&view| (view, evaluate_single_view(ref_dir, test_dir, view, ppd)))
+        .collect();
+    let mut evaluated = Vec::with_capacity(results.len());
+    let mut errors = Vec::new();
+    let mut missing_only = true;
+    for (view, result) in results {
+        match result {
+            Ok(ev) => evaluated.push(ev),
+            Err(err) => {
+                missing_only &= matches!(err, T2aError::NotFound(_));
+                errors.push(format!("{} {err}", camera_id(view)));
+            }
+        }
+    }
+    if errors.is_empty() {
+        Ok(evaluated)
+    } else if missing_only {
+        Err(T2aError::NotFound(errors.join("\n")))
+    } else {
+        Err(T2aError::Qa(errors.join("\n")))
+    }
 }
 
 fn evaluate_single_view(
@@ -268,9 +296,9 @@ fn evaluate_single_view(
 
     let ref_mask = extract_foreground_mask(&ref_alpha);
     let test_mask = extract_foreground_mask(&test_alpha);
+    let silhouette_iou = compute_silhouette_iou_masks(&ref_mask, &test_mask)?;
     let flip = compute_ldr_flip_with_ppd(&ref_lit, &test_lit, ppd)?;
     let flip_magma = render_flip_magma(&flip.map, flip.width, flip.height);
-    let silhouette_iou = compute_silhouette_iou_masks(&ref_mask, &test_mask)?;
     let (albedo_stats, albedo_samples) =
         compute_albedo_delta_e00_with_samples(&ref_albedo, &test_albedo, &ref_mask, &test_mask)?;
     let ssim = compute_ssim(&ref_lit, &test_lit)?;

@@ -2,14 +2,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use t2a_export::glb_merge::consolidate_scene;
 use t2a_export::{
-    build_and_write_manifest, discover_blender, discover_gltfpack, optimize_glb_images,
+    build_and_write_manifest, discover_blender, discover_gltfpack, optimize_glb_images_with_budget,
     pack_roblox_textures, pack_ue5_textures, pack_unity_textures, package_deterministic_zip,
-    plan_export_partitions, run_blender_asset_audit, run_blender_quad_clay_bake,
-    run_gltfpack_preset, write_canonical_glb_to_file, write_r3f_component_bundle,
-    write_recipe_bundle, BlenderAuditRequest, BlenderBridgeConfig, BlenderQuadBakeRequest,
-    BundleManifestInput, CanonicalGlbInput, GltfpackOptions, ZipPackageResult,
-    ROBLOX_DEFAULT_MAX_RES,
+    plan_export_partitions, run_blender_asset_audit, run_blender_quad_clay_bake, run_gltfpack_lod,
+    run_gltfpack_preset, validate_canonical_glb, write_canonical_glb_to_file,
+    write_r3f_component_bundle, write_recipe_bundle, BlenderAuditRequest, BlenderBridgeConfig,
+    BlenderQuadBakeRequest, BundleManifestInput, CanonicalGlbInput, GlbImageBudget,
+    GltfpackOptions, ZipPackageResult,
 };
 use t2a_types::{
     AssetIr, BlenderAuditReport, ClayTopologyMode, ConditionedSubmeshData, ConversionOptions,
@@ -42,13 +43,19 @@ pub fn run_canonical_and_engine_exports(
     let canonical_dir = input.output_dir.join("canonical");
     fs::create_dir_all(&canonical_dir)?;
 
+    let (consolidated_submeshes, glb_skeleton) = consolidate_scene(
+        &input.asset_ir.skeleton,
+        input.submeshes,
+        input.options.max_triangles_per_part,
+    );
+
     let canonical_glb_path = canonical_dir.join("asset.glb");
     write_canonical_glb_to_file(
         &CanonicalGlbInput {
             asset_name: input.asset_name,
-            submeshes: input.submeshes,
+            submeshes: &consolidated_submeshes,
             materials: input.materials,
-            skeleton: &input.asset_ir.skeleton,
+            skeleton: &glb_skeleton,
             generator: None,
             include_source_uv: true,
         },
@@ -104,7 +111,8 @@ pub fn run_canonical_and_engine_exports(
             };
             run_blender_quad_clay_bake(&bridge_cfg, &quad_req)?;
         } else {
-            warnings.push("Quad clay mode requested without Blender; kept canonical mesh".to_string());
+            warnings
+                .push("Quad clay mode requested without Blender; kept canonical mesh".to_string());
         }
     }
 
@@ -118,9 +126,9 @@ pub fn run_canonical_and_engine_exports(
     if input.options.targets.contains(&EngineTarget::Roblox) {
         pack_roblox_textures(
             input.materials,
-            input.submeshes,
+            &consolidated_submeshes,
             &presets_root.join("roblox"),
-            ROBLOX_DEFAULT_MAX_RES,
+            t2a_export::ROBLOX_DEFAULT_MAX_RES,
         )?;
     }
 
@@ -152,8 +160,24 @@ pub fn run_canonical_and_engine_exports(
     });
     let capped_2048_glb = if needs_2048_cap {
         let dst = stage_dir.dir.join("capped_2048.glb");
-        // WHY(compat): gltfpack 1.3 rejects -tl without -tc/-tu; `optimize_glb_images` pre-caps non-Web presets to 2048px here.
-        optimize_glb_images(&long_path_safe(&canonical_glb_path), &dst, 2048)?;
+        // WHY(compat): gltfpack 1.3 rejects -tl without -tc/-tu, so `optimize_glb_images_with_budget` caps non-Web presets beforehand.
+        optimize_glb_images_with_budget(
+            &long_path_safe(&canonical_glb_path),
+            &dst,
+            GlbImageBudget::game_2048(),
+        )?;
+        Some(dst)
+    } else {
+        None
+    };
+    let needs_web_cap = pre_jobs.iter().any(|j| j.target == EngineTarget::Web);
+    let capped_web_glb = if needs_web_cap {
+        let dst = stage_dir.dir.join("capped_web.glb");
+        optimize_glb_images_with_budget(
+            &long_path_safe(&canonical_glb_path),
+            &dst,
+            GlbImageBudget::web_ktx2(),
+        )?;
         Some(dst)
     } else {
         None
@@ -161,10 +185,10 @@ pub fn run_canonical_and_engine_exports(
     let needs_1024_cap = pre_jobs.iter().any(|j| j.target == EngineTarget::Roblox);
     let capped_1024_glb = if needs_1024_cap {
         let dst = stage_dir.dir.join("capped_1024.glb");
-        optimize_glb_images(
+        optimize_glb_images_with_budget(
             &long_path_safe(&canonical_glb_path),
             &dst,
-            ROBLOX_DEFAULT_MAX_RES,
+            GlbImageBudget::roblox_1024(),
         )?;
         Some(dst)
     } else {
@@ -177,9 +201,8 @@ pub fn run_canonical_and_engine_exports(
                 capped_2048_glb.as_deref().unwrap_or(&canonical_glb_path)
             }
             EngineTarget::Roblox => capped_1024_glb.as_deref().unwrap_or(&canonical_glb_path),
-            EngineTarget::Web | EngineTarget::CanonicalGlb | EngineTarget::Usdz => {
-                &canonical_glb_path
-            }
+            EngineTarget::Web => capped_web_glb.as_deref().unwrap_or(&canonical_glb_path),
+            EngineTarget::CanonicalGlb | EngineTarget::Usdz => &canonical_glb_path,
         };
         let res = run_gltfpack_preset(job.target, src_glb, &job.output_path, &gp_opts)?;
         engine_bundle_paths.insert(job.target, res.output_path);
@@ -207,10 +230,10 @@ pub fn run_canonical_and_engine_exports(
         && roblox_src.is_file()
     {
         let rbx_opt_tmp = stage_dir.dir.join("roblox_1024.glb");
-        optimize_glb_images(
+        optimize_glb_images_with_budget(
             &long_path_safe(&roblox_src),
             &rbx_opt_tmp,
-            ROBLOX_DEFAULT_MAX_RES,
+            GlbImageBudget::roblox_1024(),
         )?;
         fs::copy(&rbx_opt_tmp, long_path_safe(&roblox_src))?;
     }
@@ -227,11 +250,44 @@ pub fn run_canonical_and_engine_exports(
         fs::create_dir_all(&r3f_dir)?;
         let r3f_glb = r3f_dir.join("asset_r3f.glb");
         if !r3f_glb.is_file() {
-            optimize_glb_images(&long_path_safe(&canonical_glb_path), &long_path_safe(&r3f_glb), 2048)?;
+            optimize_glb_images_with_budget(
+                &long_path_safe(&canonical_glb_path),
+                &long_path_safe(&r3f_glb),
+                GlbImageBudget::game_2048(),
+            )?;
         }
         let glb_bytes = fs::read(long_path_safe(&r3f_glb))?;
-        let bundle = write_r3f_component_bundle(&glb_bytes, input.asset_name, &r3f_dir, "./asset_r3f.glb")?;
+        let bundle =
+            write_r3f_component_bundle(&glb_bytes, input.asset_name, &r3f_dir, "./asset_r3f.glb")?;
         engine_bundle_paths.insert(EngineTarget::R3f, bundle.tsx_path);
+    }
+
+    if input.options.generate_lods
+        && gltfpack_path.is_some()
+        && input.asset_ir.clay_mesh.total_triangles >= 10_000
+    {
+        let lod_src = if let Some(ref p) = capped_2048_glb {
+            p.clone()
+        } else {
+            let dst = stage_dir.dir.join("lod_src_2048.glb");
+            optimize_glb_images_with_budget(
+                &long_path_safe(&canonical_glb_path),
+                &dst,
+                GlbImageBudget::game_2048(),
+            )?;
+            dst
+        };
+        let lod_dir = presets_root.join("lods");
+        fs::create_dir_all(&lod_dir)?;
+        for (file_name, ratio, err) in [
+            ("asset_lod1.glb", 0.50f32, 0.002f32),
+            ("asset_lod2.glb", 0.25f32, 0.004f32),
+        ] {
+            let out_lod = lod_dir.join(file_name);
+            run_gltfpack_lod(&lod_src, &out_lod, ratio, err, &gp_opts)?;
+            let lod_bytes = fs::read(long_path_safe(&out_lod))?;
+            validate_canonical_glb(&lod_bytes)?;
+        }
     }
 
     let blender_audit = if input.enable_blender && blender_path.is_some() {

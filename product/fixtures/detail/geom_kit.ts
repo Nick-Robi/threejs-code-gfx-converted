@@ -129,10 +129,56 @@ export function makeGeomKit(THREE: any, mergeGeometries: (geos: any[], useGroups
     xform(new THREE.CylinderGeometry(rt, rb, h, segs, hSegs), pos, rot);
 
   const lathe = (pts: [number, number][], segs = 72, pos = [0, 0, 0], rot = [0, 0, 0]) =>
-    xform(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(Math.max(0.0008, r), y)), segs), pos, rot);
+    xform(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(Math.max(0, r), y)), segs), pos, rot);
 
-  const tube = (pts: number[][], segs = 48, rad = 0.018, rSegs = 14, closed = false) =>
-    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => v3(p[0], p[1], p[2])), closed), segs, rad, rSegs, closed);
+  const tube = (pts: number[][], segs = 48, rad = 0.018, rSegs = 14, closed = false) => {
+    const curve = new THREE.CatmullRomCurve3(pts.map((p) => v3(p[0], p[1], p[2])), closed);
+    const geo = new THREE.TubeGeometry(curve, segs, rad, rSegs, closed);
+    if (closed) return geo;
+    const frames = curve.computeFrenetFrames(segs, false);
+    const makeCap = (idx: number, t: number, sign: number) => {
+      const center = curve.getPointAt(t);
+      const nrm = frames.normals[idx];
+      const bin = frames.binormals[idx];
+      const tan = frames.tangents[idx].clone().multiplyScalar(sign);
+      const capPos: number[] = [];
+      const capNrm: number[] = [];
+      const capUv: number[] = [];
+      const ring: [number, number, number][] = [];
+      for (let j = 0; j < rSegs; j += 1) {
+        const ang = (j / rSegs) * Math.PI * 2;
+        const sinA = Math.sin(ang);
+        const cosA = -Math.cos(ang);
+        ring.push([
+          center.x + rad * (cosA * nrm.x + sinA * bin.x),
+          center.y + rad * (cosA * nrm.y + sinA * bin.y),
+          center.z + rad * (cosA * nrm.z + sinA * bin.z),
+        ]);
+      }
+      for (let j = 0; j < rSegs; j += 1) {
+        const a = ring[j];
+        const b = ring[(j + 1) % rSegs];
+        const tri = sign < 0 ? [center.x, center.y, center.z, a[0], a[1], a[2], b[0], b[1], b[2]] : [center.x, center.y, center.z, b[0], b[1], b[2], a[0], a[1], a[2]];
+        capPos.push(...tri);
+        for (let k = 0; k < 3; k += 1) {
+          capNrm.push(tan.x, tan.y, tan.z);
+          capUv.push(t, j / rSegs);
+        }
+      }
+      const cg = new THREE.BufferGeometry();
+      cg.setAttribute("position", new THREE.Float32BufferAttribute(capPos, 3));
+      cg.setAttribute("normal", new THREE.Float32BufferAttribute(capNrm, 3));
+      cg.setAttribute("uv", new THREE.Float32BufferAttribute(capUv, 2));
+      return cg;
+    };
+    const startCap = makeCap(0, 0, -1);
+    const endCap = makeCap(segs, 1, 1);
+    const merged = weld([geo, startCap, endCap]);
+    geo.dispose();
+    startCap.dispose();
+    endCap.dispose();
+    return merged;
+  };
 
   const ringBand = (radius: number, width: number, thick: number, segs = 96, pos = [0, 0, 0], rot = [0, 0, 0]) => {
     const hw = width * 0.5, ht = thick * 0.5, ch = Math.min(width, thick) * 0.2;

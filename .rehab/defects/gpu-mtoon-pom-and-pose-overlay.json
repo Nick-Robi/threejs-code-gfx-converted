@@ -1,0 +1,32 @@
+{
+  "root_cause": "t2a-gpu MToonCel darkened grazing interiors instead of extruding a material-aware silhouette pass and saturated outline strength at 1.43 mm, PomHexTile used a luminance sine-wave single offset instead of height ray-marching, turnaround views lacked true orthographic projection, and skeleton_overlay invented bone positions from string heuristics.",
+  "prevention": "Parse VRMC_materials_mtoon per material in glb_loader.rs, render a front-face-culled smooth-normal inverted-hull outline pass scaling across 0..8 mm, implement 12-step linear + 4-step binary POM ray-marching from relief maps, add true orthographic projection in camera.rs, and drive overlays from real glTF hierarchy joint transforms in scene_pose.rs and skeleton_overlay.rs.",
+  "scope": "Audited product/crates/t2a-gpu/src/ shaders, pipelines, loader, camera, and overlays with rendered GPU pixel-difference and pose-centroid tests.",
+  "found": 4,
+  "fixed": 4,
+  "paths": [
+    "product/crates/t2a-gpu/src/camera.rs",
+    "product/crates/t2a-gpu/src/glb_loader.rs",
+    "product/crates/t2a-gpu/src/hull_normals.rs",
+    "product/crates/t2a-gpu/src/lib.rs",
+    "product/crates/t2a-gpu/src/scene_pose.rs",
+    "product/crates/t2a-gpu/src/shaders/pbr_viewport.wgsl",
+    "product/crates/t2a-gpu/src/shaders/viewport_lighting.wgsl",
+    "product/crates/t2a-gpu/src/skeleton_overlay.rs",
+    "product/crates/t2a-gpu/src/viewport.rs",
+    "product/crates/t2a-gpu/src/viewport_options.rs",
+    "product/crates/t2a-gpu/src/viewport_pipelines.rs",
+    "product/crates/t2a-gpu/tests/parallax.rs",
+    "product/crates/t2a-gpu/tests/scene_pose.rs",
+    "product/crates/t2a-gpu/tests/viewport_modes.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-gpu/tests/viewport_modes.rs",
+    "command": "cargo test --locked --offline -p t2a-gpu",
+    "failure": "Pre-fix GPU shaders saturated outlines at 1.43 mm with no hull extrusion, lacked POM ray-marching and orthographic projection, and rendered disconnected 0.14 m heuristic overlays.",
+    "success": "Exit 0 across all 19 t2a-gpu tests and Clippy -D warnings (verified outline pixel growth across 0/2/6/8 mm, parallax grazing offset, orthographic uniform scale, and overlay centroids within 0.0001 m of real joints).",
+    "mutation": "Three deliberate shader/camera/overlay mutations failed t2a-gpu tests with exit 101 before restoring exit 0.",
+    "sha256": "4a519cf4b4d4a57fccebe19f788906ca8079ba8aa1dd2d7301bc4b06bbfc1ce4"
+  }
+}

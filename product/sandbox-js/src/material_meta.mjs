@@ -1,4 +1,4 @@
-import { THREE } from "./vendor_refs.mjs";
+import { THREE, THREE_TSL } from "./vendor_refs.mjs";
 
 export const BAKE_DEFAULTS = {
   resolution: 1024,
@@ -92,6 +92,41 @@ export function isPhysicalMaterial(mat) {
       mat.type === "MeshPhysicalMaterial" ||
       mat.type === "MeshPhysicalNodeMaterial")
   );
+}
+
+export function mappedIridescenceNode(mat) {
+  if (!mat.iridescenceMap?.isTexture || mat.iridescenceNode || !isPhysicalMaterial(mat)) return null;
+  // WHY(platform): Three.js r187 WebGPU samples film thickness in green but materialIridescence omits the red strength map.
+  return THREE_TSL.materialReference("iridescence", "float").mul(THREE_TSL.texture(mat.iridescenceMap).r);
+}
+
+const linearBytes = Array.from({ length: 256 }, (_, i) => {
+  const v = i / 255;
+  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+});
+
+export function preserveSpecularPhase(mat, pixels) {
+  if (!pixels || !(mat.iridescence > 0 || mat.iridescenceNode || mat.iridescenceMap)) return;
+  const fresnel = (ior) => ((ior - 1) / (ior + 1)) ** 2;
+  const threshold = fresnel(mat.iridescenceIOR) / fresnel(mat.ior);
+  if (!(threshold > 0 && threshold <= 1)) return;
+
+  // WHY(platform): Three.js WebGPU evalIridescence flips phase at baseIOR = filmIOR. sRGB bytes and linear alpha can round across it.
+  const firstAbove = linearBytes.map((_, alpha) => linearBytes.findIndex((c) => c * (alpha / 255) >= threshold));
+  for (let i = 0; i < pixels.length; i += 4) {
+    const strength = pixels[i + 3];
+    let alpha = Math.round(strength * 255);
+    if (firstAbove[alpha] === -1 && Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) * strength >= threshold) {
+      alpha += 1;
+      pixels[i + 3] = alpha / 255;
+    }
+    const boundary = firstAbove[alpha];
+    if (!(boundary > 0)) continue;
+    for (let j = i; j < i + 3; j++) {
+      const c = pixels[j];
+      pixels[j] = c * strength < threshold ? Math.min(c, linearBytes[boundary - 1]) : Math.max(c, linearBytes[boundary]);
+    }
+  }
 }
 
 export function extractKhrExtensions(mat, isUnlit = false) {

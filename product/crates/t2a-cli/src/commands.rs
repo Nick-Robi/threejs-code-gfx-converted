@@ -4,8 +4,9 @@ use anyhow::{Context, Result};
 use t2a_ir::collect_imported_local_files;
 use t2a_runtime::{
     probe_environment, render_corpus_suite_summary, render_glb_showcase, render_gold_suite_markdown,
-    run_conversion_pipeline, run_corpus_suite, run_gold_suite, ColabBatchScriptRequest,
-    ColabOffloadAdapter, CorpusSuiteOptions, GoldSuiteOptions, PipelineRunRequest,
+    run_conversion_pipeline, run_corpus_suite, run_gold_suite, verify_glb_against_reference,
+    ColabBatchScriptRequest, ColabOffloadAdapter, CorpusSuiteOptions, GoldSuiteOptions,
+    PipelineRunRequest, VerifyGlbRequest,
 };
 use t2a_server::{serve, ServerConfig};
 use t2a_types::{ConversionOptions, JobEvent};
@@ -14,7 +15,7 @@ use tokio::sync::broadcast;
 use crate::args::{
     parse_clay_mode, parse_fixture_list, parse_resolution, parse_ssaa, parse_targets,
     resolve_convert_bake_ao, resolve_corpus_bake_ao, ConvertArgs, CorpusSuiteArgs,
-    EmitColabBatchArgs, GoldSuiteArgs, ProbeArgs, RenderGlbArgs, ServeArgs,
+    EmitColabBatchArgs, GoldSuiteArgs, ProbeArgs, RenderGlbArgs, ServeArgs, VerifyGlbArgs,
 };
 
 pub async fn run_convert(args: ConvertArgs) -> Result<()> {
@@ -40,6 +41,7 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
         include_headless_recipe: true,
         run_parity_qa: !args.no_qa,
         quad_target_faces: args.quad_faces,
+        generate_lods: args.lods,
         ..ConversionOptions::default()
     };
 
@@ -172,6 +174,50 @@ pub async fn run_render_glb(args: RenderGlbArgs) -> Result<()> {
             "showcaseRenders": written,
         }))?
     );
+    Ok(())
+}
+
+pub async fn run_verify_glb(args: VerifyGlbArgs) -> Result<()> {
+    let targets = parse_targets(&args.target)?;
+    let target = targets[0];
+    let strict = args.strict;
+    let res = verify_glb_against_reference(VerifyGlbRequest {
+        input_glb: args.input,
+        ref_dir: args.ref_dir,
+        out_dir: args.out,
+        target,
+        framing_json: args.framing_json,
+        capture_res: args.capture_res,
+    })
+    .await?;
+    let flip_p95 = res
+        .report
+        .views
+        .iter()
+        .map(|v| v.flip_p95)
+        .fold(0.0_f64, f64::max);
+    let summary = serde_json::json!({
+        "passed": res.report.passed,
+        "target": res.report.target,
+        "flipMean": res.report.aggregate.flip_mean,
+        "flipP95": flip_p95,
+        "silhouetteIoUMin": res.report.aggregate.silhouette_iou_min,
+        "worldNormalMeanDeg": res.report.aggregate.world_normal_error_mean_deg,
+        "worldNormalP95Deg": res.report.aggregate.world_normal_error_p95_deg,
+        "albedoDeltaE00Mean": res.report.aggregate.albedo_delta_e00_mean,
+        "albedoDeltaE00P95": res.report.aggregate.albedo_delta_e00_p95,
+        "failedViews": res.failed_views,
+        "reportPath": res.report_path,
+        "contactSheetPath": res.contact_sheet_path,
+    });
+    println!("{}", serde_json::to_string_pretty(&summary)?);
+    if strict && !res.report.passed {
+        anyhow::bail!(
+            "verify-glb failed strict parity for {:?}: {:?}",
+            res.report.target,
+            res.report.failed_reasons
+        );
+    }
     Ok(())
 }
 

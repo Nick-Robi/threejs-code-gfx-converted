@@ -156,7 +156,7 @@ function buildHullAndStructure() {
       const [v0, v1] = [s / 16 + 0.004, (s + 1) / 16 - 0.004];
       if (side === 1 && s >= 4 && s <= 11) {
         const [uA, uB] = [0.39 + Math.sin(s * 2.7) * 0.042, 0.64 + Math.cos(s * 3.1) * 0.04];
-        oak.push(buildPlankSeg(side, v0, v1, 0, uA, 14, 0.068), buildPlankSeg(side, v0, v1, uB, 1, 14, 0.068), buildPlankSeg(side, v0, v1, uA - 0.01, uA + 0.045, 3, 0.055).translate(-0.04, -0.02, 0));
+        oak.push(buildPlankSeg(side, v0, v1, 0, uA, 14, 0.068), buildPlankSeg(side, v0, v1, uB, 1, 14, 0.068), buildPlankSeg(side, v0, v1, uA - 0.018, uA + 0.052, 3, 0.055).translate(side * 0.025, -0.028, 0));
       } else oak.push(buildPlankSeg(side, v0, v1, 0, 1, 28, 0.068));
     }
     dark.push(tubeGeo(Array.from({ length: 27 }, (_, i) => {
@@ -168,22 +168,22 @@ function buildHullAndStructure() {
   dark.push(tubeGeo([...Array.from({ length: 25 }, (_, i) => V3(0, hullKeelY(i / 24) - 0.05, hullZ(i / 24))), V3(0, 0.62, 3.12), V3(0, 1.18, 3.38)], 34, 0.088, 10), boxGeo(0.1, 0.85, 0.36, 0, -0.08, -2.86, 0.14, 0.22, 0));
   for (let r = 0; r < 17; r += 1) {
     const u = 0.05 + (r / 16) * 0.88;
-    for (const side of [-1, 1]) dark.push(tubeGeo(Array.from({ length: 13 }, (_, k) => hullPt(side, u, (k / 12) * 0.94, 0.112)), 14, 0.036, 7));
+    for (const side of [-1, 1]) dark.push(tubeGeo(Array.from({ length: 13 }, (_, k) => hullPt(side, u, (k / 12) * 0.94, 0.118)), 14, 0.036, 7));
     const dv = u < 0.3 ? 0.72 : u > 0.76 ? 0.78 : 0.66;
     if (r % 2 === 0) dark.push(boxGeo(hullHalfBeam(u, dv) * 1.88, 0.065, 0.075, 0, hullKeelY(u) + (hullSheerY(u) - hullKeelY(u)) * dv - 0.05, hullZ(u)));
   }
   for (let p = -6; p <= 6; p += 1) {
     const [uMin, uMax] = [0.05 + Math.abs(p) * 0.025, 0.84 - Math.abs(p) * 0.05];
-    for (const [ua, ub] of Math.abs(p) <= 2 ? [[uMin, 0.42], [0.58, uMax]] : [[uMin, uMax]]) if (ub > ua + 0.05) oak.push(boxGeo(0.118, 0.048, hullZ(ub) - hullZ(ua), p * 0.132, 0.26 + p * 0.0025 + Math.sin(p * 1.9 + ua * 6.0) * 0.012, (hullZ(ua) + hullZ(ub)) * 0.5));
+    for (const [ua, ub] of Math.abs(p) <= 2 ? [[uMin, 0.42], [0.58, uMax]] : [[uMin, uMax]]) if (ub > ua + 0.05) oak.push(boxGeo(0.118, 0.048, hullZ(ub) - hullZ(ua), p * 0.132, 0.26 + p * 0.0012 + Math.sin(p * 1.9 + ua * 6.0) * 0.012, (hullZ(ua) + hullZ(ub)) * 0.5));
     if (Math.abs(p) <= 4) oak.push(boxGeo(0.115, 0.046, 1.52, p * 0.13, 0.78, -1.86));
     if (Math.abs(p) <= 2) oak.push(boxGeo(0.112, 0.046, 0.84, p * 0.13, 0.59 + (p % 2 === 0 ? 0.004 : -0.004), 2.14));
   }
-  dark.push(boxGeo(0.76, 0.14, 0.06, 0, 0.33, -0.34), boxGeo(0.76, 0.14, 0.06, 0, 0.33, 0.58), boxGeo(0.06, 0.14, 0.92, -0.38, 0.33, 0.12), boxGeo(0.06, 0.14, 0.92, 0.38, 0.33, 0.12), boxGeo(1.18, 0.08, 0.14, 0, 1.48, hullZ(0) - 0.08, -0.14), boxGeo(1.26, 0.08, 0.14, 0, 0.92, hullZ(0) - 0.05, -0.14));
-  for (let g = -3; g <= 3; g += 1) dark.push(boxGeo(0.024, 0.024, 0.86, g * 0.1, 0.36, 0.12), boxGeo(0.72, 0.024, 0.024, 0, 0.38, 0.12 + g * 0.12));
+  dark.push(boxGeo(0.76, 0.14, 0.06, 0, 0.33, -0.34), boxGeo(0.76, 0.14, 0.06, 0, 0.33, 0.58), boxGeo(0.06, 0.136, 0.96, -0.38, 0.33, 0.12), boxGeo(0.06, 0.136, 0.96, 0.38, 0.33, 0.12), boxGeo(1.18, 0.08, 0.14, 0, 1.48, hullZ(0) - 0.088, -0.14), boxGeo(1.26, 0.08, 0.14, 0, 0.92, hullZ(0) - 0.058, -0.14));
+  for (let g = -3; g <= 3; g += 1) dark.push(boxGeo(0.024, 0.024, 0.90, g * 0.1, 0.36, 0.12), boxGeo(0.76, 0.024, 0.024, 0, 0.38, 0.12 + g * 0.12));
   for (let s = 0; s < 10; s += 1) oak.push(boxGeo(hullHalfBeam(0, 0.06 + (s / 10) * 0.92) * 2.02, 0.145, 0.075, 0, hullKeelY(0) + (hullSheerY(0) - hullKeelY(0)) * (0.06 + (s / 10) * 0.92), hullZ(0) - 0.02, -0.14));
   for (const wx of [-0.34, 0, 0.34]) {
     glass.push(boxGeo(0.20, 0.30, 0.024, wx, 1.18, hullZ(0) - 0.068, -0.14));
-    dark.push(boxGeo(0.26, 0.04, 0.07, wx, 1.36, hullZ(0) - 0.08, -0.14), boxGeo(0.26, 0.04, 0.07, wx, 1.0, hullZ(0) - 0.06, -0.14), boxGeo(0.032, 0.36, 0.07, wx - 0.12, 1.18, hullZ(0) - 0.07, -0.14), boxGeo(0.032, 0.36, 0.07, wx + 0.12, 1.18, hullZ(0) - 0.07, -0.14), boxGeo(0.020, 0.35, 0.055, wx, 1.18, hullZ(0) - 0.082, -0.14));
+    dark.push(boxGeo(0.26, 0.04, 0.07, wx, 1.36, hullZ(0) - 0.086, -0.14), boxGeo(0.26, 0.04, 0.07, wx, 1.0, hullZ(0) - 0.068, -0.14), boxGeo(0.032, 0.33, 0.062, wx - 0.12, 1.18, hullZ(0) - 0.078, -0.14), boxGeo(0.032, 0.33, 0.062, wx + 0.12, 1.18, hullZ(0) - 0.078, -0.14), boxGeo(0.020, 0.35, 0.055, wx, 1.18, hullZ(0) - 0.090, -0.14));
   }
   for (const side of [-1, 1]) {
     const railPts = [];
@@ -313,8 +313,8 @@ function buildMantaRay(mantaMat) {
       for (let iv = 0; iv <= segV; iv += 1) {
         const [v, env] = [iv / segV, Math.sin((iv / segV) * Math.PI) * Math.pow(1 - u, 0.72)];
         const [thick, cam] = [0.012 + 0.095 * env, 0.045 * Math.sin(u * Math.PI * 0.85) + 0.025 * env];
-        rT.push(V3(side * u * 1.18, cam + thick * 0.65, trailZ + (leadZ - trailZ) * v));
-        rB.push(V3(side * u * 1.18, cam - thick * 0.45, trailZ + (leadZ - trailZ) * v));
+        rT.push(V3(side * (0.006 + u * 1.174), cam + thick * 0.65, trailZ + (leadZ - trailZ) * v));
+        rB.push(V3(side * (0.006 + u * 1.174), cam - thick * 0.45, trailZ + (leadZ - trailZ) * v));
       }
       topG.push(rT);
       botG.push(rB);

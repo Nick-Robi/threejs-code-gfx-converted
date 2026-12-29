@@ -1,0 +1,21 @@
+{
+  "root_cause": "Static submeshes sharing identical material and vertex-attribute signatures were exported as hundreds of unmerged per-part GLB meshes (up to 409 draw calls), blowing real-time draw-call budgets.",
+  "prevention": "Consolidate static submeshes by compatible material/attribute signature while respecting per-part Roblox 20k triangle caps and preserving skinned hierarchy nodes unmerged, then prune dead skeleton leaves.",
+  "scope": "product/crates/t2a-export and product/crates/t2a-runtime static mesh export across all 18 fixtures",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/glb_merge.rs",
+    "product/crates/t2a-export/src/glb_merge_ops.rs",
+    "product/crates/t2a-runtime/src/pipeline_export.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/static_consolidation.rs",
+    "command": "cargo test -p t2a-export --test static_consolidation -- --test-threads=1",
+    "failure": "expected <=5 consolidated meshes, got 61 when 60 static bolts + 1 hero shell sharing vertex layout are exported unmerged",
+    "success": "test consolidate_static_submeshes_collapses_draw_calls_and_enforces_tri_cap ... ok (3 passed; 0 failed)",
+    "mutation": "Returning cloned input submeshes without merging leaves 61 static meshes and >24000 tris unchunked on hero_shell, failing both assertions and draw-call targets.",
+    "sha256": "17fdf8acd8d57cc82e4f0ba1f505c4471aabe0afbd11d486ef8a13179df8ca77"
+  }
+}

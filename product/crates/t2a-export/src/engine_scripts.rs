@@ -96,103 +96,68 @@ pub fn write_ue5_interchange_script(
 }
 
 pub fn render_unity_import_postprocessor() -> String {
-    let lines = [
-        "#if UNITY_EDITOR",
-        "using System.IO;",
-        "using System.Text.RegularExpressions;",
-        "using UnityEditor;",
-        "using UnityEngine;",
-        "using UnityEngine.Rendering;",
-        "",
-        "public sealed class Three2AssetImportPostprocessor : AssetPostprocessor",
-        "{",
-        "    static string Sanitize(string name)",
-        "    {",
-        "        string s = Regex.Replace((name ?? \"Material\").Trim(), \"[^A-Za-z0-9_]+\", \"_\").Trim('_');",
-        "        return string.IsNullOrEmpty(s) ? \"Material\" : s;",
-        "    }",
-        "",
-        "    void OnPreprocessModel()",
-        "    {",
-        "        var m = (ModelImporter)assetImporter;",
-        "        m.globalScale = 1f;",
-        "        m.useFileScale = true;",
-        "        m.importNormals = ModelImporterNormals.Import;",
-        "        m.importTangents = ModelImporterTangents.Import;",
-        "    }",
-        "",
-        "    void OnPreprocessTexture()",
-        "    {",
-        "        var ti = (TextureImporter)assetImporter;",
-        "        string n = Path.GetFileNameWithoutExtension(assetPath);",
-        "        if (n.EndsWith(\"_Normal_GL\"))",
-        "        {",
-        "            ti.textureType = TextureImporterType.NormalMap;",
-        "            ti.sRGBTexture = false;",
-        "        }",
-        "        else if (n.EndsWith(\"_MetallicSmoothness\") || n.EndsWith(\"_MaskMap\") || n.EndsWith(\"_AO\"))",
-        "        {",
-        "            ti.sRGBTexture = false;",
-        "        }",
-        "    }",
-        "",
-        "    Material OnAssignMaterialModel(Material mat, Renderer r)",
-        "    {",
-        "        string texDir = Path.Combine(Path.GetDirectoryName(assetPath) ?? \"\", \"textures\");",
-        "        string s = Sanitize(mat.name);",
-        "        bool hdrp = GraphicsSettings.currentRenderPipeline != null",
-        "            && GraphicsSettings.currentRenderPipeline.GetType().Name.Contains(\"HDRenderPipeline\");",
-        "        Shader sh = Shader.Find(hdrp ? \"HDRP/Lit\" : \"Universal Render Pipeline/Lit\");",
-        "        if (sh != null) mat.shader = sh;",
-        "        Bind(mat, hdrp ? \"_BaseColorMap\" : \"_BaseMap\", texDir, $\"T_{s}_BaseMap.png\");",
-        "        if (Bind(mat, hdrp ? \"_NormalMap\" : \"_BumpMap\", texDir, $\"T_{s}_Normal_GL.png\"))",
-        "        {",
-        "            mat.EnableKeyword(\"_NORMALMAP\");",
-        "        }",
-        "        if (hdrp)",
-        "        {",
-        "            if (Bind(mat, \"_MaskMap\", texDir, $\"T_{s}_MaskMap.png\")) mat.EnableKeyword(\"_MASKMAP\");",
-        "            if (Bind(mat, \"_EmissiveColorMap\", texDir, $\"T_{s}_Emissive.png\"))",
-        "            {",
-        "                mat.EnableKeyword(\"_EMISSION\");",
-        "                if (mat.HasProperty(\"_EmissiveColor\")) mat.SetColor(\"_EmissiveColor\", Color.white);",
-        "            }",
-        "        }",
-        "        else",
-        "        {",
-        "            if (Bind(mat, \"_MetallicGlossMap\", texDir, $\"T_{s}_MetallicSmoothness.png\"))",
-        "            {",
-        "                mat.EnableKeyword(\"_METALLICSPECGLOSSMAP\");",
-        "                if (mat.HasProperty(\"_Smoothness\")) mat.SetFloat(\"_Smoothness\", 1f);",
-        "                if (mat.HasProperty(\"_Metallic\")) mat.SetFloat(\"_Metallic\", 1f);",
-        "            }",
-        "            Bind(mat, \"_OcclusionMap\", texDir, $\"T_{s}_AO.png\");",
-        "            if (Bind(mat, \"_EmissionMap\", texDir, $\"T_{s}_Emissive.png\"))",
-        "            {",
-        "                mat.EnableKeyword(\"_EMISSION\");",
-        "                if (mat.HasProperty(\"_EmissionColor\")) mat.SetColor(\"_EmissionColor\", Color.white);",
-        "            }",
-        "        }",
-        "        return mat;",
-        "    }",
-        "",
-        "    static bool Bind(Material m, string prop, string dir, string file)",
-        "    {",
-        "        string path = Path.Combine(dir, file).Replace(\"\\\\\", \"/\");",
-        "        var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);",
-        "        if (tex == null || !m.HasProperty(prop)) return false;",
-        "        m.SetTexture(prop, tex);",
-        "        return true;",
-        "    }",
-        "}",
-        "#endif",
-    ];
-    format!("{}\n", lines.join("\n"))
+    // WHY(invariant): The Blender worker and native exporter must emit the same callbacks from `UNITY_POSTPROCESSOR`.
+    let worker = include_str!("../../../workers/blender/channel_packer.py");
+    let (_, literal) = worker
+        .split_once("UNITY_POSTPROCESSOR = r\"\"\"")
+        .expect("missing Unity postprocessor template");
+    let (script, _) = literal
+        .split_once("\"\"\"")
+        .expect("unterminated Unity postprocessor template");
+    script.replace("\r\n", "\n")
 }
 
 pub fn write_unity_import_postprocessor(out_dir: &Path) -> T2aResult<PathBuf> {
-    fs::create_dir_all(out_dir)?;
+    // WHY(invariant): Unity skips `Editor~` on import so only the project-wide copy registers `PrefabMenu`.
+    let editor = out_dir.join("Editor~");
+    fs::create_dir_all(&editor)?;
+    let prefab = include_str!("../../../workers/unity/Editor/Three2AssetPrefab.cs");
+    fs::write(editor.join("Three2AssetPrefab.cs"), prefab.replace("\r\n", "\n"))?;
+    fs::write(out_dir.join("INSTALL.txt"), UNITY_INSTALL)?;
     let path = out_dir.join("Three2AssetImportPostprocessor.cs");
     fs::write(&path, render_unity_import_postprocessor())?;
     Ok(path)
+}
+
+const UNITY_INSTALL: &str = "Unity 6\n\
+Keep this bundle outside Assets. Review the two editor scripts before installing them.\n\
+Once per project, copy Three2AssetImportPostprocessor.cs and Editor~/Three2AssetPrefab.cs\n\
+to Assets/Editor. Skip existing copies. Wait for compilation.\n\
+For each pack, copy only asset_unity.fbx and the textures folder with its PNG maps\n\
+into a new folder under Assets. Do not copy additional scripts or the whole bundle.\n\
+Select one or more FBX files in the Project window, then choose\n\
+Assets/Three2Asset/Create Prefab from Selected FBX. A new prefab appears beside each FBX.\n\
+Keep the FBX, textures and any generated Humanoid Avatar .asset with the prefab.\n";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unity_packs_supply_one_installable_editor_menu() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../out")
+            .join(format!("d2-verify-export-{}", std::process::id()));
+        fs::create_dir_all(root.parent().unwrap()).unwrap();
+        fs::create_dir(&root).unwrap();
+        let mut hashes = HashSet::new();
+        for pack in ["first", "second"] {
+            let export = root.join(pack);
+            let bundle = export.join("presets/unity");
+            let importer = write_unity_import_postprocessor(&bundle).unwrap();
+            assert_eq!(fs::read_to_string(importer).unwrap(), render_unity_import_postprocessor());
+            let script = fs::read_to_string(bundle.join("Editor~/Three2AssetPrefab.cs")).unwrap();
+            let install = fs::read_to_string(bundle.join("INSTALL.txt")).unwrap();
+            assert!(script.contains("[MenuItem(PrefabMenu)]"));
+            assert!(script.contains("PrefabUtility.SaveAsPrefabAsset"));
+            assert!(install.contains("Assets/Three2Asset/Create Prefab from Selected FBX"));
+            assert!(install.contains("Once per project"));
+            assert!(!bundle.join("Editor/Three2AssetPrefab.cs").exists());
+            let zip = crate::package_deterministic_zip(&export, &export.join("bundle.zip")).unwrap();
+            assert!(zip.included_files.iter().any(|p| p == "presets/unity/Editor~/Three2AssetPrefab.cs"));
+            hashes.insert(zip.sha256);
+        }
+        assert_eq!(hashes.len(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
 }

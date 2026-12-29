@@ -257,6 +257,7 @@ pub fn try_fit_cylindrical_chart(
         // WHY(invariant): Keep cylindrical UV orientation positive via `y_axis` so bake derivatives never reflect tangent frames.
         params.y_axis = -params.y_axis;
     }
+    let mut tri_uvs: Vec<[f32; 6]> = Vec::with_capacity(tris.len());
     for &f in tris {
         let b = f as usize * 3;
         let p0 = GVec3::from_slice(&positions[indices[b] as usize * 3..indices[b] as usize * 3 + 3]);
@@ -273,11 +274,14 @@ pub fn try_fit_cylindrical_chart(
         if a2 <= MIN_TRIANGLE_AREA {
             return None;
         }
+        tri_uvs.push([uv[0].0, uv[0].1, uv[1].0, uv[1].1, uv[2].0, uv[2].1]);
         area_2d_sum += f64::from(a2);
     }
     let w = (max_u - min_u).max(1.0e-5);
     let h = (max_v - min_v).max(1.0e-5);
-    if area_2d_sum > f64::from(w) * f64::from(h) * 1.02 {
+    if area_2d_sum > f64::from(w) * f64::from(h) * 1.02
+        || crate::uv_overlap::find_2d_overlap_stats(&tri_uvs).is_some()
+    {
         return None;
     }
     Some((params, min_u, min_v, w, h))

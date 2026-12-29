@@ -1,0 +1,242 @@
+{
+  "phase": "F",
+  "status": "PASS",
+  "scope": "Local translation checkpoint only. No owner grading, publication or engine validation.",
+  "base": "310f5e69b6fb7b9528ecf1686fdebe3d32441fd4",
+  "branch": "feat/phase-f-integration",
+  "environment": {
+    "platform": "Windows",
+    "node": "24.22.3",
+    "rust": "1.100.1",
+    "runtimeSha256Lf": "8373cf346bd34a6a5b6cfaa11962e6d1343bed068263f55b26d1a869018ab088"
+  },
+  "verification": [
+    {
+      "command": "node --test product/sandbox-js/tests/*.test.mjs",
+      "exit": 0,
+      "passed": 44
+    },
+    {
+      "command": "cargo test --locked --offline -p t2a-geom --lib skin_binding",
+      "exit": 0,
+      "passed": 4
+    },
+    {
+      "command": "cargo test --locked --offline -p t2a-export --test skin_binding --test moving_parts --test skinned_normals",
+      "exit": 0,
+      "passed": 12
+    },
+    {
+      "command": "cargo test --locked --offline -p t2a-qa --test view_integrity",
+      "exit": 0,
+      "passed": 9
+    },
+    {
+      "command": "cargo test --locked --offline -p t2a-runtime --test physical_parity --test adversarial_regressions",
+      "exit": 0,
+      "passed": 5
+    }
+  ],
+  "otherChecks": [
+    {
+      "command": "node product/sandbox-js/build.mjs",
+      "exit": 0
+    },
+    {
+      "command": "python -IB tools/rehab/test_verify_changes.py",
+      "exit": 0
+    },
+    {
+      "command": "python -IB tools/rehab/test_defects.py",
+      "exit": 0
+    },
+    {
+      "command": "python -IB scripts/done_contract.py ci-check",
+      "exit": 0
+    },
+    {
+      "command": "python -B -m unittest discover -s scripts",
+      "exit": 0
+    },
+    {
+      "command": "node --test scripts/test_comment_rules.mjs",
+      "exit": 0
+    },
+    {
+      "command": "cargo clippy --locked --offline -p t2a-export --lib --no-deps --message-format short",
+      "exit": 0
+    },
+    {
+      "command": "cargo test --locked --offline -p t2a-export --test skin_and_r3f --test export_pipeline",
+      "exit": 0
+    },
+    {
+      "command": "python -IB tools/rehab/verify_changes.py --fix",
+      "exit": 0
+    },
+    {
+      "command": "python -IB tools/rehab/verify_changes.py --audit-defects --base 310f5e6",
+      "exit": 0
+    },
+    {
+      "command": "python -IB scripts/check_repository.py",
+      "exit": 0
+    },
+    {
+      "command": "python -IB tools/rehab/anti_slop_lint.py --repo .",
+      "exit": 0
+    },
+    {
+      "command": "node scripts/comment_rules.ts --strict <all 35 Phase F paths>",
+      "exit": 0
+    },
+    {
+      "command": "node scripts/comment_rules.ts --diff 310f5e6 --why-only",
+      "exit": 0
+    },
+    {
+      "command": "git diff --check 310f5e6",
+      "exit": 0
+    }
+  ],
+  "webgpu": {
+    "case": "e2e_webgpu_canvas_textures_all_physical_extensions_and_transmission",
+    "initialExit": 101,
+    "initialFailures": {
+      "view_07": 0.05628241431828448,
+      "view_09": 0.060539784832851606
+    },
+    "exit": 0,
+    "limitExclusive": 0.05,
+    "aggregate": {
+      "flipMean": 0.013372947558952686,
+      "flipMaxView": 0.027127717184437433,
+      "silhouetteIoUMin": 1.0,
+      "silhouetteIoUMean": 1.0,
+      "albedoDeltaE00Mean": 0.0,
+      "albedoDeltaE00P95": 0.0,
+      "ssimMean": 0.9977980647353331,
+      "ssimMin": 0.9925986527291376,
+      "worldNormalErrorMeanDeg": 0.2475873765829672,
+      "worldNormalErrorP95Deg": 0.6355108841393798
+    },
+    "flipMeanByView": [
+      {
+        "index": 0,
+        "view": "ortho-front",
+        "flipMean": 0.009168819624975233
+      },
+      {
+        "index": 1,
+        "view": "ortho-back",
+        "flipMean": 0.007484895706229034
+      },
+      {
+        "index": 2,
+        "view": "ortho-left",
+        "flipMean": 0.004112164834388678
+      },
+      {
+        "index": 3,
+        "view": "ortho-right",
+        "flipMean": 0.010858939384720687
+      },
+      {
+        "index": 4,
+        "view": "ortho-top",
+        "flipMean": 0.007217522452938205
+      },
+      {
+        "index": 5,
+        "view": "ortho-bottom",
+        "flipMean": 0.003073653503766037
+      },
+      {
+        "index": 6,
+        "view": "persp-000",
+        "flipMean": 0.0221401702358582
+      },
+      {
+        "index": 7,
+        "view": "persp-045",
+        "flipMean": 0.024212083241232384
+      },
+      {
+        "index": 8,
+        "view": "persp-090",
+        "flipMean": 0.015320981297945856
+      },
+      {
+        "index": 9,
+        "view": "persp-135",
+        "flipMean": 0.027127717184437433
+      },
+      {
+        "index": 10,
+        "view": "persp-180",
+        "flipMean": 0.01193855283534578
+      },
+      {
+        "index": 11,
+        "view": "persp-225",
+        "flipMean": 0.021415935643659633
+      },
+      {
+        "index": 12,
+        "view": "persp-270",
+        "flipMean": 0.010586134591598418
+      },
+      {
+        "index": 13,
+        "view": "persp-315",
+        "flipMean": 0.012563695288242041
+      }
+    ]
+  },
+  "regressions": {
+    "moving-parts": {
+      "record": ".rehab/defects/moving-parts.json",
+      "found": 5,
+      "fixed": 5,
+      "mutation": "Compiled isolated in-memory variants against the unchanged test. Each exited 101. Removing the part marker gave 1 of 8 nodes, removing the assembly marker gave 2 of 4, joining the lining to the shell gave 3 of 4, and a split UV1 corner read 0.3125 instead of 0.25. Removing subtree seeds lost Locator, omitting inverse binds from classification merged two inputs, dropping scaled attachment lost SM_Panel under Roof, and enabling approximate reuse shifted a wheel corner beyond 1e-5."
+    },
+    "physical-parity": {
+      "record": ".rehab/defects/physical-parity.json",
+      "found": 3,
+      "fixed": 3,
+      "mutation": "In a separately built sandbox runtime, returning before specular phase preservation failed the native KHR_materials_specular PNG assertion (101). Sampling green instead of red in a separate source copy failed both Node material variants (1), reporting y instead of x."
+    },
+    "skin-binding": {
+      "record": ".rehab/defects/skin-binding.json",
+      "found": 5,
+      "fixed": 5,
+      "mutation": "In disposable copies, deleting the Knee mapping during extraction failed the transformed shared-rig test with exit 1 and a missing bone diagnostic. Replacing authored inverse binds with inverses of posed joint world matrices failed decoded return to rest with exit 101. Body vertex 1 became [0.17012388, -0.12412718, 3.3429391]. Restoring each change returned exit 0."
+    },
+    "skinned-normals": {
+      "record": ".rehab/defects/skinned-normals.json",
+      "found": 1,
+      "fixed": 1,
+      "mutation": "In a disposable workspace, replacing skin_frame selection with None restored the same three shader normal failures (101). The rigid and uniform control passed. Restoring the frame passed all four cases."
+    },
+    "view-integrity": {
+      "record": ".rehab/defects/view-integrity.json",
+      "found": 8,
+      "fixed": 8,
+      "mutation": "Compiled each fault independently from in-memory Rust sources. Treating blank masks as full coverage restored the false IoU 1 and failed the blank-pair test (101). Removing per-view gates let view_11 pass on its mean and failed the corruption test (101). Replacing camera 13 with camera 0 and injecting NaN into camera 3 FLIP p95 each failed the valid control with its camera ID (101 each). The original control passed (0)."
+    }
+  },
+  "ci": "Named geometry conditioning, skin binding, moving parts, skinned normals and view integrity tests plus the Node suite. Live WebGPU tests ran locally. Remote CI was not run.",
+  "notes": [
+    "F1 through F3 mutation observations come from the recovered records. All positive suites were rerun. F5 and F6 mutations were executed in disposable copies.",
+    "Cargo reused a mutation artifact on an intermediate run. Restored scratch sources and verified the export suite twice, including an independent fresh target directory.",
+    "The new binding test checks tangent direction after mapping back to canonical coordinates, unit length and exact handedness. Existing protected tests and thresholds are unchanged.",
+    "Specular phase preservation uses scalar material IORs. Per-fragment IOR and downstream lossy texture changes were not tested."
+  ],
+  "additionalDiagnostics": [
+    {
+      "command": "cargo clippy --locked --offline -p t2a-export --lib --no-deps -- -D warnings",
+      "exit": 101,
+      "details": "No Phase F warnings. Six pre-existing warnings outside ownership in glb_image_roles.rs (3), glb_lod_prune.rs (2) and pixel_ops.rs (1)."
+    }
+  ]
+}

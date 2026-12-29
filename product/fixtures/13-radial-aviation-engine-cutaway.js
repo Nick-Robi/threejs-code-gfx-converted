@@ -116,7 +116,7 @@ function buildTestStand(centerY) {
 function buildRadialEngineParts(centerY, mats) {
   const alum = [
     G.cyl(0.42, 0.44, 0.42, 18, [0, centerY, 0], [Math.PI * 0.5, 0, 0]),
-    G.lathe([[0.01, 0.21], [0.40, 0.21], [0.34, 0.36], [0.24, 0.52], [0.18, 0.64], [0.01, 0.64]], 64, [0, centerY, 0], [Math.PI * 0.5, 0, 0]),
+    G.lathe([[0.01, 0.204], [0.40, 0.204], [0.34, 0.36], [0.24, 0.52], [0.18, 0.64], [0.01, 0.64]], 64, [0, centerY, 0], [Math.PI * 0.5, 0, 0]),
     G.cyl(0.46, 0.46, 0.045, 36, [0, centerY, -0.22], [Math.PI * 0.5, 0, 0]),
     G.ringBand(0.28, 0.045, 0.036, 48, [0, centerY, 0.39], [Math.PI * 0.5, 0, 0]),
     G.involuteGear(32, 0.24, 0.042, 0.08, 6).translate(0, centerY, 0.25),
@@ -126,7 +126,7 @@ function buildRadialEngineParts(centerY, mats) {
   exhaust.push(G.xform(new THREE.TorusGeometry(0.68, 0.062, 24, 96), [0, centerY, -0.38]));
   for (let w = 0; w < 18; w += 1) {
     const wa = (w / 18) * Math.PI * 2;
-    exhaust.push(G.ringBand(0.066, 0.014, 0.010, 22, [Math.cos(wa) * 0.68, centerY + Math.sin(wa) * 0.68, -0.38], [0, 0, wa]));
+    exhaust.push(G.ringBand(0.072, 0.016, 0.016, 22, [Math.cos(wa) * 0.68, centerY + Math.sin(wa) * 0.68, -0.38], [0, 0, wa]));
   }
   for (const s of [-1, 1]) {
     exhaust.push(G.tube([[s * 0.56, centerY - 0.38, -0.38], [s * 0.68, centerY - 0.68, -0.52], [s * 0.74, centerY - 0.88, -0.74]], 24, 0.056, 16, false));

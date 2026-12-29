@@ -1,0 +1,21 @@
+{
+  "root_cause": "pbr_viewport.wgsl replaced textured/vertex-colored albedo wholesale with mat.shade_toony.rgb, and kit.js emitted neutral gray shadeColorFactor for vertex-colored hair and glossy 0.24 roughness for iris.",
+  "prevention": "Modulate MToon shade_toony.rgb by texture and vertex color in pbr_viewport.wgsl, dampen low-roughness dielectric specular glare, set chromatic hair/iris shadeColorFactor and 0.40 iris roughness in kit.js, and assert non-gray red hair chroma in pose_and_mtoon.rs.",
+  "scope": "Audited MToon shading in product/crates/t2a-gpu/src/shaders/pbr_viewport.wgsl and material definitions in product/crates/t2a-ir/src/flagship/kit.js.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-ir/src/flagship/kit.js",
+    "product/crates/t2a-gpu/src/shaders/pbr_viewport.wgsl",
+    "product/crates/t2a-gpu/tests/pose_and_mtoon.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-gpu/tests/pose_and_mtoon.rs",
+    "command": "cargo test --locked --offline -p t2a-gpu --test pose_and_mtoon mtoon_red_hair_and_iris_preserve_hue_without_gray_collapse -- --exact",
+    "failure": "Pass 4 Studio turnaround_sheet.png showed large gray regions on red hair and washed-out glossy irises under directional light.",
+    "success": "Exit 0; 0 gray pixels across lit/shaded red hair hemispheres (R/G 3.73 lit, 61.64 shaded), pupil glare reduced from RGB [105,102,101] to [75,73,72], and Pass 5 Studio turnaround renders vivid crimson hair.",
+    "mutation": "Removing texture and vertex-color modulation collapsed shaded red hair to gray RGB [163.3, 168.6, 178.8] and failed the test.",
+    "sha256": "b4638c9d1e3559808072a4277926f86bcc6b9fdaf871bc435ab575b33d22d2e2"
+  }
+}

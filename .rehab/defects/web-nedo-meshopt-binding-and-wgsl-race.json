@@ -1,0 +1,20 @@
+{
+  "root_cause": "The Web NeDO runtime matched garments fuzzily onto Mantle_mesh/Yoke_mesh, failed to map meshopt-reindexed quantized Web GLB vertices, and read/wrote one shared WGSL storage buffer concurrently.",
+  "prevention": "Select exact payload.garmentMeshes only, map world-space vertices to restParticles via a deterministic 0.02 m spatial hash with Float32 de-quantization, use race-free CSR ping-pong pos_read/pos_write WGSL buffers, and test via real Three.js GLTFLoader + MeshoptDecoder.",
+  "scope": "Audited t2a_tiny_nedo_runtime.mjs and TINY_NEDO_WGSL generation in product/crates/t2a-export/src/physics_scripts.rs across canonical and meshopt-compressed Web GLBs.",
+  "found": 3,
+  "fixed": 3,
+  "paths": [
+    "product/crates/t2a-export/src/physics_scripts.rs",
+    "product/sandbox-js/tests/web_nedo_runtime.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/web_nedo_runtime.test.mjs",
+    "command": "node --test product/sandbox-js/tests/web_nedo_runtime.test.mjs",
+    "failure": "Three.js GLTFLoader bound Mantle_mesh/Yoke_mesh on slacks characters, collapsed 2002 meshopt Vanguard vertices to 4 particles with zero step displacement, and raced in WGSL.",
+    "success": "Exit 0 (8/8 tests); 100% particle coverage (1408/1408 Vanguard, 1680/1680 slacksL+slacksR) with nonzero step displacements on canonical and meshopt Web GLBs and disjoint pos_read/pos_write WGSL.",
+    "mutation": "Using local instead of world coordinates or aliasing ping-pong bind groups fails coverage and CSR buffer-alternation assertions cleanly.",
+    "sha256": "f6fa38918c0c2d1733df4a6796ff850ad7d656c84d62f31c32ea999d120eeb94"
+  }
+}

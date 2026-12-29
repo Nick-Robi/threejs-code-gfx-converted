@@ -1,0 +1,23 @@
+{
+  "root_cause": "High-resolution 4K/8K SSAA=2 MRT bakes allocated monolithic full-atlas RGBA32F render targets exceeding GPU VRAM limits and causing WebGL context loss or black textures.",
+  "prevention": "Cap MRT tiles at MAX_TILE_DIM=4096 via computeUvTileGrid/uvTileScaleBias across WebGL2 and WebGPU bakers with context-loss recovery and memory-capped image decoding.",
+  "scope": "product/sandbox-js WebGL2/WebGPU tiled MRT bake and texture streaming paths",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/bake_webgl2.mjs",
+    "product/sandbox-js/src/bake_webgpu.mjs",
+    "product/sandbox-js/src/jfa_ao.mjs",
+    "product/sandbox-js/src/bridge.mjs",
+    "product/sandbox-js/src/bridge_helpers.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/extraction.test.mjs",
+    "command": "node --test product/sandbox-js/tests/extraction.test.mjs",
+    "failure": "AssertionError: MAX_TILE_DIM splits 4K SSAA=2 (8192^2) into four 4096x4096 tiles (monolithic 8192^2 allocation triggers GPU OOM / lost context)",
+    "success": "MAX_TILE_DIM splits 4K SSAA=2 (8192^2) into four 4096x4096 tiles (14 passed, 0 failed)",
+    "mutation": "Raising MAX_TILE_DIM above 4096 collapses grid.specs.length to 1 monolithic 8192x8192 MRT target and fails computeUvTileGrid tiling invariants.",
+    "sha256": "44438c635998602b5999049a616d04b6d262bcb3d80addd026a890d8d6507d91"
+  }
+}

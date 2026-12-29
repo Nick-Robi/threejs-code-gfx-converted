@@ -35,6 +35,15 @@ pub fn encode_optimized_png_bytes(img: &RgbaImage) -> T2aResult<Vec<u8>> {
     Ok(bytes)
 }
 
+pub(crate) fn srgb_u8_to_linear(val: u8) -> f64 {
+    let c = f64::from(val) / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
 pub(crate) fn linear_to_srgb_u8(val: f32) -> u8 {
     let clamped = val.clamp(0.0, 1.0);
     let encoded = if clamped <= 0.003_130_8 {
@@ -53,7 +62,10 @@ pub(crate) fn solid_rgba(width: u32, height: u32, pixel: [u8; 4]) -> RgbaImage {
     RgbaImage::from_pixel(width, height, Rgba(pixel))
 }
 
-pub fn resize_rgba_box(src: &RgbaImage, dst_w: u32, dst_h: u32, is_normal: bool) -> RgbaImage {
+fn box_downsample_rgba<F>(src: &RgbaImage, dst_w: u32, dst_h: u32, reduce: F) -> RgbaImage
+where
+    F: Fn(&[u8], u32, u32, u32, u32, u32) -> [u8; 4] + Sync,
+{
     let (src_w, src_h) = src.dimensions();
     if src_w == dst_w && src_h == dst_h {
         return src.clone();
@@ -75,43 +87,141 @@ pub fn resize_rgba_box(src: &RgbaImage, dst_w: u32, dst_h: u32, is_normal: bool)
                 let x1 = ((((dx + 1) as u64) * (src_w as u64)).div_ceil(dst_w as u64) as u32)
                     .max(x0 + 1)
                     .min(src_w);
-                let mut acc = [0.0f64; 4];
-                let mut count = 0.0f64;
-                for sy in y0..y1 {
-                    let row_off = (sy as usize) * (src_w as usize) * 4;
-                    for sx in x0..x1 {
-                        let off = row_off + (sx as usize) * 4;
-                        acc[0] += src_raw[off] as f64;
-                        acc[1] += src_raw[off + 1] as f64;
-                        acc[2] += src_raw[off + 2] as f64;
-                        acc[3] += src_raw[off + 3] as f64;
-                        count += 1.0;
-                    }
-                }
                 let out_off = (dx as usize) * 4;
-                if is_normal {
-                    let nx = (acc[0] / count) / 255.0 * 2.0 - 1.0;
-                    let ny = (acc[1] / count) / 255.0 * 2.0 - 1.0;
-                    let nz = (acc[2] / count) / 255.0 * 2.0 - 1.0;
-                    let len = (nx * nx + ny * ny + nz * nz).sqrt();
-                    let (ux, uy, uz) = if len > 1e-6 {
-                        (nx / len, ny / len, nz / len)
-                    } else {
-                        (0.0, 0.0, 1.0)
-                    };
-                    row[out_off] = ((ux * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    row[out_off + 1] = ((uy * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    row[out_off + 2] = ((uz * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    row[out_off + 3] = 255;
-                } else {
-                    for c in 0..4 {
-                        row[out_off + c] = (acc[c] / count).round().clamp(0.0, 255.0) as u8;
-                    }
-                }
+                row[out_off..out_off + 4].copy_from_slice(&reduce(src_raw, src_w, x0, x1, y0, y1));
             }
         });
 
     RgbaImage::from_raw(dst_w, dst_h, dst_raw).unwrap_or_else(|| solid_rgba(dst_w, dst_h, [0; 4]))
+}
+
+pub fn resize_rgba_box(src: &RgbaImage, dst_w: u32, dst_h: u32, is_normal: bool) -> RgbaImage {
+    box_downsample_rgba(src, dst_w, dst_h, |src_raw, src_w, x0, x1, y0, y1| {
+        let mut acc = [0.0f64; 4];
+        let mut count = 0.0f64;
+        for sy in y0..y1 {
+            let row_off = (sy as usize) * (src_w as usize) * 4;
+            for sx in x0..x1 {
+                let off = row_off + (sx as usize) * 4;
+                acc[0] += src_raw[off] as f64;
+                acc[1] += src_raw[off + 1] as f64;
+                acc[2] += src_raw[off + 2] as f64;
+                acc[3] += src_raw[off + 3] as f64;
+                count += 1.0;
+            }
+        }
+        if is_normal {
+            let nx = (acc[0] / count) / 255.0 * 2.0 - 1.0;
+            let ny = (acc[1] / count) / 255.0 * 2.0 - 1.0;
+            let nz = (acc[2] / count) / 255.0 * 2.0 - 1.0;
+            let len = (nx * nx + ny * ny + nz * nz).sqrt();
+            let (ux, uy, uz) = if len > 1e-6 {
+                (nx / len, ny / len, nz / len)
+            } else {
+                (0.0, 0.0, 1.0)
+            };
+            [
+                ((ux * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8,
+                ((uy * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8,
+                ((uz * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8,
+                255,
+            ]
+        } else {
+            [
+                (acc[0] / count).round().clamp(0.0, 255.0) as u8,
+                (acc[1] / count).round().clamp(0.0, 255.0) as u8,
+                (acc[2] / count).round().clamp(0.0, 255.0) as u8,
+                (acc[3] / count).round().clamp(0.0, 255.0) as u8,
+            ]
+        }
+    })
+}
+
+pub fn resize_rgba_box_srgb(src: &RgbaImage, dst_w: u32, dst_h: u32) -> RgbaImage {
+    let lut: [f64; 256] = std::array::from_fn(|i| srgb_u8_to_linear(i as u8));
+    box_downsample_rgba(src, dst_w, dst_h, |src_raw, src_w, x0, x1, y0, y1| {
+        let mut acc = [0.0f64; 4];
+        let mut count = 0.0f64;
+        for sy in y0..y1 {
+            let row_off = (sy as usize) * (src_w as usize) * 4;
+            for sx in x0..x1 {
+                let off = row_off + (sx as usize) * 4;
+                acc[0] += lut[src_raw[off] as usize];
+                acc[1] += lut[src_raw[off + 1] as usize];
+                acc[2] += lut[src_raw[off + 2] as usize];
+                acc[3] += f64::from(src_raw[off + 3]);
+                count += 1.0;
+            }
+        }
+        [
+            linear_to_srgb_u8((acc[0] / count) as f32),
+            linear_to_srgb_u8((acc[1] / count) as f32),
+            linear_to_srgb_u8((acc[2] / count) as f32),
+            (acc[3] / count).round().clamp(0.0, 255.0) as u8,
+        ]
+    })
+}
+
+pub(crate) fn try_fold_near_constant_4x4(
+    rgba: &RgbaImage,
+    is_normal: bool,
+    tol_cfg: u8,
+) -> Option<RgbaImage> {
+    if tol_cfg == 0 {
+        return None;
+    }
+    let (w, h) = rgba.dimensions();
+    if w <= 4 && h <= 4 {
+        return None;
+    }
+    let tol = if is_normal { tol_cfg.min(1) } else { tol_cfg };
+    let mut min_c = [u8::MAX; 4];
+    let mut max_c = [0u8; 4];
+    let mut sum_c = [0u64; 4];
+    let mut count = 0u64;
+    for px in rgba.as_raw().as_chunks::<4>().0 {
+        for c in 0..4 {
+            let v = px[c];
+            if v < min_c[c] {
+                min_c[c] = v;
+            }
+            if v > max_c[c] {
+                max_c[c] = v;
+            }
+            sum_c[c] += u64::from(v);
+        }
+        count += 1;
+    }
+    if count == 0 {
+        return None;
+    }
+    for c in 0..4 {
+        if max_c[c].saturating_sub(min_c[c]) > tol {
+            return None;
+        }
+    }
+    let mut avg = [
+        ((sum_c[0] + count / 2) / count) as u8,
+        ((sum_c[1] + count / 2) / count) as u8,
+        ((sum_c[2] + count / 2) / count) as u8,
+        ((sum_c[3] + count / 2) / count) as u8,
+    ];
+    if is_normal {
+        let nx = (f32::from(avg[0]) / 255.0) * 2.0 - 1.0;
+        let ny = (f32::from(avg[1]) / 255.0) * 2.0 - 1.0;
+        let nz = (f32::from(avg[2]) / 255.0) * 2.0 - 1.0;
+        let len = (nx * nx + ny * ny + nz * nz).sqrt();
+        let (ux, uy, uz) = if len > 1.0e-5 {
+            (nx / len, ny / len, nz / len)
+        } else {
+            (0.0, 0.0, 1.0)
+        };
+        avg[0] = ((ux * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
+        avg[1] = ((uy * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
+        avg[2] = ((uz * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
+        avg[3] = 255;
+    }
+    Some(RgbaImage::from_pixel(4, 4, Rgba(avg)))
 }
 
 pub fn downscale_rgba_box_max_res(src: &RgbaImage, max_res: u32, is_normal: bool) -> RgbaImage {

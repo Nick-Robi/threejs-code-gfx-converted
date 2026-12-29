@@ -1,5 +1,6 @@
 import { THREE } from "./vendor_refs.mjs";
 import { isObjectVisible, sanitizeSceneGeometries } from "./clock.mjs";
+import { skinBoneKey, validateSceneSkins } from "./scene_primitives.mjs";
 import { detectSymmetryPairs, extractPrimitiveSpine, spineToJoints } from "./skeleton_spines.mjs";
 
 const PIVOT_RE = /(?:pivot|joint|hinge|gimbal|turret|yaw|pitch|roll|socket|mount|attach|cradle)/i;
@@ -108,9 +109,55 @@ function computePivotNormalization(retained, unitScale, normalizePivot) {
   };
 }
 
+function sameTransform(a, b) {
+  return a.elements.every((v, i) => Math.abs(v - b.elements[i]) < 1e-8);
+}
+
+function registerDetachedRigs(scene, ordered, nodes, uuidToNodeId) {
+  const spaces = [{ offset: new THREE.Matrix4(), copies: new Map(ordered.map((obj, i) => [obj, nodes[i]])) }];
+  function attach(parent, local, name, nodeKind) {
+    const id = `node_${String(nodes.length).padStart(3, "0")}`;
+    const world = new THREE.Matrix4().fromArray(parent.worldMatrix).multiply(local);
+    const worldTransform = decomposeTrs(world), determinant = world.determinant();
+    const node = {
+      id, name, parentId: parent.id, childIds: [], nodeKind, localTransform: decomposeTrs(local),
+      worldTransform, worldMatrix: world.toArray(), localBounds: null, worldBounds: null,
+      pivotOrigin: [...worldTransform.position], meshIds: [], primitiveSpineId: null, determinant, negativeScale: determinant < 0,
+    };
+    parent.childIds.push(id);
+    nodes.push(node);
+    return node;
+  }
+  function copyChain(obj, copies) {
+    if (!copies.has(obj)) {
+      const parent = copyChain(obj.parent, copies);
+      copies.set(obj, attach(parent, obj.matrix, obj.name || obj.type, obj.isBone ? "bone-hint" : "group"));
+    }
+    return copies.get(obj);
+  }
+  for (const mesh of ordered) {
+    if (!mesh.isSkinnedMesh || mesh.bindMode !== THREE.DetachedBindMode) continue;
+    // WHY(spec): glTF 2.0 ignores the mesh node transform for skinning. Three.js detached meshes apply it after joint blending.
+    const offset = mesh.matrixWorld.clone().multiply(mesh.bindMatrixInverse);
+    let space = spaces.find(s => sameTransform(s.offset, offset));
+    if (!space) {
+      const local = scene.matrixWorld.clone().invert().multiply(offset).multiply(scene.matrixWorld);
+      const pos = new THREE.Vector3(), rot = new THREE.Quaternion(), scale = new THREE.Vector3();
+      local.decompose(pos, rot, scale);
+      if (!sameTransform(local, new THREE.Matrix4().compose(pos, rot, scale))) {
+        throw new Error("Detached skin offset cannot be represented by a joint TRS");
+      }
+      const root = attach(nodes[0], local, `${mesh.name || "Skin"}_Space`, "group");
+      space = { offset, copies: new Map([[scene, root]]) };
+      spaces.push(space);
+    }
+    for (const bone of mesh.skeleton.bones) uuidToNodeId.set(skinBoneKey(mesh, bone), copyChain(bone, space.copies).id);
+  }
+}
+
 export function extractSkeletonFromScene(scene, opts = {}) {
+  validateSceneSkins(scene);
   sanitizeSceneGeometries(scene);
-  scene.updateMatrixWorld(true);
   const unitScale = opts.unitScale ?? 1, normalizePivot = opts.normalizePivot ?? true, includeInvisible = opts.includeInvisible ?? false;
   const retained = collectRetainedSet(scene, opts.assetNodeIds, includeInvisible);
   const pivot = opts.pivotNormalization ?? computePivotNormalization(retained, unitScale, normalizePivot);
@@ -128,6 +175,7 @@ export function extractSkeletonFromScene(scene, opts = {}) {
   const nodes = [], primitiveSpines = [], curveSkeletonJoints = [], tmpBox = new THREE.Box3(), uuidToNodeId = new Map();
   for (const obj of ordered) {
     const id = objToId.get(obj);
+    if (uuidToNodeId.has(obj.uuid)) throw new Error("Ambiguous skeleton node UUID");
     uuidToNodeId.set(obj.uuid, id);
     const parentId = obj === scene || !obj.parent ? null : objToId.get(obj.parent) ?? null;
     const childIds = obj.children.filter((c) => objToId.has(c)).map((c) => objToId.get(c));
@@ -152,6 +200,7 @@ export function extractSkeletonFromScene(scene, opts = {}) {
       pivotOrigin: [...worldTransform.position], meshIds, primitiveSpineId, determinant: det, negativeScale: det < 0,
     });
   }
+  registerDetachedRigs(scene, ordered, nodes, uuidToNodeId);
   const nb = pivot.normalizedBounds;
   const diag = Math.hypot(nb.max[0] - nb.min[0], nb.max[1] - nb.min[1], nb.max[2] - nb.min[2]);
   return {

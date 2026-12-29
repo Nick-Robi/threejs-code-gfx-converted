@@ -1,0 +1,22 @@
+{
+  "root_cause": "simulate_nedo_on_garment exported oversized f32::max broadphase bounding capsules into TinyNedoWebGpuPayload.colliders even though Rust excluded them from hard collision projection, causing Web CPU and WGSL solvers to eject garment particles outward by 9.25% to 25.60% mean edge stretch and into 5 to 6 adjacent meshes on step 1.",
+  "prevention": "Inscribe exported runtime colliders strictly inside the draped garment with verified zero initial penetration, and step both JS CPU and 10-binding ping-pong WebGPU WGSL solvers with two-substep XPBD plus immutable drape anchors bounding excursion inside verified inter-layer clearance.",
+  "scope": "Audited runtime collider export in flagship_glb_qa.rs and both CPU and WebGPU WGSL solvers in physics_scripts.rs across canonical and meshopt-compressed Web GLBs for anime_vanguard, anime_swapped, and realistic_atelier.",
+  "found": 3,
+  "fixed": 3,
+  "paths": [
+    "product/crates/t2a-runtime/src/flagship_glb_qa.rs",
+    "product/crates/t2a-export/src/physics_scripts.rs",
+    "product/crates/t2a-export/tests/vrm_and_physics.rs",
+    "product/sandbox-js/tests/web_nedo_runtime.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/web_nedo_runtime.test.mjs",
+    "command": "node --test product/sandbox-js/tests/web_nedo_runtime.test.mjs",
+    "failure": "Step 1 produced 9.248% to 24.199% CPU and 10.018% to 25.597% RTX 5080 WGSL mean edge stretch plus 6 Vanguard and 5 Swapped crossing mesh pairs.",
+    "success": "Exit 0 (15/15 tests with T2A_TEST_WEBGPU=1 via zero-dependency Chromium CDP); 100% particle coverage, 0.185% to 0.566% mean relative stretch on step 1 and step 10 across CPU and RTX 5080 WebGPU, nonzero cloth motion (1.02 to 1.64 mm), and 0 intersecting pairs across all Pass 5 and Pass 6 canonical and Web GLB MeshBVH checks.",
+    "mutation": "Restoring oversized broadphase capsules failed all three strain tests and reproduced 6 Vanguard and 5 Swapped crossing pairs; removing the anchor tether failed the reduced-clearance wind test.",
+    "sha256": "f6fa38918c0c2d1733df4a6796ff850ad7d656c84d62f31c32ea999d120eeb94"
+  }
+}

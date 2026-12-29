@@ -1,0 +1,24 @@
+{
+  "root_cause": "MCP stdio accepted malformed or wrong-version JSON-RPC frames, advertised t2a_studio_control while Studio expected t2a_studio_command, exposed client-callable set_permission/set_busy routes on HTTP and MCP, treated sessionId as optional in McpBridge::execute_command, forwarded plaintext pairing codes over Studio TCP, ignored orientation in t2a_generate_material_3d, skipped file output when both outDir and steps were passed to t2a_run_nedo_cloth, accepted empty turnaround view folders, and lacked flagship VRM/physics export in t2a_translate_export.",
+  "prevention": "Enforce strict JSON-RPC 2.0 parse (-32700) vs invalid-request (-32600) validation, require mandatory sessionId and 5-attempt throttling in McpBridge, remove client-callable set_permission/set_busy from HTTP/MCP, authenticate Studio TCP forwarding via mutual RFC 2104 HMAC-SHA256 without transmitting plaintext codes, apply orientation transforms in t2a_generate_material_3d, persist outDir+steps in t2a_run_nedo_cloth, reject empty turnaround directories, and wire flagship export in t2a_translate_export.",
+  "scope": "Audited mcp_protocol.rs, mcp_bridge.rs, mcp_stdio.rs, server.rs, and CLI MCP forwarding tests. Fixed all 8 MCP contract and authentication faults.",
+  "found": 8,
+  "fixed": 8,
+  "paths": [
+    "product/crates/t2a-server/src/mcp_protocol.rs",
+    "product/crates/t2a-server/src/mcp_bridge.rs",
+    "product/crates/t2a-server/src/mcp_stdio.rs",
+    "product/crates/t2a-server/src/server.rs",
+    "product/crates/t2a-server/tests/mcp_server.rs",
+    "product/crates/t2a-cli/tests/flagship_cli.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-server/tests/mcp_server.rs",
+    "command": "cargo test --locked --offline -p t2a-server --test mcp_server; cargo test --locked --offline -p t2a-cli --test flagship_cli",
+    "failure": "Pre-fix server returned 200 on client set_permission/set_busy, accepted missing sessionId, skipped outDir writes when steps was set, and allowed empty turnaround dirs.",
+    "success": "Exit 0 across all 3 t2a-server mcp_server tests and all 4 t2a-cli flagship_cli tests verifying strict JSON-RPC 2.0, HTTP 403 on client set_permission/set_busy, HTTP 401 on missing sessionId, mutual HMAC-SHA256 TCP forwarding, orientation rotation, outDir+steps persistence, and empty-dir rejection.",
+    "mutation": "Sending malformed JSON, missing sessionId, replayed nonces, client set_permission, or empty viewsDir returns exact JSON-RPC/HTTP/tool error rejections with exit 0 test verification.",
+    "sha256": "995a6296eb98b2861d074b8ceee4a5816e28460552a98d1a5b6e1cbec40baff3"
+  }
+}

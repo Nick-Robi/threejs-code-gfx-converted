@@ -1,5 +1,5 @@
 import { THREE } from "./vendor_refs.mjs";
-import { readF32Weights, readU16Joints } from "./clock.mjs";
+import { readFloatAttr, readU16Joints } from "./clock.mjs";
 
 export function bakeMorphTargetsInPlace(mesh, geo) {
   const influences = mesh.morphTargetInfluences;
@@ -50,67 +50,99 @@ export function bakeMorphTargetsInPlace(mesh, geo) {
   return true;
 }
 
-export function bakeSkinnedPoseAndExtractSkin(mesh, geo, uuidToNodeId) {
-  if (!mesh.isSkinnedMesh || !mesh.skeleton) return null;
-  mesh.skeleton.update();
-  const pos = geo.getAttribute("position"), norm = geo.getAttribute("normal");
-  const skinIdx = geo.getAttribute("skinIndex"), skinWt = geo.getAttribute("skinWeight");
-  if (!pos || !skinIdx || !skinWt) return null;
-
-  const joints = readU16Joints(skinIdx), weights = readF32Weights(skinWt);
-  const bones = mesh.skeleton.bones || [], boneInvs = mesh.skeleton.boneInverses || [];
-  const boneMats = bones.map((b, i) => {
-    const m = new THREE.Matrix4();
-    if (b && boneInvs[i]) m.multiplyMatrices(b.matrixWorld, boneInvs[i]);
-    return m;
-  });
-  const boneNormMats = boneMats.map((bm) => new THREE.Matrix3().getNormalMatrix(bm));
-
-  const posedPos = new Float32Array(pos.count * 3);
-  const posedNorm = norm ? new Float32Array(norm.count * 3) : null;
-  const v = new THREE.Vector3(), n = new THREE.Vector3(), acc = new THREE.Vector3(), tmp = new THREE.Vector3();
-  const bindMat = mesh.bindMatrix;
-  const postInv = mesh.bindMode === "detached" && Math.abs(mesh.matrixWorld.determinant()) > 1e-10
-    ? mesh.matrixWorld.clone().invert()
-    : mesh.bindMatrixInverse;
-  const bindNormMat = new THREE.Matrix3().getNormalMatrix(bindMat);
-  const postNormMat = new THREE.Matrix3().getNormalMatrix(postInv);
-
-  for (let i = 0; i < pos.count; i += 1) {
-    v.fromBufferAttribute(pos, i).applyMatrix4(bindMat); acc.set(0, 0, 0);
-    let wSum = 0;
-    for (let k = 0; k < 4; k += 1) {
-      const w = weights[i * 4 + k]; if (w <= 1e-6) continue;
-      const bm = boneMats[joints[i * 4 + k]]; if (!bm) continue;
-      acc.add(tmp.copy(v).applyMatrix4(bm).multiplyScalar(w));
-      wSum += w;
-    }
-    if (wSum <= 1e-6) acc.copy(v);
-    acc.applyMatrix4(postInv);
-    posedPos[i * 3] = acc.x; posedPos[i * 3 + 1] = acc.y; posedPos[i * 3 + 2] = acc.z;
-
-    if (posedNorm && norm) {
-      n.fromBufferAttribute(norm, i).applyMatrix3(bindNormMat); acc.set(0, 0, 0);
-      let nwSum = 0;
-      for (let k = 0; k < 4; k += 1) {
-        const w = weights[i * 4 + k]; if (w <= 1e-6) continue;
-        const nm = boneNormMats[joints[i * 4 + k]]; if (!nm) continue;
-        acc.add(tmp.copy(n).applyMatrix3(nm).multiplyScalar(w));
-        nwSum += w;
-      }
-      if (nwSum <= 1e-6) acc.copy(n);
-      acc.applyMatrix3(postNormMat);
-      const len = acc.length(); if (len > 1e-6) acc.divideScalar(len);
-      posedNorm[i * 3] = acc.x; posedNorm[i * 3 + 1] = acc.y; posedNorm[i * 3 + 2] = acc.z;
-    }
+function checkMatrix(matrix, label) {
+  const e = matrix?.elements;
+  if (e?.length !== 16 || !e.every(v => Number.isFinite(Math.fround(v))) ||
+      e[3] !== 0 || e[7] !== 0 || e[11] !== 0 || Math.abs(e[15] - 1) > 1e-6 ||
+      !Number.isFinite(matrix.determinant()) || matrix.determinant() === 0) {
+    throw new Error(`Invalid skin ${label} matrix`);
   }
-  geo.setAttribute("position", new THREE.BufferAttribute(posedPos, 3));
-  if (posedNorm) geo.setAttribute("normal", new THREE.BufferAttribute(posedNorm, 3));
+}
+
+function checkSkin(mesh, geo) {
+  const { bones, boneInverses } = mesh.skeleton ?? {};
+  if (!Array.isArray(bones) || !bones.length || bones.length > 65536 ||
+      !Array.isArray(boneInverses) || bones.length !== boneInverses.length) {
+    throw new Error("Skin requires bones and one inverse bind per bone");
+  }
+  if (mesh.bindMode !== THREE.AttachedBindMode && mesh.bindMode !== THREE.DetachedBindMode) {
+    throw new Error("Unknown skin bind mode");
+  }
+  checkMatrix(mesh.matrixWorld, "world");
+  checkMatrix(mesh.bindMatrix, "bind");
+  checkMatrix(mesh.bindMatrixInverse, "post-bind");
+  const ids = new Set();
+  for (const [i, bone] of bones.entries()) {
+    if (!bone?.isBone || !bone.uuid || ids.has(bone.uuid)) throw new Error(`Invalid skin bone ${i}`);
+    ids.add(bone.uuid);
+    checkMatrix(bone.matrixWorld, "bone");
+    checkMatrix(boneInverses[i], "inverse bind");
+  }
+  const { position, skinIndex, skinWeight } = geo?.attributes ?? {};
+  const count = position?.count;
+  if (!Number.isInteger(count) || count < 1 || position.itemSize !== 3 || skinIndex?.normalized ||
+      [skinIndex, skinWeight].some(a => a?.itemSize !== 4 || a.count !== count)) {
+    throw new Error("Skin needs four joint indices and weights per vertex");
+  }
+  for (const attr of Object.values(geo.attributes)) {
+    if (!attr.array.every(v => Number.isFinite(Math.fround(v)))) throw new Error("Nonfinite skin attribute");
+  }
+  for (let i = 0; i < count; i++) {
+    let total = 0;
+    for (let j = 0; j < 4; j++) {
+      const index = skinIndex.getComponent(i, j), weight = skinWeight.getComponent(i, j);
+      if (!Number.isInteger(index) || index < 0 || index >= bones.length) throw new Error(`Invalid skin index at vertex ${i}`);
+      if (!Number.isFinite(weight) || weight < 0 || weight > 1) throw new Error(`Invalid skin weight at vertex ${i}`);
+      for (let k = 0; k < j && weight > 0; k++) {
+        if (skinWeight.getComponent(i, k) > 0 && skinIndex.getComponent(i, k) === index) {
+          throw new Error(`Duplicate skin influence at vertex ${i}`);
+        }
+      }
+      total += weight;
+    }
+    if (Math.abs(total - 1) > 1e-5) throw new Error(`Unnormalized skin weights at vertex ${i}`);
+  }
+}
+
+export function validateSceneSkins(scene) {
+  scene.updateMatrixWorld(true);
+  scene.traverse(obj => {
+    if (obj.isSkinnedMesh) {
+      checkSkin(obj, obj.geometry);
+      for (const bone of obj.skeleton.bones) {
+        let parent = bone;
+        while (parent && parent !== scene) parent = parent.parent;
+        if (!parent) throw new Error(`Skin bone outside the scene: ${bone.name}`);
+      }
+    } else if (obj.geometry?.attributes.skinIndex || obj.geometry?.attributes.skinWeight) {
+      throw new Error("Skin attributes require a SkinnedMesh");
+    }
+  });
+}
+
+export function skinBoneKey(mesh, bone) {
+  return mesh.bindMode === THREE.DetachedBindMode ? `${mesh.uuid}/${bone.uuid}` : bone.uuid;
+}
+
+export function bakeSkinnedPoseAndExtractSkin(mesh, geo, uuidToNodeId) {
+  if (!mesh.isSkinnedMesh) return null;
+  checkSkin(mesh, geo);
+  const { bones, boneInverses } = mesh.skeleton;
+  const boneNodeIds = bones.map(bone => uuidToNodeId?.get(skinBoneKey(mesh, bone)));
+  if (boneNodeIds.some(id => typeof id !== "string" || !id.trim()) || new Set(boneNodeIds).size !== bones.length) {
+    throw new Error(`Missing or ambiguous skin bone mapping on ${mesh.name}`);
+  }
+  // WHY(spec): glTF 2.0 inverse bind matrices map rest positions into joint space before the captured pose is applied.
+  const inverseBindMatrices = boneInverses.map(inverse => {
+    const local = inverse.clone().multiply(mesh.bindMatrix);
+    checkMatrix(local, "mesh-local inverse bind");
+    return local.toArray();
+  });
+  const joints = readU16Joints(geo.getAttribute("skinIndex"));
+  const weights = readFloatAttr(geo.getAttribute("skinWeight"));
   geo.setAttribute("aT2aSkinJoints", new THREE.BufferAttribute(joints, 4));
   geo.setAttribute("aT2aSkinWeights", new THREE.BufferAttribute(weights, 4));
-  geo.computeBoundingBox(); geo.computeBoundingSphere();
-  const boneNodeIds = bones.map((b) => (b && uuidToNodeId?.get(b.uuid)) || "");
-  return { boneNodeIds: boneNodeIds.every((id) => id.length > 0) ? boneNodeIds : [] };
+  return { boneNodeIds, inverseBindMatrices };
 }
 
 export function buildLineRibbonGeometry(lineObj) {

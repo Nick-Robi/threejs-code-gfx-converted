@@ -1,0 +1,243 @@
+{
+  "scope": "B1 through B4 integration on feat/prompt-to-playable",
+  "verdict": "PASS",
+  "combined_pipeline": "HOLD",
+  "dependencies": {
+    "authoring": "87e6cdb",
+    "unity_check": "259d5c926aee9d883e3110af80fe3dcab992a2a8",
+    "unicode_lookahead": "d5f4858"
+  },
+  "checks": [
+    {
+      "command": "cargo test --locked --offline -p t2a-runtime -p t2a-cli -p t2a-studio --test design",
+      "exit_code": 0,
+      "runtime": 9,
+      "cli": 9,
+      "studio": 5
+    },
+    {
+      "command": "cargo test --locked --offline -p t2a-runtime --lib design_agent",
+      "exit_code": 0,
+      "passed": 2
+    },
+    {
+      "command": "cargo test --locked --offline -p t2a-cli --bin three2asset",
+      "exit_code": 0,
+      "passed": 3
+    },
+    {
+      "command": "cargo test --locked --offline -p t2a-studio --tests",
+      "exit_code": 0,
+      "passed": 26,
+      "history": 3
+    },
+    {
+      "command": "cargo clippy --locked --offline -p t2a-cli -p t2a-studio -p t2a-runtime --all-targets --no-deps -- -D warnings",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --locked --offline -p t2a-export --test export_pipeline channel_packer_ue5_unity_and_roblox_pixel_accuracy",
+      "exit_code": 0
+    },
+    {
+      "command": "python -B -m unittest discover -s product/workers/blender/tests -p test_blender_adapters.py -k test_convert_engines_all_targets_and_pixel_parity",
+      "exit_code": 0
+    },
+    {
+      "command": "python -B -m unittest discover -s product/workers/unity/tests",
+      "exit_code": 0,
+      "passed": 10
+    },
+    {
+      "command": "python -IB scripts/check_repository.py",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB scripts/done_contract.py ci-check",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/verify_changes.py --fix",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/verify_changes.py --audit-defects --base 310f5e6",
+      "exit_code": 0
+    },
+    {
+      "command": "node scripts/comment_rules.ts",
+      "scope": "24 B source and test files from the physical Git root",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/anti_slop_lint.py --repo .",
+      "scope": "All tracked and nonignored files supplied explicitly",
+      "exit_code": 0
+    },
+    {
+      "command": "python -IB tools/rehab/anti_slop_lint.py --repo .",
+      "scope": "Unfiltered local tree",
+      "exit_code": 1,
+      "findings": "19 pre-existing findings confined to ignored scratch/_recovered_c_drive_20261214"
+    }
+  ],
+  "studio": {
+    "entry": "File > New from Prompt (Ctrl+Shift+N)",
+    "independent_run": "At 510 by 780, cancelled an explorer, opened a car, advanced from 8/14 to 9/14, checked the matching detailed view, confirmed replacement of a dirty script and verified the model-only bake request.",
+    "exit_code": 0,
+    "backend": "Native egui offscreen with real Chromium sandbox frames. Bake dispatch used the offline backend."
+  },
+  "cli": {
+    "examples": [
+      "three2asset design --prompt \"Tall slim teal explorer with a backpack\" --out out/explorer --preview",
+      "three2asset design --from-concept out/explorer/concept.js --out out/revised --preview",
+      "three2asset design --prompt \"Orange knotted cable\" --author-brief --out out/brief",
+      "three2asset design --from-design out/brief/design.json --out out/imported --preview",
+      "three2asset design --prompt \"Orange knotted cable\" --codex --out out/custom",
+      "three2asset convert out/explorer/model.js --out out/explorer-job --targets canonical-glb,unity,ue5 --res 1024 --ssaa 2 --capture-res 512"
+    ],
+    "artifacts": "out/prompt-to-playable/b-integration-eh7bj_uy",
+    "explorer_replay_sha256": {
+      "design.json": "181f1e05adfff54088dcbabba2f061d7c7b8ea0197ab3ecb7a4bd38807ef00f1",
+      "concept.js": "b5d10c54bfe90819f187d033731398838a990a996e5a9f44032737674307a82c",
+      "model.js": "dad1ee97816b5bce78830f7aac290cac6c2ddce9be7585d238ea615204be8a3e"
+    },
+    "replay_exit_codes": [
+      0,
+      0,
+      0
+    ],
+    "same_destination_race_sorted_exit_codes": [
+      0,
+      1
+    ],
+    "lit_pngs_per_subject": 14,
+    "foreground_sample_percent_ranges": {
+      "explorer": [
+        3.7,
+        7.1
+      ],
+      "manual_cable": [
+        10.5,
+        19.3
+      ]
+    },
+    "coverage_method": "Sampled every fifth pixel on both axes against the upper-left background pixel in each 512 by 512 frame.",
+    "codex": "Only native mocks and a missing executable were invoked for authoring. Installed Codex 0.177.4 help and feature metadata were checked offline. T2A_CODEX_PATH selects a native executable, otherwise PATH is searched. Timeout 180 seconds, JSON response 512 KiB, each module 128 KiB."
+  },
+  "negative_controls": [
+    {
+      "case": "Original history override lost Ctrl+B and Ctrl+F from History while Code passed",
+      "exit_code": 101,
+      "corrected_exit_code": 0
+    },
+    {
+      "case": "Clear unsaved source on cancel in a disposable Studio build",
+      "exit_code": 101,
+      "corrected_exit_code": 0
+    },
+    {
+      "case": "Restore requires-only source exclusions in an isolated CLI parser, accepting four bad combinations",
+      "exit_code": 101,
+      "corrected_exit_code": 0
+    },
+    {
+      "case": "UTF-8 data across JSX lookahead before C0",
+      "exit_code": 101,
+      "corrected_exit_code": 0
+    },
+    {
+      "case": "Malformed ESM, incorrect export, external import, source drift, bad prompt, failed Chromium or existing output",
+      "exit_code": 1
+    },
+    {
+      "case": "Missing, malformed, failed or oversized mock provider",
+      "exit_code": 1,
+      "valid_mock_exit_code": 0
+    },
+    {
+      "case": "Missing Blender evidence, wrong map path, existing project or outside output directory",
+      "exit_code": 1,
+      "unity_invoked": false
+    }
+  ],
+  "unity": {
+    "version": "6000.3.29f1",
+    "command": "python -B product/workers/unity/verify_import.py --input out/production/02-procedural-relic/presets/unity/asset_unity.fbx --kind prop --out out/relic-unity",
+    "renderer": "Built-in Standard, with the reviewed bundled postprocessor in fresh projects",
+    "local_reports": [
+      {
+        "file": "out/prompt-to-playable/b-relic-current-4100612/report.json",
+        "exit_code": 0,
+        "triangles": 4224,
+        "meshes": 2,
+        "bindings": 9,
+        "isolated": true
+      },
+      {
+        "file": "out/prompt-to-playable/b-relic-negative-3056640/report.json",
+        "exit_code": 1,
+        "failure": "Missing T2A_Part_Wheel_FL"
+      },
+      {
+        "file": "out/prompt-to-playable/b-explorer-3714654/report.json",
+        "exit_code": 0,
+        "bindings": 32,
+        "weighted": 25958,
+        "bent": 1885,
+        "max_rest_error_metres": 5.266248308544164e-7
+      },
+      {
+        "file": "out/prompt-to-playable/b-bad-bind-254e83eb/report.json",
+        "exit_code": 1,
+        "failure": "Zeroed bind rejected on BellowsPocket_brass_mesh"
+      },
+      {
+        "file": "out/b4-invalid-weight-03/report.json",
+        "exit_code": 1,
+        "failure": "Influence outside Hips"
+      },
+      {
+        "file": "out/b4-pilot-live-03/report.json",
+        "exit_code": 0
+      },
+      {
+        "file": "out/b4-prop-live-03/report.json",
+        "exit_code": 0
+      },
+      {
+        "file": "out/b4-vehicle-02/report.json",
+        "exit_code": 0,
+        "fixture": "synthetic",
+        "wheels_moved": 4
+      },
+      {
+        "file": "out/b4-environment-02/report.json",
+        "exit_code": 0,
+        "fixture": "synthetic",
+        "floor_hits": 3,
+        "doors": 1
+      },
+      {
+        "file": "out/b4-vehicle-live-03/report.json",
+        "exit_code": 1,
+        "failure": "Pre-F2 vehicle lacks independent wheel geometry"
+      },
+      {
+        "file": "out/b4-room-live-03/report.json",
+        "exit_code": 1,
+        "failure": "Pre-F2 room lacks an independent door"
+      }
+    ]
+  },
+  "defect_records": [
+    ".rehab/defects/design-cli-flags.json",
+    ".rehab/defects/history-navigation.json",
+    ".rehab/defects/unity-import.json"
+  ],
+  "limits": [
+    "No live provider or billing test. Cancelling ignores the result and cannot recall a sent request.",
+    "Regenerate vehicle and room with F2 and rerun Unity checks. No URP, HDRP or Unreal editor validation here.",
+    "No historical contract grading, remote CI or release sign-off. Output reports are local and ignored by Git."
+  ]
+}

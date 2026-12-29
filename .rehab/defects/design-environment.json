@@ -1,0 +1,19 @@
+{
+  "root_cause": "In the first workshop pass the tool chest sat above the shelf, sash sections shared edges and independent panel and debris placements left faces coincident. The A builder corrected these placements without focused regression checks.",
+  "prevention": "Verify the actual bench and chest intersect, detect repeated directed edges in welded sashes, check facade and gantry panel spacing and require separated bricks seated on the floor. Preserve the corrected workshop source.",
+  "scope": "Repository search for ToolChest, FallenBricks, RivetedPiers and HoistTrack found one industrial generator. Counts refer to archived out/prompt-to-playable/pass1 room geometry. Concept had 2 coplanar groups, 4 shared edges and 1 detached chest. Model had 13 coplanar groups and 4 shared edges. A already repaired all 24. This change adds coverage.",
+  "found": 24,
+  "fixed": 24,
+  "paths": [
+    "product/sandbox-js/tests/contact_environment.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/contact_environment.test.mjs",
+    "command": "node --test product/sandbox-js/tests/contact_environment.test.mjs",
+    "failure": "Blender replay of archived pass1 geometry exited 1 including a detached concept ToolChest and four edges of incidence four on each level across the two sashes.",
+    "success": "Both current workshop levels exited 0 in Blender and five new Node checks passed with exit 0. Both source hashes match the A evidence.",
+    "mutation": "In memory raised the chest center from 0.505 m to its archived 0.507 m. Both levels failed the ToolChest contact assertion with exit 1. The unchanged builder then passed with exit 0.",
+    "sha256": "8388f84345453ffb0fd57d180b43597a6c3519c486110c75c6c5f33a762beef8"
+  }
+}

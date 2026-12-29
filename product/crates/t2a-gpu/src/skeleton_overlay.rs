@@ -2,11 +2,12 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 
 use bytemuck::{Pod, Zeroable};
-use glam::Vec3;
-use t2a_types::SkeletonIr;
+use glam::{Mat4, Vec3};
+use crate::{LoadedGlbScene, ScenePose};
+use t2a_types::{CharacterPhysicsIr, ColliderShapeKind, SkeletonIr};
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct OverlayVertex {
     pub position: [f32; 3],
     pub color: [f32; 4],
@@ -32,6 +33,9 @@ const CURVE_BONE_COLOR: [f32; 4] = [0.98, 0.72, 0.16, 0.98];
 const JOINT_DIAMOND_COLOR: [f32; 4] = [1.0, 0.88, 0.35, 1.0];
 const SPINE_AXIS_COLOR: [f32; 4] = [0.96, 0.45, 0.71, 0.95];
 const SPINE_RING_COLOR: [f32; 4] = [0.18, 0.88, 0.76, 0.85];
+const COLLIDER_EMERALD_COLOR: [f32; 4] = [0.16, 0.90, 0.56, 0.95];
+const SPRING_CYAN_COLOR: [f32; 4] = [0.12, 0.88, 0.98, 0.96];
+const JIGGLE_CORAL_COLOR: [f32; 4] = [1.0, 0.44, 0.38, 0.98];
 
 fn push_segment(out: &mut Vec<OverlayVertex>, a: Vec3, b: Vec3, color: [f32; 4]) {
     if !(a.is_finite() && b.is_finite()) {
@@ -199,5 +203,121 @@ pub fn build_skeleton_overlay_vertices(skeleton: &SkeletonIr) -> Vec<OverlayVert
         }
     }
 
+    verts
+}
+
+fn push_circle_ring(
+    out: &mut Vec<OverlayVertex>,
+    center: Vec3,
+    u: Vec3,
+    v: Vec3,
+    radius: f32,
+    segments: u32,
+    color: [f32; 4],
+) {
+    let r = radius;
+    let segs = segments.max(8);
+    let mut prev = center + u * r;
+    for i in 1..=segs {
+        let theta = (i as f32 / segs as f32) * TAU;
+        let curr = center + (u * theta.cos() + v * theta.sin()) * r;
+        push_segment(out, prev, curr, color);
+        prev = curr;
+    }
+}
+
+fn push_sphere_wireframe(out: &mut Vec<OverlayVertex>, center: Vec3, radius: f32, color: [f32; 4]) {
+    push_circle_ring(out, center, Vec3::X, Vec3::Y, radius, 18, color);
+    push_circle_ring(out, center, Vec3::Y, Vec3::Z, radius, 18, color);
+    push_circle_ring(out, center, Vec3::X, Vec3::Z, radius, 18, color);
+}
+
+fn push_capsule_wireframe(out: &mut Vec<OverlayVertex>, a: Vec3, b: Vec3, radius: f32, color: [f32; 4]) {
+    let axis = b - a;
+    if axis.length_squared() < 1e-12 {
+        push_sphere_wireframe(out, a, radius, color);
+        return;
+    }
+    let dir = axis.normalize();
+    let ref_ax = if dir.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+    let u = dir.cross(ref_ax).normalize();
+    let v = dir.cross(u).normalize();
+    let r = radius;
+    push_circle_ring(out, a, u, v, r, 16, color);
+    push_circle_ring(out, a, u, dir, r, 16, color);
+    push_circle_ring(out, a, v, dir, r, 16, color);
+    push_circle_ring(out, b, u, v, r, 16, color);
+    push_circle_ring(out, b, u, dir, r, 16, color);
+    push_circle_ring(out, b, v, dir, r, 16, color);
+    for side in [u, -u, v, -v] {
+        push_segment(out, a + side * r, b + side * r, color);
+    }
+}
+
+pub fn build_posed_skeleton_overlay(pose: &ScenePose) -> Vec<OverlayVertex> {
+    let mut vertices = Vec::new();
+    for &(start, end) in &pose.bone_edges {
+        push_segment(&mut vertices, start.into(), end.into(), HIERARCHY_BONE_COLOR);
+    }
+    vertices
+}
+
+pub fn build_physics_overlay_for_pose(pose: &ScenePose, physics: &CharacterPhysicsIr) -> Vec<OverlayVertex> {
+    physics_vertices(Some(pose), physics)
+}
+
+pub fn build_physics_overlay_from_scene(scene: &LoadedGlbScene, physics: &CharacterPhysicsIr) -> Vec<OverlayVertex> {
+    build_physics_overlay_for_pose(scene, physics)
+}
+
+pub fn build_physics_overlay_vertices(physics: &CharacterPhysicsIr) -> Vec<OverlayVertex> {
+    physics_vertices(None, physics)
+}
+
+fn physics_vertices(pose: Option<&ScenePose>, physics: &CharacterPhysicsIr) -> Vec<OverlayVertex> {
+    let mut verts = Vec::new();
+    let transform = |name: &str| match pose {
+        Some(pose) => pose.transform(name),
+        None => Some(Mat4::IDENTITY),
+    };
+    for col in &physics.colliders {
+        let Some(world) = transform(&col.bone_name) else { continue; };
+        if !col.radius.is_finite() || col.radius <= 0. { continue; }
+        let first = verts.len();
+        let (a, b) = (Vec3::from(col.offset), Vec3::from(col.tail));
+        match col.shape {
+            ColliderShapeKind::Sphere => push_sphere_wireframe(&mut verts, a, col.radius, COLLIDER_EMERALD_COLOR),
+            ColliderShapeKind::Capsule => push_capsule_wireframe(&mut verts, a, b, col.radius, COLLIDER_EMERALD_COLOR),
+        }
+        for vertex in &mut verts[first..] {
+            vertex.position = world.transform_point3(vertex.position.into()).to_array();
+        }
+    }
+    for chain in &physics.springs {
+        let mut previous = None;
+        for joint in &chain.joints {
+            let Some(world) = transform(&joint.bone_name) else {
+                previous = None;
+                continue;
+            };
+            let pos = world.w_axis.truncate();
+            if let Some(start) = previous {
+                push_segment(&mut verts, start, pos, SPRING_CYAN_COLOR);
+            }
+            push_octahedron(&mut verts, pos, joint.hit_radius, SPRING_CYAN_COLOR);
+            previous = pose.map(|_| pos);
+        }
+    }
+    for zone in &physics.jiggle_zones {
+        let Some(world) = transform(&zone.bone_name) else { continue; };
+        let pos = world.w_axis.truncate();
+        let basis = glam::Mat3::from_mat4(world);
+        let u = (basis * Vec3::X).normalize_or_zero();
+        let v = (basis * Vec3::Z).normalize_or_zero();
+        let (ax_u, ax_v) = if u.length_squared() > 0.25 && v.length_squared() > 0.25 { (u, v) } else { (Vec3::X, Vec3::Z) };
+        let r = (zone.squash_limit * 0.32).clamp(0.024, 0.085);
+        push_octahedron(&mut verts, pos, r, JIGGLE_CORAL_COLOR);
+        push_circle_ring(&mut verts, pos, ax_u, ax_v, r * 1.15, 14, JIGGLE_CORAL_COLOR);
+    }
     verts
 }

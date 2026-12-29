@@ -47,6 +47,8 @@ pub(crate) const SANDBOX_HTML: &str = r#"<!doctype html>
 pub(crate) struct SandboxBundles {
     pub vendor_js: Arc<Vec<u8>>,
     pub runtime_js: Arc<Vec<u8>>,
+    pub basis_js: Option<Arc<Vec<u8>>>,
+    pub basis_wasm: Option<Arc<Vec<u8>>>,
 }
 
 static BUNDLE_CACHE: OnceLock<SandboxBundles> = OnceLock::new();
@@ -106,9 +108,22 @@ pub(crate) fn load_sandbox_bundles() -> T2aResult<&'static SandboxBundles> {
     let dir = resolve_sandbox_assets_dir()?;
     let vendor_js = Arc::new(std::fs::read(dir.join("vendor.min.js"))?);
     let runtime_js = Arc::new(std::fs::read(dir.join("runtime.min.js"))?);
+    let basis_dir = dir.join("basis");
+    let basis_js = basis_dir
+        .join("basis_transcoder.js")
+        .is_file()
+        .then(|| std::fs::read(basis_dir.join("basis_transcoder.js")).map(Arc::new))
+        .transpose()?;
+    let basis_wasm = basis_dir
+        .join("basis_transcoder.wasm")
+        .is_file()
+        .then(|| std::fs::read(basis_dir.join("basis_transcoder.wasm")).map(Arc::new))
+        .transpose()?;
     let _ = BUNDLE_CACHE.set(SandboxBundles {
         vendor_js,
         runtime_js,
+        basis_js,
+        basis_wasm,
     });
     BUNDLE_CACHE
         .get()

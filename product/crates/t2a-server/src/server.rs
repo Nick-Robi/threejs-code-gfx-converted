@@ -2,8 +2,10 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use axum::extract::State;
 use axum::routing::{get, post};
-use axum::Router;
+use axum::{Json, Router};
+use serde_json::Value;
 use t2a_runtime::{ColabOffloadAdapter, EnvironmentProbeReport, JobManager, JobManagerConfig};
 use t2a_types::{T2aError, T2aResult};
 use tokio::net::TcpListener;
@@ -12,6 +14,11 @@ use tokio::task::JoinHandle;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::TraceLayer;
 
+use crate::error::ApiError;
+use crate::mcp_bridge::{
+    BridgeCommandRequest, BridgeCommandResponse, BridgeRole,
+    BridgeStatusResponse, McpBridge, PairRequest,
+};
 use crate::routes_jobs::{
     cancel_job, fallback_route, get_job, get_job_artifact, get_job_events, list_jobs, post_jobs,
 };
@@ -44,6 +51,7 @@ pub struct AppState {
     pub jobs: JobManager,
     pub colab: ColabOffloadAdapter,
     pub cached_probe: RwLock<Option<EnvironmentProbeReport>>,
+    pub mcp_bridge: McpBridge,
 }
 
 impl AppState {
@@ -57,8 +65,92 @@ impl AppState {
             jobs,
             colab: ColabOffloadAdapter::default(),
             cached_probe: RwLock::new(None),
+            mcp_bridge: McpBridge::new(),
         })
     }
+}
+
+pub async fn get_mcp_status(State(state): State<Arc<AppState>>) -> Json<BridgeStatusResponse> {
+    Json(state.mcp_bridge.status())
+}
+
+pub async fn post_mcp_pair(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let obj = body
+        .as_object()
+        .ok_or_else(|| ApiError::bad_request("expected JSON object"))?;
+    let action = match obj.get("action") {
+        Some(Value::String(s)) => Some(s.as_str()),
+        Some(_) => return Err(ApiError::bad_request("action must be a string")),
+        None => None,
+    };
+    if obj.contains_key("permission")
+        || obj.contains_key("busy")
+        || matches!(action, Some("start" | "set_permission" | "set_busy"))
+    {
+        return Err(ApiError::forbidden(
+            "pairing challenge issuance, permission, and busy state are managed locally by Studio",
+        ));
+    }
+    if obj.contains_key("code")
+        || obj.contains_key("pairingCode")
+        || obj.contains_key("pairing_code")
+    {
+        return Err(ApiError::bad_request(
+            "never send plaintext pairing code; compute proofHex locally using HMAC-SHA256",
+        ));
+    }
+    let resolved = action.unwrap_or(if obj.contains_key("proofHex") { "pair" } else { "" });
+    match resolved {
+        "pair" => {
+            let role = match obj.get("role") {
+                Some(v) => serde_json::from_value::<BridgeRole>(v.clone())
+                    .map_err(|_| ApiError::bad_request("invalid role; expected 'bridge' or 'studio'"))?,
+                None => BridgeRole::Bridge,
+            };
+            let nonce = obj
+                .get("nonce")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| ApiError::bad_request("nonce is required"))?
+                .to_string();
+            let proof_hex = obj
+                .get("proofHex")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| ApiError::bad_request("proofHex is required"))?
+                .to_string();
+            let res = state.mcp_bridge.pair(PairRequest { role, nonce, proof_hex })?;
+            Ok(Json(serde_json::to_value(res).unwrap_or(Value::Null)))
+        }
+        "status" => Ok(Json(serde_json::to_value(state.mcp_bridge.status()).unwrap_or(Value::Null))),
+        "disconnect" => {
+            let sid = obj.get("sessionId").and_then(Value::as_str);
+            Ok(Json(serde_json::to_value(state.mcp_bridge.disconnect_session(sid)?).unwrap_or(Value::Null)))
+        }
+        "" => Err(ApiError::bad_request("action is required (pair, status, or disconnect)")),
+        other => Err(ApiError::bad_request(format!("unsupported pair action '{other}'"))),
+    }
+}
+
+pub async fn post_mcp_command(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<BridgeCommandRequest>,
+) -> Result<Json<BridgeCommandResponse>, ApiError> {
+    Ok(Json(state.mcp_bridge.execute_command(body).await?))
+}
+
+pub async fn post_mcp_disconnect(
+    State(state): State<Arc<AppState>>,
+    body: Result<Option<Json<Value>>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BridgeStatusResponse>, ApiError> {
+    let body = body.ok().flatten();
+    let sid = body.as_ref().and_then(|Json(value)| value.get("sessionId")).and_then(Value::as_str);
+    Ok(Json(state.mcp_bridge.disconnect_session(sid)?))
 }
 
 pub fn build_router(state: Arc<AppState>) -> Router {
@@ -77,6 +169,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/jobs/{id}/artifacts/{*path}", get(get_job_artifact))
         .route("/api/jobs/{id}/cancel", post(cancel_job))
         .route("/api/colab/batch-script", post(post_colab_batch_script))
+        .route("/api/mcp/status", get(get_mcp_status))
+        .route("/api/mcp/pair", post(post_mcp_pair))
+        .route("/api/mcp/command", post(post_mcp_command))
+        .route("/api/mcp/disconnect", post(post_mcp_disconnect))
         .fallback(fallback_route)
         .layer(cors)
         .layer(TraceLayer::new_for_http())
@@ -108,11 +204,7 @@ pub async fn start_server(config: ServerConfig) -> T2aResult<RunningServer> {
         .map_err(|err| T2aError::Storage(format!("failed to bind {bind_addr}: {err}")))?;
     let addr = listener.local_addr()?;
     let handle = tokio::spawn(async move { axum::serve(listener, router).await });
-    Ok(RunningServer {
-        addr,
-        state,
-        handle,
-    })
+    Ok(RunningServer { addr, state, handle })
 }
 
 pub async fn serve(config: ServerConfig) -> T2aResult<()> {
@@ -124,7 +216,5 @@ pub async fn serve(config: ServerConfig) -> T2aResult<()> {
         .map_err(|err| T2aError::Storage(format!("failed to bind {bind_addr}: {err}")))?;
     let addr = listener.local_addr()?;
     tracing::info!("t2a-server listening on http://{addr}");
-    axum::serve(listener, router)
-        .await
-        .map_err(T2aError::Io)
+    axum::serve(listener, router).await.map_err(T2aError::Io)
 }

@@ -1,0 +1,24 @@
+{
+  "root_cause": "studio-ci.yml omitted GPU, flagship_pipeline, theme_contrast, standalone clearance, Web NeDO runtime, shared-process isolation, and Colab extractor gates, and pre-existing Rust 1.100 clippy chunks_exact/lifetime lints blocked strict -D warnings.",
+  "prevention": "Gate all regression suites in .github/workflows/studio-ci.yml using dynamic runner selection and modernize chunks_exact/lifetime/multiple_of idioms in t2a-geom and t2a-export.",
+  "scope": "Audited .github/workflows/studio-ci.yml and strict clippy diagnostics across all 10 workspace crates.",
+  "found": 9,
+  "fixed": 9,
+  "paths": [
+    ".github/workflows/studio-ci.yml",
+    "product/crates/t2a-geom/src/vertex_weld.rs",
+    "product/crates/t2a-geom/tests/weld_and_uv_overlap.rs",
+    "product/crates/t2a-export/src/glb_image_roles.rs",
+    "product/crates/t2a-export/src/glb_lod_prune.rs",
+    "product/crates/t2a-export/src/pixel_ops.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-geom/tests/weld_and_uv_overlap.rs",
+    "command": "cargo test --locked --offline -p t2a-geom --test weld_and_uv_overlap",
+    "failure": "Strict clippy failed on 3 t2a-geom and 6 t2a-export lints, and studio-ci.yml omitted t2a-gpu, flagship_pipeline, theme_contrast, standalone clearance, and Web NeDO runtime checks.",
+    "success": "Exit 0 across weld_and_uv_overlap and cargo clippy --lib --bins --no-deps -- -D warnings (0 warnings across all 10 crates) with all suites gated in studio-ci.yml.",
+    "mutation": "Restoring chunks_exact(3) immediately fails strict clippy with -D warnings.",
+    "sha256": "4e43e46c5bf88003b5a33b569294e15cf54b4c63f44aa9c603dd87af6fc5be23"
+  }
+}

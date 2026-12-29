@@ -30,8 +30,8 @@ pub struct NormalErrorStats {
 }
 
 pub fn percentile_f64(values: &mut [f64], p: f64) -> f64 {
-    if values.is_empty() {
-        return 0.0;
+    if values.is_empty() || !p.is_finite() || values.iter().any(|v| !v.is_finite()) {
+        return f64::NAN;
     }
     if values.len() == 1 {
         return values[0];
@@ -75,6 +75,13 @@ pub fn extract_foreground_mask_rgba(img: &RgbaImage) -> Vec<bool> {
     }
 }
 
+fn require_foreground(overlap: usize) -> T2aResult<()> {
+    if overlap == 0 {
+        return Err(T2aError::Qa("no overlapping foreground pixels".to_string()));
+    }
+    Ok(())
+}
+
 pub fn compute_silhouette_iou_masks(ref_mask: &[bool], test_mask: &[bool]) -> T2aResult<f64> {
     if ref_mask.len() != test_mask.len() {
         return Err(T2aError::Qa(format!(
@@ -87,16 +94,13 @@ pub fn compute_silhouette_iou_masks(ref_mask: &[bool], test_mask: &[bool]) -> T2
         .par_iter()
         .zip(test_mask.par_iter())
         .fold(
-            || (0u64, 0u64),
-            |(inter, uni), (&r, &t)| (inter + u64::from(r && t), uni + u64::from(r || t)),
+            || (0usize, 0usize),
+            |(inter, uni), (&r, &t)| (inter + usize::from(r && t), uni + usize::from(r || t)),
         )
         .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
 
-    if union == 0 {
-        Ok(1.0)
-    } else {
-        Ok((intersection as f64) / (union as f64))
-    }
+    require_foreground(intersection)?;
+    Ok((intersection as f64) / (union as f64))
 }
 
 pub fn compute_silhouette_iou(ref_alpha: &RgbaImage, test_alpha: &RgbaImage) -> T2aResult<f64> {
@@ -131,7 +135,9 @@ pub(crate) fn compute_albedo_delta_e00_with_samples(
 ) -> T2aResult<(DeltaE00Stats, Vec<f64>)> {
     let (w, h) = ref_albedo.dimensions();
     let expected = (w as usize) * (h as usize);
-    if (w, h) != test_albedo.dimensions() || ref_mask.len() != expected || test_mask.len() != expected
+    if (w, h) != test_albedo.dimensions()
+        || ref_mask.len() != expected
+        || test_mask.len() != expected
     {
         return Err(T2aError::Qa("albedo/mask dimension mismatch".to_string()));
     }
@@ -149,17 +155,7 @@ pub(crate) fn compute_albedo_delta_e00_with_samples(
         })
         .collect();
 
-    if samples.is_empty() {
-        let any_fg = ref_mask.iter().any(|&v| v) || test_mask.iter().any(|&v| v);
-        let penalty = if any_fg { 100.0 } else { 0.0 };
-        let stats = DeltaE00Stats {
-            mean: penalty,
-            p95: penalty,
-            overlap_pixels: 0,
-        };
-        return Ok((stats, samples));
-    }
-
+    require_foreground(samples.len())?;
     let mean = samples.par_iter().copied().sum::<f64>() / (samples.len() as f64);
     let p95 = percentile_f64(&mut samples, 95.0);
     let stats = DeltaE00Stats {
@@ -234,23 +230,7 @@ pub(crate) fn compute_world_normal_error_with_samples(
         })
         .collect();
 
-    if pairs.is_empty() {
-        let any_fg = ref_mask.iter().any(|&v| v) || test_mask.iter().any(|&v| v);
-        let penalty = if any_fg { 180.0 } else { 0.0 };
-        let green_check = GreenChannelCheck {
-            mean_deg: penalty,
-            mean_deg_flipped: penalty,
-            inverted_green_detected: false,
-        };
-        let stats = NormalErrorStats {
-            mean_deg: penalty,
-            p95_deg: penalty,
-            overlap_pixels: 0,
-            green_check,
-        };
-        return Ok((stats, Vec::new()));
-    }
-
+    require_foreground(pairs.len())?;
     let count = pairs.len() as f64;
     let mean_deg = pairs.par_iter().map(|&(a, _)| a).sum::<f64>() / count;
     let mean_deg_flipped = pairs.par_iter().map(|&(_, b)| b).sum::<f64>() / count;

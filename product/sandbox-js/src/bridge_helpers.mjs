@@ -1,5 +1,6 @@
 import { THREE } from "./vendor_refs.mjs";
-import { fromBase64, realFetch } from "./clock.mjs";
+import { fromBase64, realFetch, toBase64 } from "./clock.mjs";
+import { downsampleNormal, downsampleRgba } from "./jfa_ao.mjs";
 
 export function rewriteBareVendorImports(code) {
   const map = typeof globalThis.__T2A_VENDOR_GET_BLOB_MAP__ === "function" ? globalThis.__T2A_VENDOR_GET_BLOB_MAP__() : {};
@@ -212,4 +213,58 @@ export async function uploadChannelBinary(baseUrl, idx, channelName, buf) {
     const res = await realFetch(url, { method: "POST", headers, body: slice });
     if (!res.ok) throw new Error(`AOV upload failed (${res.status}) for ${url}`);
   }
+}
+
+export async function finalizeBakeResult(res, { downsample, skipJfa, uploadBase, index }) {
+  const streamed = !!res.streamedChannels;
+  const preDs = !!res.preDownsampled;
+  const doDs = !streamed && !preDs && downsample && res.ssaaFactor > 1;
+  const baseColor = doDs ? downsampleRgba(res.baseColor, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : res.baseColor;
+  const normal = doDs ? downsampleNormal(res.normal, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : res.normal;
+  const orm = doDs ? downsampleRgba(res.orm, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : res.orm;
+  const emissive = doDs ? downsampleRgba(res.emissive, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : res.emissive;
+  const coverage = doDs ? downsampleRgba(res.coverage, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : res.coverage;
+  const extraBufs = {}, extraNames = Object.keys(res.extraChannels || {});
+  if (!streamed) {
+    for (const k of extraNames) {
+      const raw = res.extraChannels[k];
+      extraBufs[k] = doDs
+        ? (k === "clearcoatNormal" ? downsampleNormal(raw, res.bakeWidth, res.bakeHeight, res.ssaaFactor) : downsampleRgba(raw, res.bakeWidth, res.bakeHeight, res.ssaaFactor))
+        : raw;
+    }
+  }
+  const meta = {
+    materialId: res.materialId, materialName: res.materialName, sourceMaterialType: res.sourceMaterialType,
+    rendererPath: res.rendererPath, width: res.width, height: res.height,
+    bakeWidth: doDs ? res.width : res.bakeWidth, bakeHeight: doDs ? res.height : res.bakeHeight,
+    ssaaFactor: res.ssaaFactor, originBottomLeft: res.originBottomLeft, usedMrt: res.usedMrt,
+    jfaPasses: res.jfaPasses, jfaApplied: !skipJfa, downsampled: doDs || preDs, channelsUploaded: !!uploadBase,
+    baseColorIsSrgb: !!res.baseColorIsSrgb, ...(extraNames.length > 0 ? { extraChannels: extraNames } : {}),
+    alphaMode: res.alphaMode, alphaCutoff: res.alphaCutoff, doubleSided: res.doubleSided,
+    usesVertexColors: res.usesVertexColors, usesSourceUvTransform: res.usesSourceUvTransform,
+    usesWorldSpaceShading: !!res.usesWorldSpaceShading,
+    baseColorFactor: res.baseColorFactor, metallicFactor: res.metallicFactor,
+    roughnessFactor: res.roughnessFactor, emissiveFactor: res.emissiveFactor,
+    ...(res.dispersion !== undefined ? { dispersion: res.dispersion } : {}),
+    extensions: res.extensions, diagnostics: res.diagnostics,
+    bakeDurationMs: res.bakeDurationMs, jfaDurationMs: res.jfaDurationMs, aoDurationMs: res.aoDurationMs,
+  };
+  if (uploadBase) {
+    if (!streamed) {
+      await uploadChannelBinary(uploadBase, index, "baseColor", baseColor);
+      await uploadChannelBinary(uploadBase, index, "normal", normal);
+      await uploadChannelBinary(uploadBase, index, "orm", orm);
+      await uploadChannelBinary(uploadBase, index, "emissive", emissive);
+      await uploadChannelBinary(uploadBase, index, "coverage", coverage);
+      for (const k of extraNames) await uploadChannelBinary(uploadBase, index, k, extraBufs[k]);
+    }
+    return meta;
+  }
+  const extraB64 = {};
+  for (const k of extraNames) extraB64[k] = toBase64(extraBufs[k]);
+  return Object.assign(meta, {
+    baseColorB64: toBase64(baseColor), normalB64: toBase64(normal), ormB64: toBase64(orm),
+    emissiveB64: toBase64(emissive), coverageB64: toBase64(coverage),
+    ...(extraNames.length > 0 ? { extraChannelsB64: extraB64 } : {}),
+  });
 }

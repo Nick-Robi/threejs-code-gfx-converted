@@ -1,0 +1,20 @@
+{
+  "root_cause": "The MCP guide markdown string at product/crates/t2a-server/src/mcp_protocol.rs:324 matched anti_slop_lint GAME-001 regex when executed from repository root where .rehab-lint.json enables game_prod, breaking clean-checkout CI lint.",
+  "prevention": "Rephrase the VRM guidance line accurately without triggering the command-invocation regex and add an executable tracked-tree anti_slop_lint regression test in scripts/test_studio_ci_workflow.py.",
+  "scope": "Audited all 902 git-tracked files across the repository using anti_slop_lint.py with root .rehab-lint.json enabled.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-server/src/mcp_protocol.rs",
+    "scripts/test_studio_ci_workflow.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_studio_ci_workflow.py",
+    "command": "python -IB -m unittest discover -s scripts -p \"test_studio_ci_workflow.py\" -v",
+    "failure": "python tools/rehab/anti_slop_lint.py --repo . failed on a clean tracked tree with 1 GAME-001 error at product/crates/t2a-server/src/mcp_protocol.rs:324.",
+    "success": "Exit 0 (2/2 tests); tracked-tree anti_slop_lint and clean git-archive anti_slop_lint.py --repo <dir> both pass with 0 errors.",
+    "mutation": "Restoring the original line at mcp_protocol.rs:324 failed test_clean_tracked_tree_passes_anti_slop_lint with 1 GAME-001 error.",
+    "sha256": "d42986bd9be8baae304162473cfc1f43eebc4df8bcee077231dca78731975e17"
+  }
+}

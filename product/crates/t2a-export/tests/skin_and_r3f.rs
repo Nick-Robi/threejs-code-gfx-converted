@@ -256,8 +256,10 @@ fn gltfpack_web_splits_ktx2_and_r3f_stays_usegltf_compatible() {
         ..GltfpackOptions::default()
     };
     let web_args = build_gltfpack_args(EngineTarget::Web, &opts).expect("web args");
-    assert!(web_args.windows(2).any(|w| w == ["-tc", "color"]), "{web_args:?}");
+    assert!(!web_args.contains(&"-tc".to_string()), "{web_args:?}");
+    assert!(web_args.windows(2).any(|w| w == ["-tw", "color"]), "{web_args:?}");
     assert!(web_args.windows(2).any(|w| w == ["-tu", "normal,attrib"]), "{web_args:?}");
+    assert!(web_args.windows(2).any(|w| w == ["-tq", "10"]), "{web_args:?}");
     assert!(web_args.windows(2).any(|w| w == ["-tl", "2048"]), "{web_args:?}");
 
     let r3f_args = build_gltfpack_args(EngineTarget::R3f, &opts).expect("r3f args");
@@ -266,6 +268,7 @@ fn gltfpack_web_splits_ktx2_and_r3f_stays_usegltf_compatible() {
     assert!(
         !r3f_args.contains(&"-tc".to_string())
             && !r3f_args.contains(&"-tu".to_string())
+            && !r3f_args.contains(&"-tw".to_string())
             && !r3f_args.contains(&"-tl".to_string()),
         "{r3f_args:?}"
     );

@@ -11,8 +11,8 @@ use t2a_types::{HostGpuProbeResult, JobEvent, JobStage, JobStatus};
 
 use crate::app::render_workbench_ui;
 use crate::backend::StudioBackend;
-use crate::state::{StudioState, WorkbenchTab};
-use crate::theme::{apply_dcc_theme, CLEAR_CANVAS_SRGB};
+use crate::state::{RightInspectorTab, StudioState, WorkbenchTab};
+use crate::theme::{apply_studio_theme, clear_surface_srgb};
 use crate::wgpu_callback::ViewportGpuResources;
 
 #[derive(Debug, Clone)]
@@ -88,6 +88,8 @@ fn render_single_frame_png(
     state: &mut StudioState,
     backend: &StudioBackend,
 ) -> Result<Vec<u8>> {
+    apply_studio_theme(egui_ctx, state.theme_grade);
+    let clear = clear_surface_srgb(state.theme_grade);
     let (width, height, scale) = (target.width, target.height, target.scale);
     let mut final_shapes = Vec::new();
     let mut final_free = Vec::new();
@@ -144,7 +146,7 @@ fn render_single_frame_png(
                 view: &target.view, depth_slice: None, resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: CLEAR_CANVAS_SRGB[0], g: CLEAR_CANVAS_SRGB[1], b: CLEAR_CANVAS_SRGB[2], a: CLEAR_CANVAS_SRGB[3],
+                        r: clear[0], g: clear[1], b: clear[2], a: clear[3],
                     }),
                     store: wgpu::StoreOp::Store,
                 },
@@ -262,7 +264,10 @@ pub fn capture_studio_proof_views(cfg: &HeadlessCaptureConfig) -> Result<Headles
     let gpu = GpuContext::new_headless()
         .map_err(|e| anyhow::anyhow!("wgpu headless init failed: {e}"))?;
     let egui_ctx = egui::Context::default();
-    apply_dcc_theme(&egui_ctx);
+
+    let backend = StudioBackend::new_offline();
+    let mut state = StudioState::new(cfg.fixture_id.as_deref());
+    apply_studio_theme(&egui_ctx, state.theme_grade);
 
     let mut egui_renderer = Renderer::new(
         &gpu.device,
@@ -280,8 +285,6 @@ pub fn capture_studio_proof_views(cfg: &HeadlessCaptureConfig) -> Result<Headles
             wgpu::TextureFormat::Rgba8Unorm,
         ));
 
-    let backend = StudioBackend::new_offline();
-    let mut state = StudioState::new(cfg.fixture_id.as_deref());
     if let Some(ref job_dir) = cfg.job_dir {
         state.load_job_from_dir(job_dir);
         state.status_banner = None;
@@ -296,11 +299,14 @@ pub fn capture_studio_proof_views(cfg: &HeadlessCaptureConfig) -> Result<Headles
     let target = create_offscreen_target(&gpu.device, logical_w, logical_h, scale);
 
     state.active_tab = WorkbenchTab::Viewport3D;
+    state.right_inspector = RightInspectorTab::BakeExport;
+    state.show_console_drawer = false;
     let viewport_png = cfg.capture_dir.join("studio-rust-viewport.png");
     let bytes = render_single_frame_png(&gpu, &egui_ctx, &mut egui_renderer, &target, &mut state, &backend)?;
     fs::write(&viewport_png, bytes)?;
 
     state.active_tab = WorkbenchTab::SkeletonXRay;
+    state.right_inspector = RightInspectorTab::BakeExport;
     state.skeleton_opts.show_hierarchy = true;
     state.skeleton_opts.show_spines = true;
     state.skeleton_opts.show_curves = true;
@@ -310,6 +316,7 @@ pub fn capture_studio_proof_views(cfg: &HeadlessCaptureConfig) -> Result<Headles
     fs::write(&skeleton_png, bytes)?;
 
     state.active_tab = WorkbenchTab::ParityDiff;
+    state.right_inspector = RightInspectorTab::ParityQa;
     state.wipe_position = 0.52;
     state.show_heatmap = true;
     state.heatmap_opacity = 0.55;
@@ -319,6 +326,7 @@ pub fn capture_studio_proof_views(cfg: &HeadlessCaptureConfig) -> Result<Headles
     fs::write(&diff_png, bytes)?;
 
     state.active_tab = WorkbenchTab::UvAtlasPbr;
+    state.right_inspector = RightInspectorTab::ParityQa;
     state.show_uv_wireframe = true;
     let uv_png = cfg.capture_dir.join("studio-rust-uv.png");
     let bytes = render_single_frame_png(&gpu, &egui_ctx, &mut egui_renderer, &target, &mut state, &backend)?;
@@ -342,7 +350,7 @@ pub fn render_state_snapshot_png(
 ) -> Result<Vec<u8>> {
     let gpu = GpuContext::new_headless().map_err(|e| anyhow::anyhow!("wgpu headless init failed: {e}"))?;
     let egui_ctx = egui::Context::default();
-    apply_dcc_theme(&egui_ctx);
+    apply_studio_theme(&egui_ctx, state.theme_grade);
     let mut egui_renderer = Renderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, RendererOptions { dithering: false, ..Default::default() });
     egui_renderer.callback_resources.insert(ViewportGpuResources::new(Arc::clone(&gpu.device), Arc::clone(&gpu.queue), wgpu::TextureFormat::Rgba8Unorm));
     let backend = StudioBackend::new_offline();

@@ -54,6 +54,20 @@ fn try_split_glb_images(glb: &[u8], prefix: &str) -> Option<SplitGlbImages> {
     }
     let bin = &glb[c1 + 8..c1 + 8 + bin_len];
     let mut root: serde_json::Value = serde_json::from_slice(&glb[20..20 + json_len]).ok()?;
+    let uses_packed_ext = root
+        .get("extensionsUsed")
+        .and_then(|v| v.as_array())
+        .is_some_and(|exts| {
+            exts.iter().filter_map(|e| e.as_str()).any(|e| {
+                matches!(
+                    e,
+                    "EXT_meshopt_compression" | "KHR_meshopt_compression" | "KHR_texture_basisu"
+                )
+            })
+        });
+    if uses_packed_ext {
+        return None;
+    }
     let used_by_acc: HashSet<usize> = root
         .get("accessors")
         .and_then(|v| v.as_array())

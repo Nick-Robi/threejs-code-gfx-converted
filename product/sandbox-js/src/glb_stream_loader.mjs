@@ -1,4 +1,4 @@
-import { GLTFLoader, THREE } from "./vendor_refs.mjs";
+import { GLTFLoader, KTX2Loader, MeshoptDecoder, THREE } from "./vendor_refs.mjs";
 import { realFetch } from "./clock.mjs";
 
 const GL_FILTERS = {
@@ -33,12 +33,31 @@ export function computeSafeDecodeCapDim(textureCount, rawWidth, rawHeight, maxTo
 
 export async function loadGlbForRenderer(url, renderer, opts = {}) {
   const loader = new GLTFLoader();
+  if (MeshoptDecoder) {
+    if (MeshoptDecoder.ready && typeof MeshoptDecoder.ready.then === "function") {
+      await MeshoptDecoder.ready;
+    }
+    loader.setMeshoptDecoder(MeshoptDecoder);
+  }
+  let ktx2Loader = null;
+  if (KTX2Loader) {
+    ktx2Loader = new KTX2Loader();
+    ktx2Loader.setTranscoderPath("/basis/");
+    if (
+      renderer
+      && (renderer.isWebGPURenderer ? typeof renderer.hasFeature === "function" : Boolean(renderer.extensions))
+    ) {
+      ktx2Loader.detectSupport(renderer);
+    }
+    loader.setKTX2Loader(ktx2Loader);
+  }
   const deferred = new Map();
   loader.register((parser) => ({
     name: "T2A_STREAMING_TEXTURES",
     loadTexture(textureIndex) {
       const json = parser.json;
       const texDef = json.textures?.[textureIndex];
+      if (texDef?.extensions?.KHR_texture_basisu) return null;
       const srcIdx = texDef?.source;
       const srcDef = srcIdx !== undefined ? json.images?.[srcIdx] : null;
       if (!srcDef || typeof srcDef.uri !== "string" || srcDef.bufferView !== undefined) return null;
@@ -58,7 +77,14 @@ export async function loadGlbForRenderer(url, renderer, opts = {}) {
     },
   }));
 
-  const gltf = await loader.loadAsync(url);
+  let gltf;
+  try {
+    gltf = await loader.loadAsync(url);
+  } finally {
+    if (ktx2Loader && typeof ktx2Loader.dispose === "function") {
+      ktx2Loader.dispose();
+    }
+  }
   const loadedTextures = new Set();
   if (deferred.size > 0 && renderer && typeof renderer.initTexture === "function") {
     const rawAniso = typeof renderer.getMaxAnisotropy === "function"

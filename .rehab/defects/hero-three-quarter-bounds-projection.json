@@ -1,0 +1,21 @@
+{
+  "root_cause": "capture.mjs framed hero_three_quarter.png with radius * 0.80, clipping left and right edges of wide flat assets such as mossy_cobblestone.",
+  "prevention": "Project all 8 AABB corners onto the hero camera right, up, and forward axes at 0.86 fill margin in capture.mjs, rebuild product/assets/sandbox/runtime.min.js, and assert <= 0.90 NDC bounds across slabs, characters, and wide assets.",
+  "scope": "Audited hero perspective framing in product/sandbox-js/src/capture.mjs, rebuilt sandbox bundle product/assets/sandbox/runtime.min.js, and verified all 6 Pass 5 1024px hero PNG borders.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/capture.mjs",
+    "product/assets/sandbox/runtime.min.js",
+    "product/sandbox-js/tests/flagship_clearance.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/flagship_clearance.test.mjs",
+    "command": "node --test product/sandbox-js/tests/flagship_clearance.test.mjs",
+    "failure": "Pass 4 mossy_cobblestone hero_three_quarter.png clipped 87 left-border and 44 right-border foreground pixels (max |NDC| 1.0817).",
+    "success": "Exit 0 (36/36 tests); projected slab max |NDC| is 0.86 and all 6 Pass 5 1024px hero renders measure 0 foreground pixels on left, right, top, and bottom 2px borders.",
+    "mutation": "Restoring radius * 0.80 framing exceeds slab NDC bounds (1.0817 > 0.90) and fails the hero projection test cleanly.",
+    "sha256": "fb1ccbd490302ad3dc926d1005e55c923cfd97f49f343d8cece895ea362e5833"
+  }
+}

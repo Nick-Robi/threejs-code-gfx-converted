@@ -19,7 +19,8 @@ export function fillConstantRgba(pixelCount, rgba) {
 }
 
 export const MAX_RAW_AOV_TEXELS = 4096 * 4096;
-export const MAX_TILE_DIM = 8192;
+// WHY(platform): Cap UV bake tiles at 4096px (256 MiB RGBA32F) so 4K/8K SSAA=2 never OOMs 5.37 GiB MRTs on Windows WDDM.
+export const MAX_TILE_DIM = 4096;
 export const STRIP_MAX_BYTES = 64 * 1024 * 1024;
 
 export function computeUvTileGrid(w, h, factor = 1, maxTileDim = MAX_TILE_DIM) {

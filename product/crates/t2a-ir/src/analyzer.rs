@@ -139,8 +139,8 @@ fn has_custom_jsx_element(source: &str) -> bool {
                 return true;
             }
             if j < bytes.len() && matches!(bytes[j], b' ' | b'\n' | b'\r' | b'\t') {
-                let tail = &source[j..source.len().min(j + 240)];
-                if tail.contains("/>") {
+                let tail = &bytes[j..bytes.len().min(j + 240)];
+                if tail.windows(2).any(|pair| pair == b"/>") {
                     return true;
                 }
             }

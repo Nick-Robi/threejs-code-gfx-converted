@@ -7,11 +7,16 @@ pub mod finalize;
 mod finalize_meta;
 pub mod glb_loader;
 mod glb_textures;
+mod hull_normals;
 pub mod jfa;
+mod scene_pose;
+pub use scene_pose::{PoseMotionParams, PreviewPose, PrimitiveSkin, ScenePose};
+pub use wgpu;
 pub mod skeleton_overlay;
 pub mod ssaa;
 mod uv_raster;
 pub mod viewport;
+mod viewport_options;
 mod viewport_pipelines;
 
 pub const CRATE_NAME: &str = "t2a-gpu";
@@ -39,6 +44,9 @@ pub use glb_loader::{
     MeshVertex,
 };
 pub use jfa::{jfa_step_schedule, JfaChannelsMut, JfaDilator, JfaGpuBuffers, JfaResult};
-pub use skeleton_overlay::{build_skeleton_overlay_vertices, OverlayVertex};
+pub use skeleton_overlay::{
+    build_physics_overlay_for_pose, build_physics_overlay_from_scene, build_physics_overlay_vertices,
+    build_posed_skeleton_overlay, build_skeleton_overlay_vertices, OverlayVertex,
+};
 pub use ssaa::{GpuSsaaDownsampler, SsaaDispatchDesc};
-pub use viewport::{render_glb_offscreen_png, ShadingMode, ViewportRenderParams, ViewportRenderer};
+pub use viewport::{render_glb_offscreen_png, LightingPreset, ShadingMode, ViewportRenderParams, ViewportRenderer};

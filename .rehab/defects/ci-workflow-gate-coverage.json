@@ -1,0 +1,20 @@
+{
+  "root_cause": ".github/workflows/studio-ci.yml omitted workspace strict Clippy and defect audit checks on Linux/Windows governance jobs and lacked an executable workflow verification test capable of failing when CI gates are stripped.",
+  "prevention": "Add strict workspace Clippy and verify_changes.py --audit-defects steps with PyYAML in .github/workflows/studio-ci.yml and gate workflow structure, dynamic runners, concurrency, and required regression commands via scripts/test_studio_ci_workflow.py.",
+  "scope": "Audited all three jobs (validate-linux, validate-windows, translation-tests) in .github/workflows/studio-ci.yml.",
+  "found": 3,
+  "fixed": 3,
+  "paths": [
+    ".github/workflows/studio-ci.yml",
+    "scripts/test_studio_ci_workflow.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_studio_ci_workflow.py",
+    "command": "python -IB -m unittest discover -s scripts -p \"test_studio_ci_workflow.py\" -v",
+    "failure": "studio-ci.yml missed workspace strict Clippy and defect audits, and replacing studio-ci.yml with jobs: {} was not caught by any executable test.",
+    "success": "Exit 0 (2/2 tests); YAML workflow assertions verify all required jobs, runners, concurrency, strict Clippy, defect audit, JS/Rust/Python regression commands, and clean-checkout lint.",
+    "mutation": "Replacing studio-ci.yml with jobs: {} failed test_studio_ci_workflow_gates_all_required_suites listing all missing jobs, and all 29 single-step removals were caught.",
+    "sha256": "d42986bd9be8baae304162473cfc1f43eebc4df8bcee077231dca78731975e17"
+  }
+}

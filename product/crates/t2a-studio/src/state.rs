@@ -1,16 +1,15 @@
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use egui::{Pos2, Rect, TextureHandle};
 use t2a_gpu::{LoadedGlbScene, OrbitCamera, ShadingMode, ViewportRenderParams};
 use t2a_ir::{
-    analyze_code_capabilities, default_conversion_options, gold_fixtures, load_gold_fixture_source,
-    GoldFixtureDescriptor, StaticCodeAnalysisResult,
+    default_conversion_options, gold_fixtures, GoldFixtureDescriptor, StaticCodeAnalysisResult,
 };
 use t2a_runtime::EnvironmentProbeReport;
 use t2a_types::{
-    ConversionOptions, JobEnqueueRequest, JobEvent, JobStatus, JobSummary, SkeletonIr,
+    ConversionOptions, JobEnqueueRequest, JobEvent, JobSummary, RendererMode, SkeletonIr,
     StudioFilterOverrides, StudioNodeClass,
 };
 
@@ -18,11 +17,16 @@ pub use crate::backend::{BgMessage, StudioBackend};
 use crate::channel_ops::{pick_richest_material_index, ChannelIsolation, ChannelKindTab};
 use crate::job_loader::{load_job_directory, LoadedJobArtifacts};
 pub use crate::modals::ColabModalState;
-use crate::theme::CLEAR_CANVAS_SRGB;
+pub use crate::presets::{
+    BakePresetKind, CameraPreset, ConfirmPromptState, ConsoleDrawerTab, LeftActivityTab,
+    NewScriptModalState, PendingAction, RightInspectorTab, ScriptTemplateKind, SettingsModalTab,
+};
+use crate::theme::{ThemeGrade, OPTICAL_BAY_CLEAR_SRGB};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkbenchTab {
     Viewport3D,
+    Turnaround,
     SkeletonXRay,
     ParityDiff,
     UvAtlasPbr,
@@ -30,8 +34,9 @@ pub enum WorkbenchTab {
 }
 
 impl WorkbenchTab {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Viewport3D,
+        Self::Turnaround,
         Self::SkeletonXRay,
         Self::ParityDiff,
         Self::UvAtlasPbr,
@@ -40,6 +45,7 @@ impl WorkbenchTab {
 
     pub const fn label(self) -> &'static str {
         match self {
+            Self::Turnaround => "8-View Turnaround",
             Self::Viewport3D => "3D Asset Viewport",
             Self::SkeletonXRay => "Proto-Skeleton X-Ray",
             Self::ParityDiff => "1:1 Parity Diff",
@@ -59,22 +65,46 @@ pub struct SkeletonOverlayOptions {
 
 impl Default for SkeletonOverlayOptions {
     fn default() -> Self {
-        Self { show_hierarchy: true, show_spines: true, show_curves: true, xray_opacity: 0.94 }
+        Self {
+            show_hierarchy: true,
+            show_spines: true,
+            show_curves: true,
+            xray_opacity: 0.94,
+        }
     }
 }
 
 pub struct StudioState {
+    pub creator: crate::CreatorStudioState,
+    pub theme_grade: ThemeGrade,
     pub fixtures: Vec<GoldFixtureDescriptor>,
     pub selected_fixture_id: String,
     pub entry_file: String,
+    pub source_file_path: Option<PathBuf>,
+    pub code_dirty: bool,
     pub source_code: String,
     pub extra_files: BTreeMap<String, String>,
+    pub active_file_tab: Option<String>,
     pub active_code_line: usize,
     pub analysis: Option<StaticCodeAnalysisResult>,
     pub analysis_error: Option<String>,
     pub options: ConversionOptions,
     pub filter_overrides: StudioFilterOverrides,
     pub active_tab: WorkbenchTab,
+    pub left_activity: LeftActivityTab,
+    pub right_inspector: RightInspectorTab,
+    pub console_tab: ConsoleDrawerTab,
+    pub show_left_panel: bool,
+    pub show_right_panel: bool,
+    pub show_console_drawer: bool,
+    pub fixture_search: String,
+    pub fixture_filter_mode: Option<RendererMode>,
+    pub scene_search: String,
+    pub outputs_search: String,
+    pub outputs_group_filter: Option<String>,
+    pub code_find_open: bool,
+    pub code_find_query: String,
+    pub code_find_match_idx: usize,
     pub camera: OrbitCamera,
     pub render_params: ViewportRenderParams,
     pub skeleton_opts: SkeletonOverlayOptions,
@@ -106,6 +136,17 @@ pub struct StudioState {
     pub hw_popover_anchor: Option<Pos2>,
     pub hw_trigger_rect: Option<Rect>,
     pub colab_modal: ColabModalState,
+    pub command_palette_open: bool,
+    pub command_palette_just_opened: bool,
+    pub command_palette_query: String,
+    pub command_palette_idx: usize,
+    pub new_script_modal: NewScriptModalState,
+    pub(crate) design: Option<crate::design::DesignDialog>,
+    pub show_settings_modal: bool,
+    pub settings_tab: SettingsModalTab,
+    pub show_shortcuts_modal: bool,
+    pub show_about_modal: bool,
+    pub confirm_prompt: Option<ConfirmPromptState>,
     pub status_banner: Option<String>,
 }
 
@@ -115,20 +156,39 @@ impl StudioState {
         let default_id = initial_fixture.unwrap_or("01-kitbash-turret").to_string();
         let colab_modal = ColabModalState::new(&fixtures);
         let mut state = Self {
+            creator: Default::default(),
+            theme_grade: ThemeGrade::Light,
             fixtures,
             selected_fixture_id: default_id.clone(),
             entry_file: "scene.tsx".to_string(),
+            source_file_path: None,
+            code_dirty: false,
             source_code: String::new(),
             extra_files: BTreeMap::new(),
+            active_file_tab: None,
             active_code_line: 0,
             analysis: None,
             analysis_error: None,
             options: default_conversion_options(),
             filter_overrides: StudioFilterOverrides::default(),
             active_tab: WorkbenchTab::Viewport3D,
+            left_activity: if initial_fixture.is_some() { LeftActivityTab::Code } else { LeftActivityTab::Create },
+            right_inspector: if initial_fixture.is_some() { RightInspectorTab::BakeExport } else { RightInspectorTab::Customize },
+            console_tab: ConsoleDrawerTab::Telemetry,
+            show_left_panel: true,
+            show_right_panel: true,
+            show_console_drawer: false,
+            fixture_search: String::new(),
+            fixture_filter_mode: None,
+            scene_search: String::new(),
+            outputs_search: String::new(),
+            outputs_group_filter: None,
+            code_find_open: false,
+            code_find_query: String::new(),
+            code_find_match_idx: 0,
             camera: OrbitCamera::default(),
             render_params: ViewportRenderParams {
-                clear_color: CLEAR_CANVAS_SRGB,
+                clear_color: OPTICAL_BAY_CLEAR_SRGB,
                 ..ViewportRenderParams::default()
             },
             skeleton_opts: SkeletonOverlayOptions::default(),
@@ -160,41 +220,21 @@ impl StudioState {
             hw_popover_anchor: None,
             hw_trigger_rect: None,
             colab_modal,
+            command_palette_open: false,
+            command_palette_just_opened: false,
+            command_palette_query: String::new(),
+            command_palette_idx: 0,
+            new_script_modal: NewScriptModalState::default(),
+            design: None,
+            show_settings_modal: false,
+            settings_tab: SettingsModalTab::Baker,
+            show_shortcuts_modal: false,
+            show_about_modal: false,
+            confirm_prompt: None,
             status_banner: None,
         };
         state.load_fixture(&default_id);
         state
-    }
-
-    pub fn load_fixture(&mut self, fixture_id: &str) {
-        self.selected_fixture_id = fixture_id.to_string();
-        match load_gold_fixture_source(fixture_id) {
-            Ok(loaded) => {
-                self.entry_file = if loaded.extra_files.is_empty() {
-                    loaded.descriptor.file_name
-                } else {
-                    loaded.entry_rel_path
-                };
-                self.source_code = loaded.source;
-                self.extra_files = loaded.extra_files;
-                self.active_code_line = 0;
-                self.reanalyze_code();
-            }
-            Err(err) => self.status_banner = Some(format!("Fixture load warning: {err}")),
-        }
-    }
-
-    pub fn reanalyze_code(&mut self) {
-        match analyze_code_capabilities(&self.source_code, &self.entry_file) {
-            Ok(res) => {
-                self.analysis = Some(res);
-                self.analysis_error = None;
-            }
-            Err(err) => {
-                self.analysis = None;
-                self.analysis_error = Some(err.to_string());
-            }
-        }
     }
 
     pub fn apply_loaded_job(&mut self, loaded: LoadedJobArtifacts) {
@@ -215,7 +255,11 @@ impl StudioState {
             }
         }
         if let Some(ref recipe) = loaded.recipe {
-            if !recipe.script_module_source.is_empty() && self.source_code.is_empty() {
+            if !recipe.script_module_source.is_empty()
+                && self.source_code.is_empty()
+                && !self.code_dirty
+                && self.design.is_none()
+            {
                 self.source_code = recipe.script_module_source.clone();
                 self.entry_file = recipe.entry_file.clone();
                 self.reanalyze_code();
@@ -233,12 +277,8 @@ impl StudioState {
     pub fn load_job_from_dir(&mut self, dir: &Path) {
         match load_job_directory(dir) {
             Ok(loaded) => {
-                self.status_banner = Some(format!(
-                    "Loaded {} ({} tris, {} mats)",
-                    loaded.job_id,
-                    loaded.total_triangles,
-                    loaded.materials.len()
-                ));
+                self.status_banner = Some(format!("Loaded {} ({} tris, {} mats)",
+                    loaded.job_id, loaded.total_triangles, loaded.materials.len()));
                 self.apply_loaded_job(loaded);
             }
             Err(err) => self.status_banner = Some(format!("Failed to load job: {err}")),
@@ -266,7 +306,12 @@ impl StudioState {
         self.skeleton_revision = self.skeleton_revision.wrapping_add(1).max(1);
     }
 
-    pub fn set_node_override(&mut self, node_id: &str, default_class: StudioNodeClass, include: bool) {
+    pub fn set_node_override(
+        &mut self,
+        node_id: &str,
+        default_class: StudioNodeClass,
+        include: bool,
+    ) {
         self.filter_overrides.force_include_node_ids.retain(|id| id != node_id);
         self.filter_overrides.force_exclude_node_ids.retain(|id| id != node_id);
         match (default_class, include) {
@@ -282,19 +327,28 @@ impl StudioState {
     }
 
     pub fn effective_node_included(&self, node_id: &str, default_class: StudioNodeClass) -> bool {
-        if self.filter_overrides.force_include_node_ids.iter().any(|id| id == node_id) {
+        if self
+            .filter_overrides
+            .force_include_node_ids
+            .iter()
+            .any(|id| id == node_id)
+        {
             return true;
         }
-        if self.filter_overrides.force_exclude_node_ids.iter().any(|id| id == node_id) {
+        if self
+            .filter_overrides
+            .force_exclude_node_ids
+            .iter()
+            .any(|id| id == node_id)
+        {
             return false;
         }
         default_class == StudioNodeClass::Asset
     }
 
     pub fn sync_filter_overrides_to_options(&mut self) {
-        let empty = self.filter_overrides.force_include_node_ids.is_empty()
-            && self.filter_overrides.force_exclude_node_ids.is_empty()
-            && self.filter_overrides.include_invisible_nodes.is_none();
+        let f = &self.filter_overrides;
+        let empty = f.force_include_node_ids.is_empty() && f.force_exclude_node_ids.is_empty() && f.include_invisible_nodes.is_none();
         self.options.studio_filter_overrides = (!empty).then(|| self.filter_overrides.clone());
     }
 
@@ -310,51 +364,12 @@ impl StudioState {
 
     pub fn effective_render_params(&self) -> ViewportRenderParams {
         let mut p = self.render_params;
+        p.clear_color = p.lighting_preset.clear_color();
         p.show_skeleton_xray = self.active_tab == WorkbenchTab::SkeletonXRay;
         p.xray_opacity = self.skeleton_opts.xray_opacity;
         if p.show_skeleton_xray && p.shading_mode == ShadingMode::PbrNeutral {
             p.exposure = 0.72;
         }
         p
-    }
-
-    pub fn handle_bg_message(&mut self, msg: BgMessage) {
-        match msg {
-            BgMessage::ProbeCompleted(report) => {
-                self.env_probe = Some(*report);
-                self.probe_in_flight = false;
-            }
-            BgMessage::JobEnqueued { job_id } => {
-                self.active_job_id = Some(job_id);
-                self.is_running_job = true;
-                self.job_progress_pct = 1.0;
-                self.job_events.clear();
-            }
-            BgMessage::JobEnqueueFailed(err) => {
-                self.is_running_job = false;
-                self.status_banner = Some(format!("Job failed to start: {err}"));
-            }
-            BgMessage::JobEvent(ev) => {
-                self.job_progress_pct = ev.progress_pct;
-                if t2a_runtime::is_terminal_status(ev.status) {
-                    self.is_running_job = false;
-                    if ev.status == JobStatus::Failed {
-                        self.status_banner = Some(ev.message.clone());
-                    }
-                }
-                if !self.job_events.iter().any(|e| e.seq == ev.seq && e.job_id == ev.job_id) {
-                    self.job_events.push(ev);
-                }
-            }
-            BgMessage::JobCompletedDir { job_id, dir } => {
-                self.is_running_job = false;
-                if dir.join("canonical").join("asset.glb").is_file() {
-                    self.load_job_from_dir(&dir);
-                    self.status_banner = Some(format!("Completed & loaded {job_id}"));
-                }
-            }
-            BgMessage::HistoryLoaded(rows) => self.job_history = rows,
-            BgMessage::CancelResult(msg) => { self.is_running_job = false; self.status_banner = Some(msg); }
-        }
     }
 }

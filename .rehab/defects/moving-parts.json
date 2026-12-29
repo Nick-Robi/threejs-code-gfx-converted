@@ -1,0 +1,22 @@
+{
+  "root_cause": "Canonical export optimized away source ownership. Static grouping used only material and attribute layout, treated inverse-bind-only data as static, and pruning discarded unreferenced descendants. The writer detached scaled parents and reused approximately equal geometry across authored parts.",
+  "prevention": "Resolve authored owners from parent links, node IDs and mesh references at consolidation and writing. Keep each marked submesh separate, split oversized pieces within their parent, retain the entire marked subtree, and route any skin data to validation. Skip approximate geometry sharing for marked meshes and attach positive invertible scaled parents using the composed inverse. Decode GLB and compare oriented corners, UV0, the split UV1 seam, normals, tangent handedness, distinct mesh indices, materials, parent links, pivots and transforms within 1e-5.",
+  "scope": "Searched the repository for static consolidation, merge variants, pruning, mesh sharing, parent binding and skin stream checks, excluding generated bundles, dependencies and quarantined tools. Traced sandbox mesh references and conditioned data through the single runtime consolidation call to canonical GLB. Five decisions needed guards: material grouping, incomplete skin classification, pruning, scaled attachment and approximate reuse. Fixture geometry construction, optional downstream packing and separate Blender quad baking do not implement this canonical merge.",
+  "found": 5,
+  "fixed": 5,
+  "paths": [
+    "product/crates/t2a-runtime/src/pipeline_export.rs",
+    "product/crates/t2a-export/src/glb_merge.rs",
+    "product/crates/t2a-export/src/glb_merge_ops.rs",
+    "product/crates/t2a-export/src/glb_writer.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/moving_parts.rs",
+    "command": "cargo test --locked --offline -p t2a-export --test moving_parts",
+    "failure": "Before repair the native command exited 101 with 1 mesh node instead of 8 under the four wheels and 2 instead of 4 in the assembly. The unmarked control passed. Inverse-bind-only data merged into one static peer. Isolated scaled and near-identical geometry probes exited 101 for a missing roof child and 0.000065 corner drift.",
+    "success": "Exit 0 with 5 passed and 0 failed. Four scaled wheel groups retain eight separate meshes. The assembly retains four pieces and an empty locator. Unmarked meshes still merge, oversized marked chunks stay attached, and a malformed skin survives to writer rejection.",
+    "mutation": "Compiled isolated in-memory variants against the unchanged test. Each exited 101. Removing the part marker gave 1 of 8 nodes, removing the assembly marker gave 2 of 4, joining the lining to the shell gave 3 of 4, and a split UV1 corner read 0.3125 instead of 0.25. Removing subtree seeds lost Locator, omitting inverse binds from classification merged two inputs, dropping scaled attachment lost SM_Panel under Roof, and enabling approximate reuse shifted a wheel corner beyond 1e-5.",
+    "sha256": "ba620694cc6290496b92437c6e61f6188f453673566dbf83e91ef1e94ffdfb92"
+  }
+}

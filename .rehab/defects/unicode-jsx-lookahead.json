@@ -1,0 +1,20 @@
+{
+  "root_cause": "The JSX detector searched for an ASCII token within 240 bytes by slicing a UTF-8 string. A valid label could straddle the ending byte and panic during analysis.",
+  "prevention": "Search adjacent raw bytes for the ASCII pair and exercise accented, three-byte, four-byte, plain ASCII and real custom JSX inputs through the public analyzer.",
+  "scope": "Scanned product/crates Rust source for bounded string ranges using min or fixed lookahead offsets and followed calls from script imports and generated scene previews. Other matching slices used binary buffers.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-ir/src/analyzer.rs",
+    "product/crates/t2a-ir/tests/utf8_analysis.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-ir/tests/utf8_analysis.rs",
+    "command": "cargo test --locked --offline -p t2a-ir --test utf8_analysis",
+    "failure": "Exit 101 on the original code. Byte 367 fell inside an accented character in a valid Three.js label. The custom JSX test passed.",
+    "success": "After the change, both direct tests passed with exit 0, including all four label encodings.",
+    "mutation": "In an isolated rustc test of the exact has_custom_jsx_element function, replaced byte lookahead with the previous string slice followed by as_bytes. Valid, mutated and restored runs exited 0, 101 and 0. The mutant panicked at byte 248 inside a two-byte character.",
+    "sha256": "1bc052a41aef0ce762c47ab4dbd8d97121408d4c0e9993387be21c23d1a2f49e"
+  }
+}

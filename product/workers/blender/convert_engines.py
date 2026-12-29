@@ -6,15 +6,22 @@ import subprocess
 import sys
 
 import bpy
-from mathutils import Vector
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import channel_packer as packer
+from gltf_postprocess import (
+    ROBLOX_TRI_LIMIT,
+    export_objects,
+    mesh_objects,
+    reset_scene,
+    restore_gltf_tangent_handedness,
+    roundtrip_verify,
+    scene_metrics,
+)
 
 VALID_TARGETS = ("ue5", "unity", "godot", "roblox", "usdz")
-ROBLOX_TRI_LIMIT = 20000
 METERS_TO_STUDS = 1.0 / 0.28
 FBX_COMMON = dict(
     use_selection=True, object_types={"MESH", "EMPTY", "ARMATURE"}, use_mesh_modifiers=True, apply_unit_scale=True,
@@ -39,75 +46,11 @@ def _parse_args(argv):
     return ap.parse_args(argv[argv.index("--") + 1 :] if "--" in argv else [])
 
 
-def _reset_scene():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.context.scene.unit_settings.system = "METRIC"
-    bpy.context.scene.unit_settings.scale_length = 1.0
-
-
 def _select_only(objects):
     for obj in bpy.context.scene.objects:
         obj.select_set(obj in objects)
     if objects:
         bpy.context.view_layer.objects.active = objects[0]
-
-
-def _is_gltf_helper_object(obj):
-    cols = [c.name for c in obj.users_collection]
-    if cols and all(name == "glTF_not_exported" for name in cols):
-        return True
-    return any(pb.custom_shape == obj for a in bpy.context.scene.objects if a.type == "ARMATURE" and a.pose for pb in a.pose.bones)
-
-
-def _mesh_objects():
-    # WHY(compat): Blender glTF import creates a bone display Icosphere filtered by `_is_gltf_helper_object` in glTF_not_exported.
-    return [o for o in bpy.context.scene.objects if o.type == "MESH" and not _is_gltf_helper_object(o)]
-
-
-def _export_objects():
-    return [
-        o for o in bpy.context.scene.objects
-        if o.type in ("MESH", "EMPTY", "ARMATURE") and not _is_gltf_helper_object(o)
-    ]
-
-
-def _scene_metrics(meshes):
-    bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    lo = Vector((float("inf"), float("inf"), float("inf")))
-    hi = Vector((float("-inf"), float("-inf"), float("-inf")))
-    total_tris = max_mesh_tris = uv_oob_loops = 0
-    max_scale_dev = 0.0
-    for ob in meshes:
-        ev = ob.evaluated_get(dg)
-        me = ev.to_mesh()
-        try:
-            me.calc_loop_triangles()
-            tri_count = len(me.loop_triangles)
-            total_tris, max_mesh_tris = total_tris + tri_count, max(max_mesh_tris, tri_count)
-            mw = ob.matrix_world
-            for v in me.vertices:
-                p = mw @ v.co
-                lo.x, lo.y, lo.z = min(lo.x, p.x), min(lo.y, p.y), min(lo.z, p.z)
-                hi.x, hi.y, hi.z = max(hi.x, p.x), max(hi.y, p.y), max(hi.z, p.z)
-            if me.uv_layers:
-                uv_oob_loops += sum(
-                    lp.uv.x < -1e-4 or lp.uv.x > 1.0001 or lp.uv.y < -1e-4 or lp.uv.y > 1.0001
-                    for lp in me.uv_layers[0].data
-                )
-        finally:
-            ev.to_mesh_clear()
-        s = ob.scale
-        max_scale_dev = max(max_scale_dev, abs(s.x - 1.0), abs(s.y - 1.0), abs(s.z - 1.0))
-    empty = total_tris == 0 or lo.x == float("inf")
-    dims = Vector((0.0, 0.0, 0.0)) if empty else (hi - lo)
-    return {
-        "mesh_count": len(meshes), "tris": total_tris, "max_mesh_tris": max_mesh_tris,
-        "dimensions": [round(dims.x, 5), round(dims.y, 5), round(dims.z, 5)],
-        "bounds_min": [0.0, 0.0, 0.0] if empty else [round(lo.x, 5), round(lo.y, 5), round(lo.z, 5)],
-        "bounds_max": [0.0, 0.0, 0.0] if empty else [round(hi.x, 5), round(hi.y, 5), round(hi.z, 5)],
-        "max_scale_deviation": round(max_scale_dev, 5), "uv0_oob_loops": uv_oob_loops,
-    }
 
 
 def _collect_materials(meshes):
@@ -221,6 +164,7 @@ def _export_godot(export_objs, target_dir, gltfpack_bin):
     _select_only(export_objs)
     glb_path = os.path.join(target_dir, "asset_godot.glb")
     bpy.ops.export_scene.gltf(filepath=glb_path, export_tangents=True, export_extras=True, **GLTF_COMMON)
+    restore_gltf_tangent_handedness(glb_path)
     used_gltfpack, gp_ok, gp_rc, gp_err = False, True, None, ""
     if gltfpack_bin:
         tmp_path = os.path.join(target_dir, "asset_godot_opt.glb")
@@ -260,7 +204,9 @@ def _export_roblox(meshes, materials, target_dir, use_studs, max_res):
             clones.append(dup)
         _select_only(clones)
         glb_path = os.path.join(target_dir, "asset_roblox.glb")
-        bpy.ops.export_scene.gltf(filepath=glb_path, **GLTF_COMMON)
+        # WHY(spec): Roblox normal maps require preserved MikkTSpace TANGENT attributes matching canonical glTF.
+        bpy.ops.export_scene.gltf(filepath=glb_path, export_tangents=True, **GLTF_COMMON)
+        restore_gltf_tangent_handedness(glb_path)
     finally:
         for dup in clones:
             me = dup.data
@@ -291,49 +237,18 @@ def _export_usdz(export_objs, target_dir):
     return {"usdz": usdz_path, "verify_files": [("usd", usdz_path, 1.0)]}
 
 
-def _roundtrip_verify(fmt, path, source_dims, scale_factor, is_roblox=False):
-    if not os.path.isfile(path) or os.path.getsize(path) == 0:
-        return {"file": path, "ok": False, "error": "missing or empty file"}
-    _reset_scene()
-    if fmt == "fbx":
-        bpy.ops.import_scene.fbx(filepath=path)
-    elif fmt == "usd":
-        bpy.ops.wm.usd_import(filepath=path)
-    else:
-        bpy.ops.import_scene.gltf(filepath=path)
-    metrics = _scene_metrics(_mesh_objects())
-    skel_nodes = len([o for o in bpy.context.scene.objects if o.type in ("EMPTY", "ARMATURE")])
-    expected = [round(d * scale_factor, 5) for d in source_dims]
-    rel_errs = [
-        (abs(g - e) / max(e, 1e-6)) * 100.0 if e > 1e-6 else (0.0 if g <= 1e-4 else 100.0)
-        for g, e in zip(metrics["dimensions"], expected)
-    ]
-    max_err_pct = round(max(rel_errs) if rel_errs else 100.0, 4)
-    ok = metrics["mesh_count"] > 0 and metrics["tris"] > 0 and max_err_pct <= 1.0
-    if is_roblox:
-        ok = ok and metrics["max_mesh_tris"] <= ROBLOX_TRI_LIMIT and metrics["uv0_oob_loops"] == 0
-    return {
-        "file": path, "format": fmt, "file_bytes": os.path.getsize(path), "ok": ok,
-        "mesh_count": metrics["mesh_count"], "skeleton_node_count": skel_nodes,
-        "tris": metrics["tris"], "max_mesh_tris": metrics["max_mesh_tris"],
-        "dimensions": metrics["dimensions"], "expected_dimensions": expected,
-        "max_dim_rel_error_pct": max_err_pct, "max_scale_deviation": metrics["max_scale_deviation"],
-        "uv0_oob_loops": metrics["uv0_oob_loops"],
-    }
-
-
 def run(input_path, out_dir, targets, roblox_studs=False, roblox_max_res=1024, gltfpack_path=""):
     input_abs, out_abs = os.path.abspath(input_path), os.path.abspath(out_dir)
     if not os.path.isfile(input_abs):
         raise FileNotFoundError(f"Input GLB not found: {input_abs}")
     os.makedirs(out_abs, exist_ok=True)
-    _reset_scene()
+    reset_scene()
     bpy.ops.import_scene.gltf(filepath=input_abs, import_pack_images=True)
-    meshes = _mesh_objects()
-    export_objs = _export_objects()
+    meshes = mesh_objects()
+    export_objs = export_objects()
     if not meshes:
         raise ValueError("Imported GLB contains zero mesh objects")
-    source_metrics = _scene_metrics(meshes)
+    source_metrics = scene_metrics(meshes)
     if source_metrics["tris"] <= 0:
         raise ValueError("Imported GLB contains zero triangles")
     materials, gltfpack_bin = _collect_materials(meshes), _find_gltfpack(gltfpack_path)
@@ -360,7 +275,7 @@ def run(input_path, out_dir, targets, roblox_studs=False, roblox_max_res=1024, g
         target_results[tgt] = info
     roundtrip = {tgt: [] for tgt in targets}
     for tgt, fmt, fpath, sfac in verify_queue:
-        roundtrip[tgt].append(_roundtrip_verify(fmt, fpath, source_metrics["dimensions"], sfac, is_roblox=(tgt == "roblox")))
+        roundtrip[tgt].append(roundtrip_verify(fmt, fpath, source_metrics["dimensions"], sfac, is_roblox=(tgt == "roblox")))
     targets_ok = all(info.get("gltfpack_ok", True) for info in target_results.values())
     rt_ok = all(item["ok"] for items in roundtrip.values() for item in items)
     report = {

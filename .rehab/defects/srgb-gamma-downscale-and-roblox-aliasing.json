@@ -1,0 +1,27 @@
+{
+  "root_cause": "Gamma-space texture resizing caused dark sRGB energy loss on BaseColor/Emissive while point-sampled Roblox resizing, missing tangent handedness flip, and unpruned LOD slivers broke preset visual parity and Blender strict audits.",
+  "prevention": "Downscale sRGB maps in linear light in Rust and Blender SAT box filters, encode Web presets with WebP color + UASTC normal/ORM, restore glTF tangent handedness on Blender exports, and prune degenerate LOD triangles.",
+  "scope": "product/crates/t2a-export and product/workers/blender preset optimization and LOD export",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/pixel_ops.rs",
+    "product/crates/t2a-export/src/glb_image_opt.rs",
+    "product/crates/t2a-export/src/glb_image_roles.rs",
+    "product/crates/t2a-export/src/gltfpack.rs",
+    "product/crates/t2a-export/src/gltfpack_exec.rs",
+    "product/crates/t2a-export/src/glb_lod_prune.rs",
+    "product/workers/blender/channel_packer.py",
+    "product/workers/blender/convert_engines.py",
+    "product/workers/blender/gltf_postprocess.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/srgb_and_lod_opt.rs",
+    "command": "cargo test -p t2a-export --test srgb_and_lod_opt -- --test-threads=1",
+    "failure": "expected linear half-energy ~188, got 128 when sRGB checkerboard averages gamma-encoded bytes, plus prune_degenerate_lod_triangles leaves sliver triangle unpruned",
+    "success": "test resize_rgba_box_srgb_preserves_linear_light_energy & test prune_degenerate_lod_triangles_drops_collinear_slivers ... ok (3 passed; 0 failed)",
+    "mutation": "Averaging sRGB BaseColor bytes in gamma space drops pixel output to 128 (<186) and skipping prune_degenerate_lod_triangles leaves accessor count at 6 instead of 3.",
+    "sha256": "7eb47004ce29b20201f81e1082149cde875654d4b054eab727c03c988b12de54"
+  }
+}

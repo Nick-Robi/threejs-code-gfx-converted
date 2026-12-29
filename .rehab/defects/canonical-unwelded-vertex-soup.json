@@ -1,0 +1,21 @@
+{
+  "root_cause": "Geometry conditioning ingested non-indexed Three.js triangles with trivial sequential 0..N indices and unmerged attribute vertices, inflating vertex-to-triangle ratios toward 3.0 across canonical GLBs.",
+  "prevention": "Run spatial/attribute vertex welding during raw part conditioning while separating across smooth-normal creases, UV0/UV1 seams, colors, and skinning weights, guarded by regression tests.",
+  "scope": "product/crates/t2a-geom vertex conditioning pipeline across all fixtures",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-geom/src/vertex_weld.rs",
+    "product/crates/t2a-geom/src/conditioner.rs",
+    "product/crates/t2a-geom/src/lib.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-geom/tests/weld_and_uv_overlap.rs",
+    "command": "cargo test -p t2a-geom --test weld_and_uv_overlap -- --test-threads=1",
+    "failure": "assertion `left == right` failed: expected 4 shared smooth top verts + 3 crease front verts (left: 9, right: 7) when unwelded triangle soup preserves duplicate smooth quad corners",
+    "success": "test condition_single_part_welds_non_indexed_smooth_soup_preserving_creases_and_uv_seams ... ok (2 passed; 0 failed)",
+    "mutation": "Bypassing weld_raw_part_vertices in condition_single_part reproduces vcount=9 instead of 7 on the shared quad + orthogonal crease test mesh and restores v/t=3.0 on unindexed fixtures.",
+    "sha256": "4e43e46c5bf88003b5a33b569294e15cf54b4c63f44aa9c603dd87af6fc5be23"
+  }
+}

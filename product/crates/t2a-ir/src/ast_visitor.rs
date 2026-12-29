@@ -23,9 +23,7 @@ const R3F_JSX_TAGS: &[&str] = &[
     "lineSegments", "lineLoop", "sprite", "primitive", "meshStandardMaterial",
     "meshPhysicalMaterial", "meshBasicMaterial", "meshLambertMaterial", "meshPhongMaterial",
     "meshToonMaterial", "meshStandardNodeMaterial", "meshPhysicalNodeMaterial",
-    "meshBasicNodeMaterial", "shaderMaterial", "rawShaderMaterial", "Instances", "Instance",
-    "Merged", "RoundedBox", "Environment", "Stage", "ContactShadows", "Float", "Center", "Bounds",
-    "OrbitControls", "Html", "Text", "Sky", "Stars", "Sparkles", "Backdrop", "Grid",
+    "meshBasicNodeMaterial", "shaderMaterial", "rawShaderMaterial",
 ];
 
 fn looks_like_texture_receiver(expr: &Expression<'_>) -> bool {
@@ -44,7 +42,6 @@ pub(crate) struct AstCollector<'src> {
     import_set: BTreeSet<String>,
     tsl_time_locals: BTreeSet<String>,
     pub features: DetectedCodeFeatures,
-    pub has_jsx_r3f_tag: bool,
     pub spines: BTreeSet<PrimitiveSpineKind>,
     pub unbakeable: BTreeSet<UnbakeableTermKind>,
     pub diagnostics: Vec<ShaderCapabilityDiagnostic>,
@@ -59,7 +56,6 @@ impl<'src> AstCollector<'src> {
             import_set: BTreeSet::new(),
             tsl_time_locals: BTreeSet::new(),
             features: DetectedCodeFeatures::default(),
-            has_jsx_r3f_tag: false,
             spines: BTreeSet::new(),
             unbakeable: BTreeSet::new(),
             diagnostics: Vec::new(),
@@ -275,12 +271,10 @@ impl<'a> Visit<'a> for AstCollector<'_> {
         if let Some(tag) = tag_opt {
             if tag == "Canvas" {
                 self.features.has_canvas_tag = true;
-                self.has_jsx_r3f_tag = true;
                 self.features.has_r3f = true;
             } else if R3F_JSX_TAGS.contains(&tag)
                 || tag.bytes().next().is_some_and(|b| b.is_ascii_uppercase())
             {
-                self.has_jsx_r3f_tag = true;
                 self.features.has_r3f = true;
             }
             self.record_symbol(tag, it.span.start);

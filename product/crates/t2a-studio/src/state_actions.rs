@@ -20,21 +20,27 @@ impl StudioState {
             || self.confirm_prompt.is_some()
     }
 
+    pub(crate) fn active_document(&self) -> (&str, &str) {
+        self.active_file_tab.as_ref()
+            .and_then(|file| self.extra_files.get(file).map(|text| (file.as_str(), text.as_str())))
+            .unwrap_or((&self.entry_file, &self.source_code))
+    }
+
     pub fn effective_source_label(&self) -> String {
-        if let Some(ref tab_file) = self.active_file_tab {
-            tab_file.clone()
-        } else {
-            self.entry_file.clone()
-        }
+        self.active_document().0.to_owned()
     }
 
     pub fn load_fixture(&mut self, fixture_id: &str) {
-        self.selected_fixture_id = fixture_id.to_string();
-        self.source_file_path = None;
-        self.active_file_tab = None;
-        self.code_dirty = false;
+        self.try_load_fixture(fixture_id);
+    }
+
+    fn try_load_fixture(&mut self, fixture_id: &str) -> bool {
         match load_gold_fixture_source(fixture_id) {
             Ok(loaded) => {
+                self.selected_fixture_id = fixture_id.to_string();
+                self.source_file_path = None;
+                self.active_file_tab = None;
+                self.code_dirty = false;
                 self.entry_file = if loaded.extra_files.is_empty() {
                     loaded.descriptor.file_name
                 } else {
@@ -44,8 +50,12 @@ impl StudioState {
                 self.extra_files = loaded.extra_files;
                 self.active_code_line = 0;
                 self.reanalyze_code();
+                true
             }
-            Err(err) => self.status_banner = Some(format!("Fixture load warning: {err}")),
+            Err(err) => {
+                self.status_banner = Some(format!("Fixture load warning: {err}"));
+                false
+            }
         }
     }
 
@@ -101,8 +111,9 @@ impl StudioState {
             }
             PendingAction::RevertToFixture => {
                 let id = self.selected_fixture_id.clone();
-                self.load_fixture(&id);
-                self.status_banner = Some(format!("Reverted to fixture {id}"));
+                if self.try_load_fixture(&id) {
+                    self.status_banner = Some(format!("Reverted to fixture {id}"));
+                }
             }
         }
     }
@@ -118,6 +129,7 @@ impl StudioState {
                         .file_name()
                         .and_then(|s| s.to_str())
                         .unwrap_or("scene.js");
+                    self.selected_fixture_id.clear();
                     self.entry_file = fname.to_string();
                     self.source_file_path = Some(path);
                     self.source_code = src;
@@ -172,6 +184,7 @@ impl StudioState {
     }
 
     pub fn apply_new_script(&mut self, file_name: String, template: ScriptTemplateKind) {
+        self.selected_fixture_id.clear();
         self.entry_file = file_name;
         self.source_file_path = None;
         self.extra_files.clear();
@@ -230,6 +243,7 @@ impl StudioState {
     }
 
     pub fn trigger_bake(&mut self, backend: &StudioBackend) {
+        if self.is_running_job || self.creator.export.is_some() { return; }
         if self.is_creator_source()
             && self.creator.zero_blender_default
             && (self.creator.export_vrm1 || self.creator.export_physics_packs)
@@ -238,6 +252,7 @@ impl StudioState {
             return;
         }
         let req = self.build_enqueue_request();
+        self.active_job_id = None;
         self.is_running_job = true;
         self.job_progress_pct = 2.0;
         self.show_console_drawer = true;
@@ -281,7 +296,7 @@ impl StudioState {
                 self.job_progress_pct = ev.progress_pct;
                 if t2a_runtime::is_terminal_status(ev.status) {
                     self.is_running_job = false;
-                    if ev.status == JobStatus::Failed {
+                    if matches!(ev.status, JobStatus::Failed | JobStatus::Cancelled) {
                         self.status_banner = Some(ev.message.clone());
                     }
                 }
@@ -294,23 +309,48 @@ impl StudioState {
                 }
             }
             BgMessage::JobCompletedDir { job_id, dir } => {
-                if self.active_job_id.as_deref() != Some(&job_id) {
+                if self.active_job_id.as_deref() != Some(&job_id)
+                    || !self.job_events.last().is_some_and(|event| {
+                        event.job_id == job_id && event.status == JobStatus::Completed
+                    })
+                {
                     return;
                 }
-                self.is_running_job = false;
-                if dir.join("canonical").join("asset.glb").is_file() {
-                    self.load_job_from_dir(&dir);
-                    self.status_banner = Some(format!("Completed & loaded {job_id}"));
+                match crate::load_job_directory(&dir) {
+                    Ok(loaded) if loaded.glb_scene.is_some() => {
+                        self.apply_loaded_job(loaded);
+                        self.status_banner = Some(format!("Completed & loaded {job_id}"));
+                    }
+                    Ok(_) => self.status_banner = Some(format!("Missing canonical GLB for {job_id}")),
+                    Err(err) => self.status_banner = Some(format!("Failed to load job {job_id}: {err:#}")),
                 }
             }
-            BgMessage::HistoryLoaded(rows) => self.job_history = rows,
-            BgMessage::CancelResult(msg) => {
-                self.is_running_job = false;
-                self.status_banner = Some(msg);
+            BgMessage::JobMonitorFailed { job_id, error } => {
+                if self.active_job_id.as_deref() == Some(&job_id) {
+                    self.status_banner = Some(format!("Job {job_id}: {error}"));
+                }
+            }
+            BgMessage::HistoryLoaded(rows) => {
+                self.history_error = None;
+                self.job_history = rows;
+            }
+            BgMessage::HistoryFailed(error) => self.history_error = Some(error),
+            BgMessage::CancelResult(msg) => self.status_banner = Some(msg),
+            BgMessage::JobCancellation { job_id, result } => {
+                if self.cancellable_job_id() != Some(job_id.as_str()) { return; }
+                self.status_banner = Some(match result {
+                    Ok(true) => {
+                        self.is_running_job = false;
+                        format!("Cancelled job {job_id}")
+                    }
+                    Ok(false) => format!("Job {job_id} was not cancelled"),
+                    Err(err) => format!("Cancel failed: {err}"),
+                });
             }
             BgMessage::FlagshipExportCompleted(report) => {
                 self.is_running_job = false;
                 self.job_progress_pct = 100.0;
+                self.flagship_running = false;
                 self.creator.export = None;
                 let preview = self.shared_scene.take().filter(|_| self.character_preview());
                 let camera = self.camera;
@@ -344,9 +384,14 @@ impl StudioState {
             }
             BgMessage::FlagshipExportFailed(err) => {
                 self.is_running_job = false;
+                self.flagship_running = false;
                 self.creator.export = None;
                 self.status_banner = Some(format!("Flagship export failed · {err}"));
             }
         }
     }
 }
+
+#[cfg(test)]
+#[path = "audit_studio.rs"]
+pub(crate) mod audit_studio;

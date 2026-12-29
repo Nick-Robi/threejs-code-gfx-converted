@@ -1,0 +1,19 @@
+{
+  "root_cause": "The generated Unreal importer appended every collider anew on each invocation.",
+  "prevention": "Replace previous same-name entries within the matching body and shape family.",
+  "scope": "Reviewed Unity, Godot, web and Unreal generated scripts, default wardrobe and collider manifests, the flagship pipeline and existing script checks.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/physics_scripts.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_physics.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "unreal_reimport_updates_named_shapes_without_duplicates failed. The second import duplicated the named capsule and sphere.",
+    "success": "unreal_reimport_updates_named_shapes_without_duplicates passed. Two stub imports update radius and retain one of each generated shape and the independent artist shape.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in unreal_reimport_updates_named_shapes_without_duplicates. The second import duplicated the named capsule and sphere. Restoring the corrected source passed.",
+    "sha256": "1c3e3813e412d53bf3874c6b14b1f71bad898be168dba687ac935eee772e7c48"
+  }
+}

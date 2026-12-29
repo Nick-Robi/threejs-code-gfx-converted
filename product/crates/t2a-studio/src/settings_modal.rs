@@ -1,13 +1,13 @@
 use egui::{
-    Align2, Area, Color32, ComboBox, CornerRadius, Id, Order, Pos2, Sense, Stroke, Vec2, Window,
+    Align2, ComboBox, Order, Pos2, Vec2, Window,
 };
 use t2a_ir::default_conversion_options;
-use t2a_types::{ClayTopologyMode, ComputeTier, EngineTarget, SsaaFactor, TextureResolution};
+use t2a_types::{ClayTopologyMode, ComputeTier, SsaaFactor, TextureResolution};
 
 use crate::fonts::{text_body, text_medium, text_mono};
 use crate::icons::IconKind;
 use crate::presets::BakePresetKind;
-use crate::right_pane::EXPORT_TARGET_PRESETS;
+use crate::right_pane::render_target_chips;
 use crate::state::{SettingsModalTab, StudioState};
 use crate::theme::{
     hairline_divider, ink_toggle_chip, palette_for, primary_cta_button, secondary_icon_button,
@@ -150,19 +150,7 @@ fn render_targets_tab(ui: &mut egui::Ui, state: &mut StudioState, p: &StudioPale
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
         let _ = ink_toggle_chip(ui, p, "Canonical GLB (Required)", true);
-        for (target, label) in EXPORT_TARGET_PRESETS {
-            let enabled = state.options.targets.contains(&target);
-            if ink_toggle_chip(ui, p, label, enabled).clicked() {
-                if enabled {
-                    state.options.targets.retain(|&t| t != target);
-                } else {
-                    state.options.targets.push(target);
-                }
-                if !state.options.targets.contains(&EngineTarget::CanonicalGlb) {
-                    state.options.targets.insert(0, EngineTarget::CanonicalGlb);
-                }
-            }
-        }
+        render_target_chips(ui, state, p);
     });
 
     ui.add_space(12.0);
@@ -229,21 +217,10 @@ pub fn show_settings_modal(ctx: &egui::Context, state: &mut StudioState) {
 
     let p = palette_for(state.theme_grade);
     let screen = ctx.content_rect();
-    let scrim = if p.is_dark {
-        Color32::from_rgba_unmultiplied(6, 7, 9, 172)
-    } else {
-        Color32::from_rgba_unmultiplied(11, 12, 14, 108)
-    };
-    Area::new(Id::NULL.with("t2a_settings_modal_backdrop"))
-        .order(Order::Middle)
-        .fade_in(false)
-        .fixed_pos(screen.min)
-        .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(rect, CornerRadius::ZERO, scrim);
-        });
+    crate::modals::render_scrim(ctx, "t2a_settings_modal_backdrop", p);
 
     let mut open = state.show_settings_modal;
+    let mut applied = false;
     let default_w = 590.0_f32.min((screen.width() - 48.0).max(460.0));
     let pos = Pos2::new((screen.center().x - default_w * 0.5).max(16.0), (screen.center().y - 245.0).max(52.0));
 
@@ -311,12 +288,11 @@ pub fn show_settings_modal(ctx: &egui::Context, state: &mut StudioState) {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if primary_cta_button(ui, p, "Apply & Close").clicked() {
-                        state.show_settings_modal = false;
+                        applied = true;
                     }
                 });
             });
         });
 
-    state.show_settings_modal = open;
-    let _ = Stroke::NONE;
+    state.show_settings_modal = open && !applied;
 }

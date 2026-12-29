@@ -2,12 +2,11 @@ use std::path::Path;
 
 use oxc_allocator::Allocator;
 use oxc_codegen::Codegen;
-use oxc_parser::Parser;
 use oxc_semantic::SemanticBuilder;
 use oxc_transformer::{JsxRuntime, TransformOptions, Transformer};
 use t2a_types::{EntryCodeShape, T2aError, T2aResult};
 
-use crate::analyzer::{analyze_code_capabilities, resolve_source_type, StaticCodeAnalysisResult};
+use crate::analyzer::{analyze_program, StaticCodeAnalysisResult};
 use crate::profiles::is_pinned_vendor_specifier;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,7 +57,6 @@ fn validate_imports(imports: &[String], allow_unpinned: bool) -> T2aResult<Vec<S
         resolved.push(spec.clone());
     }
     resolved.sort();
-    resolved.dedup();
     Ok(resolved)
 }
 
@@ -72,26 +70,9 @@ pub fn transpile_to_browser_esm(
         ));
     }
 
-    let analysis = analyze_code_capabilities(source_code, &options.entry_file)?;
-    let resolved_imports = validate_imports(&analysis.imports, options.allow_unpinned_imports)?;
-
     let allocator = Allocator::default();
-    let source_type = resolve_source_type(&options.entry_file, source_code);
-    let parsed = Parser::new(&allocator, source_code, source_type).parse();
-    if !parsed.diagnostics.is_empty() {
-        let msg = parsed
-            .diagnostics
-            .iter()
-            .map(|e| e.to_string())
-            .collect::<Vec<_>>()
-            .join("; ");
-        return Err(T2aError::Transpile(format!(
-            "syntax error in {}: {msg}",
-            options.entry_file
-        )));
-    }
-
-    let mut program = parsed.program;
+    let (mut program, analysis) = analyze_program(&allocator, source_code, &options.entry_file)?;
+    let resolved_imports = validate_imports(&analysis.imports, options.allow_unpinned_imports)?;
     let semantic = SemanticBuilder::new()
         .with_excess_capacity(2.0)
         .build(&program);

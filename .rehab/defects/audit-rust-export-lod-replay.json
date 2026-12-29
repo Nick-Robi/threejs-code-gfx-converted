@@ -1,0 +1,19 @@
+{
+  "root_cause": "The recipe serialized generateLods but never propagated the selection into CLI arguments.",
+  "prevention": "Append --lods in the shared argument builder only when enabled.",
+  "scope": "Traced the options formatter, both reproduction renderers, Studio command copy and the required convert arguments and aliases in the CLI.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/recipe.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_export.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "replay_keeps_lod_selection failed. The enabled command had zero --lods switches.",
+    "success": "replay_keeps_lod_selection passed. All three forms contain exactly one flag when enabled and zero otherwise.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in replay_keeps_lod_selection. The enabled command had zero --lods switches. Restoring the corrected source passed.",
+    "sha256": "0b9a43162377f37290cc1fa34b18c016bafeb525b69ad8c10259f54932772319"
+  }
+}

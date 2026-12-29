@@ -1,0 +1,19 @@
+{
+  "root_cause": "The generated Unreal capsule only received center and length, dropping segment orientation.",
+  "prevention": "Align the capsule local Z axis with the endpoint delta via pitch and yaw.",
+  "scope": "Reviewed Unity, Godot, web and Unreal generated scripts, default wardrobe and collider manifests, the flagship pipeline and existing script checks.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/physics_scripts.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_physics.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "unreal_capsule_axis_tracks_both_endpoints failed. The generated element had no rotation for an X-axis capsule.",
+    "success": "unreal_capsule_axis_tracks_both_endpoints passed. Python with an Unreal stub reconstructed X, Y, negative Z and oblique deltas and preserved zero-length geometry.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in unreal_capsule_axis_tracks_both_endpoints. The generated element had no rotation for an X-axis capsule. Restoring the corrected source passed.",
+    "sha256": "1c3e3813e412d53bf3874c6b14b1f71bad898be168dba687ac935eee772e7c48"
+  }
+}

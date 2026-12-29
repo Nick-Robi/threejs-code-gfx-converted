@@ -1,0 +1,19 @@
+{
+  "root_cause": "Instanced rim normals used the position matrix under nonuniform scale.",
+  "prevention": "Transform the normal by the inverse transpose before the outer normal matrix. Check shader expression with a numeric Three normal oracle.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for rim normals. Count applies to view_rim_material.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/view_rim_material.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_runtime.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_runtime.test.mjs",
+    "failure": "The instancing shader multiplied directly by mat3(instanceMatrix).",
+    "success": "The inverse transpose expression and expected 1/sqrt(5) angular term passed. Hardware execution remains untested.",
+    "mutation": "Reinstating the direct transform failed the shader assertion in scratch.",
+    "sha256": "48bc7b4a011a5f35ceb6090eb2eaaca5e57471a5cf5fd684fd6299ad884b2117"
+  }
+}

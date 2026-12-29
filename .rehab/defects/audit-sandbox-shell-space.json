@@ -1,0 +1,19 @@
+{
+  "root_cause": "The shell test welded eight local mesh coordinate sets without their transforms.",
+  "prevention": "Update world matrices and transform panel vertices before welding and measuring volume.",
+  "scope": "Reviewed corresponding authored sandbox checks and adjacent verification branches for shell space. Regression inputs are disposable and in-memory.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/tests/design_vehicle.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/design_vehicle.test.mjs",
+    "command": "node --test --test-concurrency=1 --test-reporter=spec --test-name-pattern=\"concept backpack|independently moved|skin influence streams|cached garment fit|slacks reject|standalone backpack|closed, outward|topology and skin|anime_shrine_maiden/twin_tails|orbital depth|default landmarks\" product/sandbox-js/tests/contact_character.test.mjs product/sandbox-js/tests/design_vehicle.test.mjs product/sandbox-js/tests/flagship_builders.test.mjs product/sandbox-js/tests/flagship_clearance.test.mjs",
+    "failure": "A translated Belly panel still passed shell closure.",
+    "success": "Concept and model shells passed while a translated Belly failed unmatched edges.",
+    "mutation": "Restoring the local vertex read failed the new moved-panel exception test.",
+    "sha256": "517a0fccfe3b7438d090e31988cd53f9842a7972844c21ccbdaeef743a5c33fe"
+  }
+}

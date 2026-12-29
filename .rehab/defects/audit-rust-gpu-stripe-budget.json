@@ -1,0 +1,19 @@
+{
+  "root_cause": "A 64-row minimum and upward rounding of partial workgroups exceeded the 512K submit budget and could process rows twice.",
+  "prevention": "Budget whole 8 by 8 workgroups using padded width and bound the last stripe by remaining height.",
+  "scope": "Checked all striped JFA seed, step and single-channel finalization callers and their WGSL global Y bounds. The single unstriped encoder remains independent.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-gpu/src/jfa.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-gpu/src/jfa.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-gpu --lib --test audit_gpu --no-fail-fast -- --test-threads=1",
+    "failure": "audit_stripes_fit_budget_and_never_overlap failed. 16384 by 128 submitted 64 rows, exceeding 524288 invocations. Width 3000 also produced unaligned stripes.",
+    "success": "audit_stripes_fit_budget_and_never_overlap passed. The tested wide, non-multiple and tiny dimensions fit the invocation bound without interior partial workgroups.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in audit_stripes_fit_budget_and_never_overlap. 16384 by 128 submitted 64 rows, exceeding 524288 invocations. Width 3000 also produced unaligned stripes. Restoring the corrected source passed.",
+    "sha256": "fa2847a23c4d424fe20e7ff8a996f864223c3237ac6552095f931619b14a37b8"
+  }
+}

@@ -205,16 +205,16 @@ fn extract_node_primitives(
                 Some(idx) => idx.into_u32().collect(),
                 None => (0..raw_positions.len() as u32).collect(),
             };
+            let raw_normals: Vec<Vec3> = match reader.read_normals() {
+                Some(iter) => iter.map(Vec3::from).collect(),
+                None => compute_missing_normals(&raw_positions, &indices),
+            };
             if flipped {
                 for tri in indices.as_chunks_mut::<3>().0 {
                     tri.swap(1, 2);
                 }
             }
 
-            let raw_normals: Vec<Vec3> = match reader.read_normals() {
-                Some(iter) => iter.map(Vec3::from).collect(),
-                None => compute_missing_normals(&raw_positions, &indices),
-            };
             let raw_tangents: Option<Vec<Vec4>> =
                 reader.read_tangents().map(|iter| iter.map(Vec4::from).collect());
             let raw_uvs: Vec<Vec2> = match reader.read_tex_coords(0) {

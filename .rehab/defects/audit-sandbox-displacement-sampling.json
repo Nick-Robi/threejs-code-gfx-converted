@@ -1,0 +1,19 @@
+{
+  "root_cause": "Detection omitted bias-only displacement, CPU sampling ignored UV channel and filtering, and unsupported input bypassed GPU fallback.",
+  "prevention": "Evaluate texel-centered samples on the selected UV stream, honor bias and attempt readback or explicitly fail when unreadable.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for displacement sampling. Count applies to displacement.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 4,
+  "fixed": 4,
+  "paths": [
+    "product/sandbox-js/src/displacement.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_runtime.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_runtime.test.mjs",
+    "failure": "Nearest at u=0.25 produced Z=0.25 and unreadable pixels returned success with no displacement.",
+    "success": "Nearest, linear, uv1, bias-only, endpoint, unavailable renderer and readback sentinel passed.",
+    "mutation": "Original detection and CPU fallback in scratch failed nearest sampling and the explicit-error test.",
+    "sha256": "48bc7b4a011a5f35ceb6090eb2eaaca5e57471a5cf5fd684fd6299ad884b2117"
+  }
+}

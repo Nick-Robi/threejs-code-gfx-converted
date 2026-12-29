@@ -293,6 +293,16 @@ class BlenderAdaptersIntegrationTest(unittest.TestCase):
             for rec in items:
                 self.assertTrue(rec["ok"] and rec["max_dim_rel_error_pct"] <= 1.0 and rec["skeleton_node_count"] >= 1, msg=f"{tgt}: {rec}")
 
+        quad_dir = self.work / "quad_skinned"
+        proc_q = _run_blender(BLENDER_DIR / "quad_clay_bake.py", [
+            "--input", str(self.skinned_glb), "--out-dir", str(quad_dir),
+            "--target-faces", "128", "--res", "64", "--samples", "1", "--device", "CPU",
+        ])
+        self.assertEqual(proc_q.returncode, 0, msg=proc_q.stdout + proc_q.stderr)
+        quad = json.loads((quad_dir / "quad_clay_report.json").read_text(encoding="utf-8"))
+        self.assertTrue(quad["ok"])
+        self.assertEqual(quad["high_tris"], report["source"]["tris"])
+
     def test_uv_audit_ignores_shared_quad_edge_on_grid_line(self):
         probe_script = self.work / "probe_uv_grid.py"
         probe_script.write_text(

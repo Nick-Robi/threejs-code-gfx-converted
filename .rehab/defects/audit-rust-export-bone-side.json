@@ -1,0 +1,19 @@
+{
+  "root_cause": "Normalization discarded the side markers of J_Bip_L and J_Bip_R bones.",
+  "prevention": "Expand each side prefix before compacting bone identifiers.",
+  "scope": "Checked the VRM writer, exact and normalized mappings, required bone list, validator, flagship verdict and existing VRM positive and malformed controls.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-export/src/vrm_writer.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_export.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "bip_limb_sides_resolve_to_distinct_nodes failed. Both upper arms were lost during VRM normalization.",
+    "success": "bip_limb_sides_resolve_to_distinct_nodes passed. Left and right J_Bip upper arms map to distinct expected nodes and satisfy the required list.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in bip_limb_sides_resolve_to_distinct_nodes. Both upper arms were lost during VRM normalization. Restoring the corrected source passed.",
+    "sha256": "0b9a43162377f37290cc1fa34b18c016bafeb525b69ad8c10259f54932772319"
+  }
+}

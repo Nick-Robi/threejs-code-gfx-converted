@@ -5,6 +5,7 @@ import { createWebGlMaskTarget, encodeCoverageMaskToPng, renderWebGlCoverageMask
 import { loadGlbForRenderer } from "./glb_stream_loader.mjs";
 import { assertNoGpuErrors, GpuValidationError, guardGpuDevice } from "./gpu_guard.mjs";
 import { boostTexturesForBake } from "./material_meta.mjs";
+import { withMeshChannels } from "./geometry_channels.mjs";
 import {
   VIEW_SPECS,
   buildViewCamera,
@@ -20,6 +21,9 @@ import {
 } from "./capture_helpers.mjs";
 
 export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCapture = false) {
+  return withMeshChannels(scene, () => renderPreparedViews(scene, renderer, isWebGpu, opts, isGlbCapture));
+}
+async function renderPreparedViews(scene, renderer, isWebGpu, opts, isGlbCapture) {
   const w = opts.width || 512, h = opts.height || 512;
   const device = isWebGpu ? renderer.backend?.device : null;
   guardGpuDevice(device);
@@ -28,91 +32,88 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
   const harness = globalThis.__T2A_HARNESS__;
   const excluded = new Set(), savedVis = new Map();
 
-  if (!isGlbCapture && harness && harness.nodeMap && harness.nodeMap.size > 0) {
-    const exclIds = new Set(opts.excludeNodeIds || harness.excludedNodeIds || []);
-    const inclIds = opts.includeNodeIds && opts.includeNodeIds.length > 0 ? new Set(opts.includeNodeIds) : null;
-    const assetAncestors = new Set();
-    const keepIds = inclIds || new Set(harness.assetNodeIds || []);
-    for (const id of keepIds) {
-      let cur = harness.nodeMap.get(id);
-      while (cur) { assetAncestors.add(cur); cur = cur.parent; }
-    }
-    for (const [id, obj] of harness.nodeMap.entries()) {
-      if (id === "root") continue;
-      const isStudio = !!(obj.isLight || obj.isCamera || obj.isHelper || (obj.type && obj.type.endsWith("Helper")));
-      const isRend = !!(obj.isMesh || obj.isInstancedMesh || obj.isBatchedMesh || obj.isLine || obj.isPoints || obj.isSprite);
-      const shouldHide = inclIds ? (isRend || isStudio) && !inclIds.has(id) : exclIds.has(id);
-      // WHY(invariant): Never hide an `assetAncestors` container ancestor of an asset override (e.g. TransformControls wrapping meshes).
-      if (shouldHide && !assetAncestors.has(obj)) {
-        excluded.add(obj); savedVis.set(obj, obj.visible); obj.visible = false;
-      }
-    }
-  } else {
-    scene.traverse((obj) => {
-      if (obj.isLight || obj.isCamera || obj.isHelper || (obj.type && obj.type.endsWith("Helper"))) {
-        excluded.add(obj); savedVis.set(obj, obj.visible); obj.visible = false;
-      }
-    });
-  }
-
-  scene.updateMatrixWorld(true);
-  const meshes = collectRenderableMeshes(scene, excluded);
-  const bounds = computeAssetBounds(meshes, opts.framingBounds);
-  const sphere = new THREE.Sphere(); bounds.getBoundingSphere(sphere);
-  const center = sphere.center.clone(), radius = Math.max(0.05, sphere.radius);
-
   const prevEnv = scene.environment, prevBg = scene.background, prevFog = scene.fog;
-  scene.fog = null;
   const prevTm = renderer.toneMapping, prevExp = renderer.toneMappingExposure, prevCs = renderer.outputColorSpace;
   const prevClear = new THREE.Color(); renderer.getClearColor(prevClear);
   const prevAlpha = renderer.getClearAlpha();
   const prevSize = new THREE.Vector2(); renderer.getSize(prevSize);
   const prevDpr = renderer.getPixelRatio(), prevCapFlag = renderer.__t2aCaptureRenderer;
-  renderer.__t2aCaptureRenderer = true; renderer.setPixelRatio(1); renderer.setSize(w, h, false);
-
-  const PmremCtor = isWebGpu ? THREE_WEBGPU.PMREMGenerator : THREE.PMREMGenerator;
-  const pmrem = new PmremCtor(renderer), roomEnv = new RoomEnvironment(), envRt = pmrem.fromScene(roomEnv, 0.04);
-  // WHY(spec): WebGPU rgba32float is non-filterable so transmission fails; HalfFloatType is HDR and filterable.
-  const floatRt = isWebGpu ? new THREE_WEBGPU.RenderTarget(w, h, { type: THREE.HalfFloatType }) : null;
-  const origMats = new Map(); for (const m of meshes) origMats.set(m, m.material);
-  let hasTransmission = false;
-  for (const orig of origMats.values()) {
-    const arr = Array.isArray(orig) ? orig : [orig];
-    for (const mat of arr) {
-      if (mat && ((typeof mat.transmission === "number" && mat.transmission > 0) || mat.transmissionMap || mat.transmissionNode)) {
-        hasTransmission = true;
-      }
-    }
-  }
-  const maxAniso = typeof renderer.getMaxAnisotropy === "function"
-    ? renderer.getMaxAnisotropy()
-    : typeof renderer.capabilities?.getMaxAnisotropy === "function"
-      ? renderer.capabilities.getMaxAnisotropy()
-      : 1;
-  const restoreAniso = [];
-  const boostedMats = new Set();
-  for (const orig of origMats.values()) {
-    const arr = Array.isArray(orig) ? orig : [orig];
-    for (const mat of arr) {
-      if (mat && !boostedMats.has(mat)) {
-        boostedMats.add(mat);
-        // WHY(invariant): Anisotropic filtering via `boostTexturesForBake` makes ref vs baked comparison invariant to UV aspect ratios.
-        restoreAniso.push(boostTexturesForBake(mat, maxAniso));
-      }
-    }
-  }
-  const createdMats = [], imagesByPass = {};
-  const albedoSsaa2 = passes.includes("albedo") && w <= 1024 && h <= 1024;
-  const albedoRt = isWebGpu && floatRt && albedoSsaa2 ? new THREE_WEBGPU.RenderTarget(w * 2, h * 2, { type: THREE.HalfFloatType }) : null;
-  const outCanvas = document.createElement("canvas"); outCanvas.width = w; outCanvas.height = h;
-  const outCtx = outCanvas.getContext("2d");
-  const glScratch = isWebGpu ? null : new Uint8Array(w * h * 4);
-  const glScratch2 = !isWebGpu && albedoSsaa2 ? new Uint8Array(w * 2 * h * 2 * 4) : null;
-  const maskRt = !isWebGpu && passes.includes("alpha") ? createWebGlMaskTarget(w, h) : null;
-  const maskRt2 = glScratch2 ? createWebGlMaskTarget(w * 2, h * 2) : null, maskScratch2 = glScratch2 ? new Uint8Array(glScratch2.length) : null;
-  const hasGlAlpha = !isWebGpu && !!renderer.getContext()?.getContextAttributes()?.alpha;
-
+  const prevTarget = renderer.getRenderTarget();
+  const restoreAniso = [], createdMats = [], imagesByPass = {}, origMats = new Map();
+  let bounds, pmrem, roomEnv, envRt, floatRt, albedoRt, maskRt, maskRt2;
   try {
+    if (!isGlbCapture && harness && harness.nodeMap && harness.nodeMap.size > 0) {
+      const exclIds = new Set(opts.excludeNodeIds || harness.excludedNodeIds || []);
+      const inclIds = opts.includeNodeIds && opts.includeNodeIds.length > 0 ? new Set(opts.includeNodeIds) : null;
+      const assetAncestors = new Set();
+      const keepIds = inclIds || new Set(harness.assetNodeIds || []);
+      for (const id of keepIds) {
+        let cur = harness.nodeMap.get(id);
+        while (cur) { assetAncestors.add(cur); cur = cur.parent; }
+      }
+      for (const [id, obj] of harness.nodeMap.entries()) {
+        if (id === "root") continue;
+        const isStudio = !!(obj.isLight || obj.isCamera || obj.isHelper || (obj.type && obj.type.endsWith("Helper")));
+        const isRend = !!(obj.isMesh || obj.isInstancedMesh || obj.isBatchedMesh || obj.isLine || obj.isPoints || obj.isSprite);
+        const shouldHide = inclIds ? (isRend || isStudio) && !inclIds.has(id) : exclIds.has(id);
+        // WHY(invariant): Never hide an `assetAncestors` container ancestor of an asset override (e.g. TransformControls wrapping meshes).
+        if (shouldHide && !assetAncestors.has(obj)) {
+          excluded.add(obj); savedVis.set(obj, obj.visible); obj.visible = false;
+        }
+      }
+    } else {
+      scene.traverse((obj) => {
+        if (obj.isLight || obj.isCamera || obj.isHelper || (obj.type && obj.type.endsWith("Helper"))) {
+          excluded.add(obj); savedVis.set(obj, obj.visible); obj.visible = false;
+        }
+      });
+    }
+
+    scene.updateMatrixWorld(true);
+    const meshes = collectRenderableMeshes(scene, excluded);
+    bounds = computeAssetBounds(meshes, opts.framingBounds);
+    const sphere = new THREE.Sphere(); bounds.getBoundingSphere(sphere);
+    const center = sphere.center.clone(), radius = Math.max(0.05, sphere.radius);
+
+    scene.fog = null;
+    renderer.__t2aCaptureRenderer = true; renderer.setPixelRatio(1); renderer.setSize(w, h, false);
+
+    const PmremCtor = isWebGpu ? THREE_WEBGPU.PMREMGenerator : THREE.PMREMGenerator;
+    pmrem = new PmremCtor(renderer);
+    roomEnv = new RoomEnvironment();
+    envRt = pmrem.fromScene(roomEnv, 0.04);
+    // WHY(spec): WebGPU rgba32float is non-filterable so transmission fails; HalfFloatType is HDR and filterable.
+    floatRt = isWebGpu ? new THREE_WEBGPU.RenderTarget(w, h, { type: THREE.HalfFloatType }) : null;
+    for (const m of meshes) origMats.set(m, m.material);
+    let hasTransmission = false;
+    const maxAniso = typeof renderer.getMaxAnisotropy === "function"
+      ? renderer.getMaxAnisotropy()
+      : typeof renderer.capabilities?.getMaxAnisotropy === "function"
+        ? renderer.capabilities.getMaxAnisotropy()
+        : 1;
+    const boostedMats = new Set();
+    for (const orig of origMats.values()) {
+      const arr = Array.isArray(orig) ? orig : [orig];
+      for (const mat of arr) {
+        if (mat && !boostedMats.has(mat)) {
+          if (mat.transmission > 0 || mat.transmissionMap || mat.transmissionNode) hasTransmission = true;
+          boostedMats.add(mat);
+          // WHY(invariant): Anisotropic filtering via `boostTexturesForBake` makes ref vs baked comparison invariant to UV aspect ratios.
+          restoreAniso.push(boostTexturesForBake(mat, maxAniso));
+        }
+      }
+    }
+    const albedoSsaa2 = passes.includes("albedo") && w <= 1024 && h <= 1024;
+    albedoRt = isWebGpu && floatRt && albedoSsaa2 ? new THREE_WEBGPU.RenderTarget(w * 2, h * 2, { type: THREE.HalfFloatType }) : null;
+    const outCanvas = document.createElement("canvas"); outCanvas.width = w; outCanvas.height = h;
+    const outCtx = outCanvas.getContext("2d");
+    const glScratch = isWebGpu ? null : new Uint8Array(w * h * 4);
+    const glScratch2 = !isWebGpu && albedoSsaa2 ? new Uint8Array(w * 2 * h * 2 * 4) : null;
+    maskRt = !isWebGpu && passes.includes("alpha") ? createWebGlMaskTarget(w, h) : null;
+    maskRt2 = glScratch2 ? createWebGlMaskTarget(w * 2, h * 2) : null;
+    const maskScratch2 = glScratch2 ? new Uint8Array(glScratch2.length) : null;
+    const hasGlAlpha = !isWebGpu && !!renderer.getContext()?.getContextAttributes()?.alpha;
+
     for (const pass of passes) {
       const useSsaa2 = pass === "albedo" && albedoSsaa2;
       const rw = useSsaa2 ? w * 2 : w, rh = useSsaa2 ? h * 2 : h;
@@ -211,13 +212,13 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
     for (const restore of restoreAniso) restore();
     for (const [m, orig] of origMats.entries()) m.material = orig;
     for (const m of createdMats) if (m && typeof m.dispose === "function") m.dispose();
-    floatRt?.dispose(); albedoRt?.dispose(); maskRt?.dispose(); maskRt2?.dispose(); renderer.setRenderTarget(null);
+    floatRt?.dispose(); albedoRt?.dispose(); maskRt?.dispose(); maskRt2?.dispose(); renderer.setRenderTarget(prevTarget);
     scene.environment = prevEnv; scene.background = prevBg; scene.fog = prevFog;
     renderer.toneMapping = prevTm; renderer.toneMappingExposure = prevExp; renderer.outputColorSpace = prevCs;
     renderer.setClearColor(prevClear, prevAlpha); renderer.setPixelRatio(prevDpr);
-    renderer.setSize(prevSize.x || w, prevSize.y || h, false); renderer.__t2aCaptureRenderer = prevCapFlag;
+    renderer.setSize(prevSize.x, prevSize.y, false); renderer.__t2aCaptureRenderer = prevCapFlag;
     for (const [o, vis] of savedVis.entries()) o.visible = vis;
-    envRt.dispose(); pmrem.dispose(); roomEnv.dispose();
+    envRt?.dispose(); pmrem?.dispose(); roomEnv?.dispose();
   }
   await assertNoGpuErrors(device, isGlbCapture ? "the GLB views" : "the reference views");
   return {
@@ -227,6 +228,19 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
   };
 }
 
+async function withWebGlRenderer(w, h, alpha, run) {
+  const canvas = document.createElement("canvas");
+  let renderer;
+  try {
+    canvas.width = w; canvas.height = h; document.body.appendChild(canvas);
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha, preserveDrawingBuffer: true });
+    renderer.__t2aCaptureRenderer = true; renderer.setPixelRatio(1); renderer.setSize(w, h, false);
+    return await run(renderer);
+  } finally {
+    try { renderer?.dispose(); } finally { canvas.remove(); }
+  }
+}
+
 async function captureWebGlWithRecovery(scene, opts, existingRenderer, isGlbCapture) {
   const w = opts.width || 512, h = opts.height || 512;
   const healthy = (r) => !!(r && typeof r.getContext === "function" && !r.getContext().isContextLost());
@@ -234,22 +248,16 @@ async function captureWebGlWithRecovery(scene, opts, existingRenderer, isGlbCapt
     const res = await renderSceneViews(scene, existingRenderer, false, opts, isGlbCapture);
     if (healthy(existingRenderer)) return res;
   }
-  let last = null;
   for (let i = 0; i < 3; i += 1) {
     if (i > 0) await new Promise((r) => realSetTimeout(r, 200));
-    const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h; document.body.appendChild(canvas);
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
-    renderer.__t2aCaptureRenderer = true; renderer.setPixelRatio(1); renderer.setSize(w, h, false);
-    try {
-      if (!healthy(renderer)) continue;
+    const result = await withWebGlRenderer(w, h, true, async renderer => {
+      if (!healthy(renderer)) return null;
       globalThis.__T2A_HARNESS__?.refreshSceneTextures?.(scene);
-      last = await renderSceneViews(scene, renderer, false, opts, isGlbCapture);
-      if (healthy(renderer)) return last;
-    } finally {
-      renderer.dispose(); canvas.remove();
-    }
+      const views = await renderSceneViews(scene, renderer, false, opts, isGlbCapture);
+      return healthy(renderer) ? views : null;
+    });
+    if (result) return result;
   }
-  if (last) return last;
   throw new Error("WebGL2 context remained lost after 3 capture recovery attempts.");
 }
 
@@ -300,19 +308,11 @@ export async function captureGlbViews(url, opts = {}) {
       // WHY(compat): Fall back to `captureWebGlWithRecovery` WebGL2 capture if WebGPU device creation fails on this host.
     } finally { canvas.remove(); }
   }
-  const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = ht; document.body.appendChild(canvas);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
-  renderer.__t2aCaptureRenderer = true; renderer.setPixelRatio(1); renderer.setSize(w, ht, false);
-  let loaded = null;
-  try {
-    loaded = await loadGlbForRenderer(url, renderer, { maxTotalTextureBytes: 4_000_000_000 });
-    const scene = new THREE.Scene(); scene.add(loaded.gltf.scene);
-    return await renderSceneViews(scene, renderer, false, opts, true);
-  } finally {
-    loaded?.disposeTextures();
-    renderer.dispose();
-    canvas.remove();
-  }
+  return withWebGlRenderer(w, ht, true, async renderer => {
+    const loaded = await loadGlbForRenderer(url, renderer, { maxTotalTextureBytes: 4_000_000_000 });
+    try { return await renderSceneViews(new THREE.Scene().add(loaded.gltf.scene), renderer, false, opts, true); }
+    finally { loaded.disposeTextures(); }
+  });
 }
 
 export async function captureGlbBytes(b64, opts = {}) {
@@ -341,58 +341,60 @@ export function buildHeroCamera(bounds, aspect) {
 export async function captureShowcaseViews(url, opts = {}) {
   const w = opts.width || 2048, h = opts.height || 2048;
   const bgHex = typeof opts.backgroundHex === "number" ? opts.backgroundHex : 0x12161f;
-  const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h; document.body.appendChild(canvas);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
-  renderer.__t2aCaptureRenderer = true; renderer.setPixelRatio(1); renderer.setSize(w, h, false);
-  renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.06;
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  const loaded = await loadGlbForRenderer(url, renderer);
-  const scene = new THREE.Scene().add(loaded.gltf.scene);
-  scene.updateMatrixWorld(true);
-  const meshes = collectRenderableMeshes(scene, new Set()), bounds = computeAssetBounds(meshes, opts.framingBounds);
-  const { center, radius: extent } = bounds.getBoundingSphere(new THREE.Sphere()), radius = Math.max(0.05, extent);
-  const macroTarget = findDenseMacroTarget(meshes, center, radius);
-  const maxAniso = typeof renderer.capabilities?.getMaxAnisotropy === "function" ? renderer.capabilities.getMaxAnisotropy() : 16;
-  const restoreAniso = [], seenMats = new Set();
-  for (const m of meshes) {
-    const arr = Array.isArray(m.material) ? m.material : [m.material];
-    for (const mat of arr) if (mat && !seenMats.has(mat)) { seenMats.add(mat); restoreAniso.push(boostTexturesForBake(mat, maxAniso)); }
-  }
-  const pmrem = new THREE.PMREMGenerator(renderer), roomEnv = new RoomEnvironment(), envRt = pmrem.fromScene(roomEnv, 0.035);
-  scene.environment = envRt.texture;
-  scene.background = new THREE.Color(bgHex);
-  renderer.setClearColor(bgHex, 1);
-  const [keyLight, fillLight, rimLight] = [0xfff6ea, 0xbad4ff, 0xffe8c8].map(color => new THREE.DirectionalLight(color));
-  scene.add(keyLight, fillLight, rimLight);
-  const outCanvas = document.createElement("canvas"); outCanvas.width = w; outCanvas.height = h;
-  const outCtx = outCanvas.getContext("2d");
-  const scratch = new Uint8Array(w * h * 4);
-  const shots = [
-    { fileName: "hero_three_quarter.png", view: "hero-three-quarter", camera: buildHeroCamera(bounds, w / h), exp: 1.06, envInt: 0.92, key: [2.6, 3.2, 2.4, 1.45], fill: [-2.8, 1.4, 1.8, 0.42], rim: [-1.8, 2.4, -2.8, 1.05] },
-    { fileName: "macro_detail.png", view: "macro-detail", target: macroTarget, rad: radius * 0.31, fov: 24, dir: [0.46, 0.24, 0.85], exp: 1.08, envInt: 0.90, key: [2.4, 2.8, 2.6, 1.55], fill: [-2.6, 1.2, 1.6, 0.40], rim: [-1.5, 2.2, -2.5, 1.10] },
-    { fileName: "macro_raking_normal.png", view: "macro-raking-normal", target: macroTarget, rad: radius * 0.29, fov: 23, dir: [-0.38, 0.20, 0.90], exp: 1.12, envInt: 0.42, key: [3.4, 0.55, 0.65, 2.75], fill: [-2.4, 0.9, 1.5, 0.24], rim: [0.4, 2.5, -2.6, 1.35] },
-  ];
-  const frames = [];
-  try {
-    for (const s of shots) {
-      scene.environmentIntensity = s.envInt;
-      renderer.toneMappingExposure = s.exp;
-      keyLight.position.set(center.x + s.key[0] * radius, center.y + s.key[1] * radius, center.z + s.key[2] * radius); keyLight.intensity = s.key[3];
-      fillLight.position.set(center.x + s.fill[0] * radius, center.y + s.fill[1] * radius, center.z + s.fill[2] * radius); fillLight.intensity = s.fill[3];
-      rimLight.position.set(center.x + s.rim[0] * radius, center.y + s.rim[1] * radius, center.z + s.rim[2] * radius); rimLight.intensity = s.rim[3];
-      const cam = s.camera ?? buildViewCamera({ projection: "perspective", direction: s.dir, up: [0, 1, 0], fovDeg: s.fov }, s.target, s.rad, w, h);
-      renderer.setRenderTarget(null); renderer.render(scene, cam);
-      frames.push({ fileName: s.fileName, view: s.view, dataUrl: readWebGlCanvasToPng(renderer, outCanvas, outCtx, scratch, w, h) });
+  return withWebGlRenderer(w, h, false, async renderer => {
+    const restoreAniso = [];
+    let loaded, pmrem, roomEnv, envRt;
+    try {
+      renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.06;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      loaded = await loadGlbForRenderer(url, renderer);
+      const scene = new THREE.Scene().add(loaded.gltf.scene);
+      scene.updateMatrixWorld(true);
+      const meshes = collectRenderableMeshes(scene, new Set()), bounds = computeAssetBounds(meshes, opts.framingBounds);
+      const { center, radius: extent } = bounds.getBoundingSphere(new THREE.Sphere()), radius = Math.max(0.05, extent);
+      const macroTarget = findDenseMacroTarget(meshes, center, radius);
+      const maxAniso = typeof renderer.capabilities?.getMaxAnisotropy === "function" ? renderer.capabilities.getMaxAnisotropy() : 16;
+      const seenMats = new Set();
+      for (const m of meshes) {
+        const arr = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of arr) if (mat && !seenMats.has(mat)) { seenMats.add(mat); restoreAniso.push(boostTexturesForBake(mat, maxAniso)); }
+      }
+      pmrem = new THREE.PMREMGenerator(renderer);
+      roomEnv = new RoomEnvironment();
+      envRt = pmrem.fromScene(roomEnv, 0.035);
+      scene.environment = envRt.texture;
+      scene.background = new THREE.Color(bgHex);
+      renderer.setClearColor(bgHex, 1);
+      const [keyLight, fillLight, rimLight] = [0xfff6ea, 0xbad4ff, 0xffe8c8].map(color => new THREE.DirectionalLight(color));
+      scene.add(keyLight, fillLight, rimLight);
+      const outCanvas = document.createElement("canvas"); outCanvas.width = w; outCanvas.height = h;
+      const outCtx = outCanvas.getContext("2d");
+      const scratch = new Uint8Array(w * h * 4);
+      const shots = [
+        { fileName: "hero_three_quarter.png", view: "hero-three-quarter", camera: buildHeroCamera(bounds, w / h), exp: 1.06, envInt: 0.92, key: [2.6, 3.2, 2.4, 1.45], fill: [-2.8, 1.4, 1.8, 0.42], rim: [-1.8, 2.4, -2.8, 1.05] },
+        { fileName: "macro_detail.png", view: "macro-detail", target: macroTarget, rad: radius * 0.31, fov: 24, dir: [0.46, 0.24, 0.85], exp: 1.08, envInt: 0.90, key: [2.4, 2.8, 2.6, 1.55], fill: [-2.6, 1.2, 1.6, 0.40], rim: [-1.5, 2.2, -2.5, 1.10] },
+        { fileName: "macro_raking_normal.png", view: "macro-raking-normal", target: macroTarget, rad: radius * 0.29, fov: 23, dir: [-0.38, 0.20, 0.90], exp: 1.12, envInt: 0.42, key: [3.4, 0.55, 0.65, 2.75], fill: [-2.4, 0.9, 1.5, 0.24], rim: [0.4, 2.5, -2.6, 1.35] },
+      ];
+      const frames = [];
+      for (const s of shots) {
+        scene.environmentIntensity = s.envInt;
+        renderer.toneMappingExposure = s.exp;
+        keyLight.position.set(center.x + s.key[0] * radius, center.y + s.key[1] * radius, center.z + s.key[2] * radius); keyLight.intensity = s.key[3];
+        fillLight.position.set(center.x + s.fill[0] * radius, center.y + s.fill[1] * radius, center.z + s.fill[2] * radius); fillLight.intensity = s.fill[3];
+        rimLight.position.set(center.x + s.rim[0] * radius, center.y + s.rim[1] * radius, center.z + s.rim[2] * radius); rimLight.intensity = s.rim[3];
+        const cam = s.camera ?? buildViewCamera({ projection: "perspective", direction: s.dir, up: [0, 1, 0], fovDeg: s.fov }, s.target, s.rad, w, h, false);
+        renderer.setRenderTarget(null); withMeshChannels(scene, () => renderer.render(scene, cam));
+        frames.push({ fileName: s.fileName, view: s.view, dataUrl: readWebGlCanvasToPng(renderer, outCanvas, outCtx, scratch, w, h) });
+      }
+      return {
+        width: w, height: h,
+        assetBounds: { min: [bounds.min.x, bounds.min.y, bounds.min.z], max: [bounds.max.x, bounds.max.y, bounds.max.z] },
+        imagesByPass: { lit: frames },
+      };
+    } finally {
+      for (const restore of restoreAniso) restore();
+      loaded?.disposeTextures();
+      envRt?.dispose(); pmrem?.dispose(); roomEnv?.dispose();
     }
-  } finally {
-    for (const r of restoreAniso) r();
-    loaded.disposeTextures();
-    envRt.dispose(); pmrem.dispose(); roomEnv.dispose();
-    renderer.dispose(); canvas.remove();
-  }
-  return {
-    width: w, height: h,
-    assetBounds: { min: [bounds.min.x, bounds.min.y, bounds.min.z], max: [bounds.max.x, bounds.max.y, bounds.max.z] },
-    imagesByPass: { lit: frames },
-  };
+  });
 }

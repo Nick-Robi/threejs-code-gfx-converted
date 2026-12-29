@@ -47,7 +47,7 @@ class ColabNedoSweepTests(unittest.TestCase):
         root = next((p for p in (repo / "out/hillclimb/pass5", repo / "out/hillclimb/pass4")
                      if (p / "anime_vanguard/canonical/asset.glb").exists()), None)
         if root is None:
-            return
+            self.skipTest("Optional flagship garment files are absent")
         for key, expected, meshes in (
             ("anime_vanguard", 1408, ["asymmetric_pleated_skirt"]),
             ("anime_swapped", 1680, ["slacksL", "slacksR"]),

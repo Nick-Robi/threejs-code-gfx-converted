@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import * as THREE_WEBGPU from "three/webgpu";
 import * as THREE_TSL from "three/tsl";
+import { InstancingGeometryLoader, InstancingObjectLoader } from "./instanced_loaders.mjs";
 import * as ReactNS from "react";
 import * as ReactDomNS from "react-dom";
 import * as ReactDomClientNS from "react-dom/client";
@@ -59,6 +60,11 @@ const ReactDOM = normalizeCjs(ReactDomNS.default, ReactDomNS);
 const ReactDOMClient = normalizeCjs(ReactDomClientNS.default, ReactDomClientNS);
 const ReactJsx = normalizeCjs(ReactJsxNS.default, ReactJsxNS);
 const ReactJsxDev = normalizeCjs(ReactJsxDevNS.default, ReactJsxDevNS);
+if (typeof ReactJsxDev.jsxDEV !== "function") {
+  ReactJsxDev.jsxDEV = (type, props, key, isStaticChildren) =>
+    (isStaticChildren ? ReactJsx.jsxs : ReactJsx.jsx)(type, props, key);
+  ReactJsxDev.default = { ...ReactJsxDev.default, jsxDEV: ReactJsxDev.jsxDEV };
+}
 
 class WrappedLoadingManager extends THREE.LoadingManager {
   constructor(onLoad, onProgress, onError) {
@@ -114,7 +120,7 @@ function WrappedCanvas(props) {
     (harness.config?.preferredBackend === "webgpu-tsl" || harness.config?.usesWebgpuTsl === true);
   if (wantsWebGpu) ensureWebGpuCatalogExtended();
   let effectiveGl;
-  if (typeof gl === "function") {
+  if (typeof gl === "function" || typeof gl?.render === "function") {
     effectiveGl = gl;
   } else if (wantsWebGpu && typeof THREE_WEBGPU.WebGPURenderer === "function") {
     const extraGl = gl && typeof gl === "object" ? gl : {};
@@ -214,23 +220,22 @@ const DREI_STUDIO_HELPERS = [
 const DREI_CHILD_PRESERVING_HELPERS = ["TransformControls"];
 
 const WrappedDrei = Object.assign({}, DREI);
-for (const helperName of DREI_STUDIO_HELPERS) {
-  if (DREI[helperName]) {
-    WrappedDrei[helperName] = wrapDreiStudioComponent(helperName, DREI[helperName], false);
-  }
-}
-for (const helperName of DREI_CHILD_PRESERVING_HELPERS) {
-  if (DREI[helperName]) {
-    WrappedDrei[helperName] = wrapDreiStudioComponent(helperName, DREI[helperName], true);
+for (const [helpers, preserveChildren] of [[DREI_STUDIO_HELPERS, false], [DREI_CHILD_PRESERVING_HELPERS, true]]) {
+  for (const name of helpers) {
+    if (DREI[name]) WrappedDrei[name] = wrapDreiStudioComponent(name, DREI[name], preserveChildren);
   }
 }
 
 const WrappedThree = Object.assign({}, THREE, {
+  BufferGeometryLoader: InstancingGeometryLoader,
+  ObjectLoader: InstancingObjectLoader,
   LoadingManager: WrappedLoadingManager,
   WebGLRenderer: WrappedWebGLRenderer,
 });
 
 const WrappedThreeWebGpu = Object.assign({}, THREE_WEBGPU, {
+  BufferGeometryLoader: InstancingGeometryLoader,
+  ObjectLoader: InstancingObjectLoader,
   LoadingManager: WrappedWebGpuLoadingManager,
 });
 

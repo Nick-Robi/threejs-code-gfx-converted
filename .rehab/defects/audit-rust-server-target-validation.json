@@ -1,0 +1,20 @@
+{
+  "root_cause": "Lossy target filtering and an unconditional fallback accepted invalid explicit engine names.",
+  "prevention": "Deserialize the entire target vector or single target and use the engine enum for tool metadata.",
+  "scope": "Checked MCP dispatch, both translate paths sharing one parser, direct verify and EngineTarget serialization. Two lossy parsers.",
+  "found": 2,
+  "fixed": 2,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-server/src/mcp_stdio.rs",
+    "product/crates/t2a-server/src/mcp_protocol.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-server/tests/audit_mcp.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-server --lib --test audit_mcp --no-fail-fast",
+    "failure": "Restoring lossy parsing failed targets_are_checked on a mixed valid/invalid export list.",
+    "success": "Source and flagship lists reject unknown and malformed inputs. Direct verification rejects unknown targets and reaches file validation with no target.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring lossy parsing failed targets_are_checked on a mixed valid/invalid export list. After reversal, Source and flagship lists reject unknown and malformed inputs. Direct verification rejects unknown targets and reaches file validation with no target.",
+    "sha256": "90db66e4f95c3a5285ff749bb98df78a32cdf92269b3031361181b26f2924ece"
+  }
+}

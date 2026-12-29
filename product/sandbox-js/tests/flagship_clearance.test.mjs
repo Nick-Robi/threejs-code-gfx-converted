@@ -47,21 +47,29 @@ function verifyGap(a, b, minimum) {
 }
 
 export function verifyFit(root) {
-  const identity = new THREE.Matrix4();
+  root.updateWorldMatrix(true, true);
+  const identity = new THREE.Matrix4(), shapes = new Map();
+  function world(mesh) {
+    if (!mesh || !mesh.isMesh) return mesh;
+    if (!shapes.has(mesh)) {
+      const geometry = new THREE.BufferGeometry().setIndex(mesh.geometry.index);
+      geometry.setAttribute("position", mesh.geometry.attributes.position.clone().applyMatrix4(mesh.matrixWorld));
+      geometry.computeBoundingBox();
+      geometry.boundsTree = new MeshBVH(geometry, { indirect: true });
+      shapes.set(mesh, { name: mesh.name, material: mesh.material, isMesh: true, geometry });
+    }
+    return shapes.get(mesh);
+  }
   const surfaces = names => names.flatMap(name => root.getObjectByName("T2A_Part_" + name)?.children || [])
-    .filter(o => o.isMesh);
+    .filter(o => o.isMesh).map(world);
   const body = surfaces(["Body", "Face"]);
   const garments = surfaces(["Headwear", "Top", "Outerwear", "Bottom", "Footwear", "Accessory"]);
   const hair = surfaces(["Hair"]), layers = surfaces(["Top", "Outerwear", "Accessory"]);
-  for (const m of [...body, ...hair, ...garments]) {
-    m.geometry.computeBoundingBox();
-    m.geometry.boundsTree = new MeshBVH(m.geometry, { indirect: true });
-  }
   if (root.getObjectByName("off_shoulder_jacket")) for (const side of ["L", "R"]) {
-    const drape = root.getObjectByName("DroppedShoulder_" + side);
+    const drape = world(root.getObjectByName("DroppedShoulder_" + side));
     assert.equal(drape.material.name, "fabric#292d42");
     for (const name of ["Sleeve_" + side, "off_shoulder_jacket"]) {
-      assert.ok(drape.geometry.boundsTree.intersectsGeometry(root.getObjectByName(name).geometry, identity), name);
+      assert.ok(drape.geometry.boundsTree.intersectsGeometry(world(root.getObjectByName(name)).geometry, identity), name);
     }
   }
   const top = surfaces(["Top"]), outer = surfaces(["Outerwear"]), lower = surfaces(["Bottom"]);
@@ -74,7 +82,7 @@ export function verifyFit(root) {
     const adjacent = panel.name.endsWith("skirt") ? ["Belt", "Buckle", "Sash", "BeltCord"] :
       /^(slacks|trousers)/.test(panel.name) ? ["Yoke", "Shaft_L", "Shaft_R"] : [];
     for (const key of adjacent) {
-      const mesh = root.getObjectByName(key);
+      const mesh = world(root.getObjectByName(key));
       if (!mesh && (key === "BeltCord" || (key === "Sash" && !panel.name.startsWith("asymmetric")))) continue;
       assert.ok(mesh?.isMesh, key);
       verifyGap(panel, mesh, .005);
@@ -243,6 +251,15 @@ function verifyProfile(scene) {
 }
 
 function mutationTests(factories) {
+  test("cached garment fit observes parent movement", () => {
+    const scene = factories.character(THREE, { category: "character", ...characters[3] }, true);
+    verifyFit(scene);
+    const parent = scene.getObjectByName("LeftLeg").parent;
+    parent.position.x += .009;
+    assert.throws(() => verifyFit(scene), /slacksL.*LeftLeg/);
+    parent.position.x -= .009;
+    verifyFit(scene);
+  });
   test("slacks reject a misplaced strap, pouch, boot cuff or leg", () => {
     const scene = factories.character(THREE, { category: "character", ...characters[3] }, true);
     verifyFit(scene);

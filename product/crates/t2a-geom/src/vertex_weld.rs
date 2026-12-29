@@ -31,17 +31,7 @@ pub struct WeldedVertexBuffers {
     pub collapsed_vertices: usize,
 }
 
-fn attribute_stride(buf: Option<&[f32]>, vcount: usize, default_stride: usize) -> usize {
-    if vcount == 0 {
-        return default_stride;
-    }
-    match buf {
-        Some(slice) if slice.len() % vcount == 0 && slice.len() >= vcount => slice.len() / vcount,
-        _ => default_stride,
-    }
-}
-
-fn attribute_stride_u16(buf: Option<&[u16]>, vcount: usize, default_stride: usize) -> usize {
+fn attribute_stride<T>(buf: Option<&[T]>, vcount: usize, default_stride: usize) -> usize {
     if vcount == 0 {
         return default_stride;
     }
@@ -185,7 +175,7 @@ pub fn weld_identical_part_vertices(bufs: &VertexWeldBuffers<'_>) -> WeldedVerte
     let vcount = bufs.positions.len() / 3;
     let uv_stride = attribute_stride(bufs.source_uvs, vcount, 2);
     let color_stride = attribute_stride(bufs.colors, vcount, 4);
-    let joint_stride = attribute_stride_u16(bufs.skin_joints, vcount, 4);
+    let joint_stride = attribute_stride(bufs.skin_joints, vcount, 4);
     let weight_stride = attribute_stride(bufs.skin_weights, vcount, 4);
 
     if vcount == 0 || bufs.indices.is_empty() {
@@ -255,17 +245,8 @@ pub fn weld_identical_part_vertices(bufs: &VertexWeldBuffers<'_>) -> WeldedVerte
         let mut found: Option<u32> = None;
 
         'search: for dx in [0, nudge[0]] {
-            if dx != 0 && nudge[0] == 0 {
-                continue;
-            }
             for dy in [0, nudge[1]] {
-                if dy != 0 && nudge[1] == 0 {
-                    continue;
-                }
                 for dz in [0, nudge[2]] {
-                    if dz != 0 && nudge[2] == 0 {
-                        continue;
-                    }
                     let key = (base[0] + dx, base[1] + dy, base[2] + dz);
                     if let Some(entries) = buckets.get(&key) {
                         for &(new_id, rep_old) in entries {

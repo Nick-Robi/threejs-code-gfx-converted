@@ -1,0 +1,19 @@
+{
+  "root_cause": "Primitive schemars substitutions erased the choice sets enforced by TryFrom for texture resolution and SSAA.",
+  "prevention": "Extend both integer schemas with explicit enum values and compare the full choices against accepted and rejected serde inputs.",
+  "scope": "Searched product crates for numeric try_from, schemars primitive substitutions and schema_for consumers. Only these two numeric enums use this representation.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-types/src/common.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-types/tests/audit_wire.rs",
+    "command": "cargo test --offline -j 2 -p t2a-types --test audit_wire",
+    "failure": "Both schemas returned Null for enum while serde rejected 1234 and 3. Exit 101.",
+    "success": "The full five resolutions and three factors matched. All four wire tests passed.",
+    "mutation": "Removing each enum extension independently failed only its own schema test with exit 101. Each restoration passed all four tests.",
+    "sha256": "9134f215a8799e50bf4bc3acb47c476d7605319400c90f3f009fdef357037cd2"
+  }
+}

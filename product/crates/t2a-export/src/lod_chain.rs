@@ -293,6 +293,14 @@ fn run_gltfpack_simplifier(binary: &Path, input: &[u8], spec: &LodLevelSpec) -> 
     Ok(fs::read(&work_out)?)
 }
 
+fn validate_lod(bytes: &[u8], level: u32) -> T2aResult<()> {
+    let validation = validate_canonical_glb(bytes)?;
+    if !validation.valid {
+        return Err(T2aError::Validation(format!("LOD{level}: {}", validation.issues.join("; "))));
+    }
+    Ok(())
+}
+
 pub fn generate_lod_chain(req: &LodChainRequest<'_>) -> T2aResult<LodChainReport> {
     guard_reject_vrm(req.source_glb)?;
     let binary = discover_gltfpack(req.gltfpack.binary_path.as_deref()).ok_or_else(|| {
@@ -327,7 +335,7 @@ pub fn generate_lod_chain(req: &LodChainRequest<'_>) -> T2aResult<LodChainReport
                 spec.level, level.triangles, ceiling
             ));
         } else {
-            validate_canonical_glb(&bytes)?;
+            validate_lod(&bytes, spec.level)?;
             fs::write(&out_path, &bytes)?;
             ceiling = level.triangles;
             level.written = true;
@@ -342,3 +350,7 @@ pub fn generate_lod_chain(req: &LodChainRequest<'_>) -> T2aResult<LodChainReport
     }
     Ok(report)
 }
+
+#[cfg(test)]
+#[path = "audit_lod_validation.rs"]
+mod audit_lod_validation;

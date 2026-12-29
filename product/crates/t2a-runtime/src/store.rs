@@ -2,13 +2,13 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use crate::queue::is_terminal_status;
 use chrono::{SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::{Deserialize, Serialize};
 use t2a_types::{JobEvent, JobRecord, JobRecordPatch, JobSummary, T2aError, T2aResult};
 
-pub use crate::store_schema::{JobOutputUpdate, StoredJobRow};
 use crate::store_schema::{row_to_stored, SCHEMA_SQL, SELECT_JOB_COLS};
+pub use crate::store_schema::{JobOutputUpdate, StoredJobRow};
 
 #[derive(Clone)]
 pub struct SqliteJobStore {
@@ -21,14 +21,6 @@ fn db_err(err: rusqlite::Error) -> T2aError {
 
 fn lock_err() -> T2aError {
     T2aError::Storage("sqlite connection mutex poisoned".to_string())
-}
-
-fn ser_enum<T: Serialize>(value: &T) -> T2aResult<String> {
-    Ok(serde_json::to_string(value)?)
-}
-
-fn de_enum<T: for<'de> Deserialize<'de>>(raw: &str) -> T2aResult<T> {
-    Ok(serde_json::from_str(raw)?)
 }
 
 impl SqliteJobStore {
@@ -66,16 +58,17 @@ impl SqliteJobStore {
     }
 
     pub fn upsert_job(&self, row: &StoredJobRow) -> T2aResult<()> {
+        let conn = self.conn.lock().map_err(|_| lock_err())?;
+        Self::write_job(&conn, row)
+    }
+
+    fn write_job(conn: &Connection, row: &StoredJobRow) -> T2aResult<()> {
         let rec = &row.record;
-        let renderer_json = ser_enum(&row.renderer_mode)?;
-        let status_json = ser_enum(&rec.status)?;
-        let stage_json = ser_enum(&rec.stage)?;
+        let renderer_json = serde_json::to_string(&row.renderer_mode)?;
+        let status_json = serde_json::to_string(&rec.status)?;
+        let stage_json = serde_json::to_string(&rec.stage)?;
         let options_json = serde_json::to_string(&rec.options)?;
-        let manifest_json = row
-            .manifest
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()?;
+        let manifest_json = row.manifest.as_ref().map(serde_json::to_string).transpose()?;
         let parity_json = row
             .parity_report
             .as_ref()
@@ -85,7 +78,6 @@ impl SqliteJobStore {
         let parity_passed = row.parity_report.as_ref().map(|p| i64::from(p.passed));
         let error_json = rec.error.as_ref().map(serde_json::to_string).transpose()?;
 
-        let conn = self.conn.lock().map_err(|_| lock_err())?;
         conn.execute(
             "INSERT INTO jobs (
                 job_id, file_name, asset_name, renderer_mode, source_hash, recipe_hash,
@@ -139,6 +131,10 @@ impl SqliteJobStore {
 
     pub fn get_stored_row(&self, job_id: &str) -> T2aResult<Option<StoredJobRow>> {
         let conn = self.conn.lock().map_err(|_| lock_err())?;
+        Self::read_job(&conn, job_id)
+    }
+
+    fn read_job(conn: &Connection, job_id: &str) -> T2aResult<Option<StoredJobRow>> {
         let sql = format!("{SELECT_JOB_COLS} WHERE job_id = ?1");
         conn.query_row(&sql, params![job_id], row_to_stored)
             .optional()
@@ -150,9 +146,13 @@ impl SqliteJobStore {
     }
 
     pub fn patch_job(&self, job_id: &str, patch: &JobRecordPatch) -> T2aResult<JobRecord> {
-        let mut row = self
-            .get_stored_row(job_id)?
+        let mut conn = self.conn.lock().map_err(|_| lock_err())?;
+        let txn = conn.transaction().map_err(db_err)?;
+        let mut row = Self::read_job(&txn, job_id)?
             .ok_or_else(|| T2aError::NotFound(format!("job '{job_id}' not found")))?;
+        if is_terminal_status(row.record.status) && patch.status.is_some_and(|s| s != row.record.status) {
+            return Err(T2aError::Storage(format!("job '{job_id}' already finished")));
+        }
         if let Some(status) = patch.status {
             row.record.status = status;
         }
@@ -181,18 +181,24 @@ impl SqliteJobStore {
         if let Some(ref err) = patch.error {
             row.record.error = Some(err.clone());
         }
-        self.upsert_job(&row)?;
+        Self::write_job(&txn, &row)?;
+        txn.commit().map_err(db_err)?;
         Ok(row.record)
     }
 
-    pub fn set_job_outputs(
-        &self,
-        job_id: &str,
-        update: JobOutputUpdate,
-    ) -> T2aResult<StoredJobRow> {
-        let mut row = self
-            .get_stored_row(job_id)?
+    pub fn set_job_outputs(&self, job_id: &str, update: JobOutputUpdate) -> T2aResult<StoredJobRow> {
+        let mut conn = self.conn.lock().map_err(|_| lock_err())?;
+        let txn = conn.transaction().map_err(db_err)?;
+        let mut row = Self::read_job(&txn, job_id)?
             .ok_or_else(|| T2aError::NotFound(format!("job '{job_id}' not found")))?;
+        Self::apply_outputs(&mut row, update);
+        row.record.updated_at_iso = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+        Self::write_job(&txn, &row)?;
+        txn.commit().map_err(db_err)?;
+        Ok(row)
+    }
+
+    fn apply_outputs(row: &mut StoredJobRow, update: JobOutputUpdate) {
         row.duration_ms = Some(update.duration_ms);
         row.manifest = update.manifest;
         row.parity_report = update.parity_report;
@@ -205,9 +211,6 @@ impl SqliteJobStore {
         if update.bundle_manifest_uri.is_some() {
             row.record.bundle_manifest_uri = update.bundle_manifest_uri;
         }
-        row.record.updated_at_iso = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-        self.upsert_job(&row)?;
-        Ok(row)
     }
 
     pub fn list_stored_rows(&self, limit: Option<usize>) -> T2aResult<Vec<StoredJobRow>> {
@@ -263,17 +266,75 @@ impl SqliteJobStore {
     }
 
     pub fn insert_event(&self, event: &JobEvent) -> T2aResult<()> {
-        let stage_json = ser_enum(&event.stage)?;
-        let status_json = ser_enum(&event.status)?;
+        let mut conn = self.conn.lock().map_err(|_| lock_err())?;
+        let txn = conn.transaction().map_err(db_err)?;
+        if Self::read_job(&txn, &event.job_id)?.is_some_and(|r| is_terminal_status(r.record.status)) {
+            return Err(T2aError::Storage(format!(
+                "job '{}' already finished",
+                event.job_id
+            )));
+        }
+        Self::write_event(&txn, event)?;
+        txn.commit().map_err(db_err)
+    }
+
+    pub(crate) fn enqueue(&self, row: &StoredJobRow, event: &JobEvent) -> T2aResult<()> {
+        let mut conn = self.conn.lock().map_err(|_| lock_err())?;
+        let txn = conn.transaction().map_err(db_err)?;
+        Self::write_job(&txn, row)?;
+        Self::write_event(&txn, event)?;
+        txn.commit().map_err(db_err)
+    }
+
+    pub(crate) fn transition(
+        &self,
+        mut event: JobEvent,
+        outputs: Option<JobOutputUpdate>,
+        after_commit: impl FnOnce(JobEvent),
+    ) -> T2aResult<bool> {
+        let mut conn = self.conn.lock().map_err(|_| lock_err())?;
+        let txn = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_err)?;
+        let Some(mut row) = Self::read_job(&txn, &event.job_id)? else {
+            return Ok(false);
+        };
+        if is_terminal_status(row.record.status) {
+            return Ok(false);
+        }
+        event.seq = Self::next_sequence(&txn, &event.job_id)?;
+        if let Some(update) = outputs {
+            Self::apply_outputs(&mut row, update);
+        }
+        if is_terminal_status(event.status) {
+            row.record.completed_at_iso = Some(event.timestamp_iso.clone());
+            row.record.error.clone_from(&event.error);
+            if event.status != t2a_types::JobStatus::Completed {
+                event.progress_pct = row.record.progress_pct;
+            }
+        }
+        row.record.status = event.status;
+        row.record.stage = event.stage;
+        row.record.progress_pct = event.progress_pct;
+        row.record.updated_at_iso.clone_from(&event.timestamp_iso);
+        Self::write_event(&txn, &event)?;
+        Self::write_job(&txn, &row)?;
+        txn.commit().map_err(db_err)?;
+        after_commit(event);
+        Ok(true)
+    }
+
+    fn write_event(conn: &Connection, event: &JobEvent) -> T2aResult<()> {
+        let stage_json = serde_json::to_string(&event.stage)?;
+        let status_json = serde_json::to_string(&event.status)?;
         let event_json = serde_json::to_string(event)?;
-        let conn = self.conn.lock().map_err(|_| lock_err())?;
         conn.execute(
-            "INSERT OR REPLACE INTO job_events (
+            "INSERT INTO job_events (
                 job_id, seq, stage, status, progress_pct, message, timestamp_iso, event_json
             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 event.job_id,
-                event.seq as i64,
+                i64::try_from(event.seq).map_err(|_| T2aError::Storage("event sequence overflow".into()))?,
                 stage_json,
                 status_json,
                 f64::from(event.progress_pct),
@@ -288,11 +349,24 @@ impl SqliteJobStore {
 
     pub fn get_events(&self, job_id: &str, after_seq: Option<u64>) -> T2aResult<Vec<JobEvent>> {
         let conn = self.conn.lock().map_err(|_| lock_err())?;
+        Self::read_events(&conn, job_id, after_seq)
+    }
+
+    pub(crate) fn snapshot(&self, job_id: &str) -> T2aResult<Option<(StoredJobRow, Vec<JobEvent>)>> {
+        let mut conn = self.conn.lock().map_err(|_| lock_err())?;
+        let txn = conn.transaction().map_err(db_err)?;
+        let Some(row) = Self::read_job(&txn, job_id)? else {
+            return Ok(None);
+        };
+        let events = Self::read_events(&txn, job_id, None)?;
+        txn.commit().map_err(db_err)?;
+        Ok(Some((row, events)))
+    }
+
+    fn read_events(conn: &Connection, job_id: &str, after_seq: Option<u64>) -> T2aResult<Vec<JobEvent>> {
         let min_seq = after_seq.unwrap_or(0) as i64;
         let mut stmt = conn
-            .prepare(
-                "SELECT event_json FROM job_events WHERE job_id = ?1 AND seq > ?2 ORDER BY seq ASC",
-            )
+            .prepare("SELECT event_json FROM job_events WHERE job_id = ?1 AND seq > ?2 ORDER BY seq ASC")
             .map_err(db_err)?;
         let raw_list = stmt
             .query_map(params![job_id, min_seq], |r| r.get::<_, String>(0))
@@ -301,13 +375,17 @@ impl SqliteJobStore {
             .map_err(db_err)?;
         let mut events = Vec::with_capacity(raw_list.len());
         for raw in raw_list {
-            events.push(de_enum(&raw)?);
+            events.push(serde_json::from_str(&raw)?);
         }
         Ok(events)
     }
 
     pub fn next_event_seq(&self, job_id: &str) -> T2aResult<u64> {
         let conn = self.conn.lock().map_err(|_| lock_err())?;
+        Self::next_sequence(&conn, job_id)
+    }
+
+    fn next_sequence(conn: &Connection, job_id: &str) -> T2aResult<u64> {
         let max_seq: Option<i64> = conn
             .query_row(
                 "SELECT MAX(seq) FROM job_events WHERE job_id = ?1",

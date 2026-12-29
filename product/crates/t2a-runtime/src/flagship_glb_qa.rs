@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::{fs, path::{Path, PathBuf}, time::Instant};
+use std::{fs, path::Path, time::Instant};
 use serde_json::Value;
 use t2a_geom::nedo_solver::{BodyCollider, NedoClothSolver, ObstacleSurface, weld_seams};
 use t2a_gpu::{load_glb_bytes, LoadedGlbScene};
@@ -34,24 +34,47 @@ fn parse_glb_chunks(bytes: &[u8]) -> T2aResult<(Value, &[u8])> {
     if ver != 2 || total != bytes.len() { return Err(T2aError::Validation(format!("invalid GLB v{ver} length {total} vs {}", bytes.len()))); }
     if &bytes[16..20] != b"JSON" || 20 + jlen > bytes.len() { return Err(T2aError::Validation("invalid GLB JSON chunk".into())); }
     let (root, off) = (serde_json::from_slice(&bytes[20..20 + jlen])?, 20 + jlen);
-    let bin = if off + 8 <= bytes.len() && &bytes[off + 4..off + 8] == b"BIN\0" { &bytes[off + 8..(off + 8 + le_u32(bytes, off) as usize).min(bytes.len())] } else { &[] };
+    let bin = if bytes.get(off + 4..off + 8) == Some(b"BIN\0") {
+        let start = off + 8;
+        let end = start.checked_add(le_u32(bytes, off) as usize)
+            .ok_or_else(|| T2aError::Validation("invalid GLB BIN length".into()))?;
+        bytes.get(start..end).ok_or_else(|| T2aError::Validation("truncated GLB BIN chunk".into()))?
+    } else { &[] };
     Ok((root, bin))
 }
-fn accessor_slice(root: &Value, idx: usize) -> Option<(usize, usize, usize, u64)> {
-    let acc = root.get("accessors")?.as_array()?.get(idx)?;
-    let bv = root.get("bufferViews")?.as_array()?.get(acc.get("bufferView")?.as_u64()? as usize)?;
-    let off = bv.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize + acc.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
-    Some((off, acc.get("count")?.as_u64()? as usize, bv.get("byteStride").and_then(Value::as_u64).unwrap_or(0) as usize, acc.get("componentType")?.as_u64()?))
-}
-fn read_accessor(root:&Value,bin:&[u8],idx:usize, width:usize) -> Vec<u32> {
-    let Some((off,count,stride,ctype)) = accessor_slice(root,idx) else {return vec![]};
-    let size = match ctype {5121=>1,5123=>2,5125|5126=>4,_=>return vec![]};
-    let (stride,mut data)=(stride.max(size*width),Vec::new());
-    for i in 0..count {
-        let Some(bytes) = bin.get(off+i*stride..off+i*stride+width*size) else {break};
-        for part in bytes.chunks_exact(size) { let mut word=[0;4]; word[..size].copy_from_slice(part); data.push(u32::from_le_bytes(word)); }
+
+fn read_accessor(root: &Value, bin: &[u8], idx: usize, width: usize) -> Option<Vec<u32>> {
+    let acc = root.get("accessors")?.get(idx)?;
+    let view = root.get("bufferViews")?.get(usize::try_from(acc.get("bufferView")?.as_u64()?).ok()?)?;
+    let buffer = root.get("buffers")?.get(0)?;
+    if view["buffer"].as_u64()? != 0 || buffer.get("uri").is_some() || acc.get("sparse").is_some() {
+        return None;
     }
-    data
+    let size = match (width, acc["type"].as_str()?, acc["componentType"].as_u64()?) {
+        (3, "VEC3", 5126) | (1, "SCALAR", 5125) => 4,
+        (1, "SCALAR", 5123) => 2,
+        (1, "SCALAR", 5121) => 1,
+        _ => return None,
+    };
+    let number = |v: &Value| usize::try_from(v.as_u64()?).ok();
+    let start = view.get("byteOffset").map_or(Some(0), number)?;
+    let length = number(&view["byteLength"])?;
+    let bytes = bin.get(..number(&buffer["byteLength"])?)?.get(start..start.checked_add(length)?)?;
+    let offset = acc.get("byteOffset").map_or(Some(0), number)?;
+    let stride = view.get("byteStride").map_or(Some(size * width), number)?;
+    let count = number(&acc["count"])?;
+    if stride < size * width || count == 0 { return None; }
+    let last = offset.checked_add((count - 1).checked_mul(stride)?)?;
+    bytes.get(last..last.checked_add(size * width)?)?;
+    let mut data = Vec::new();
+    for item in bytes.get(offset..)?.chunks(stride).take(count) {
+        for part in item.get(..size * width)?.chunks_exact(size) {
+            let mut word = [0; 4];
+            word[..size].copy_from_slice(part);
+            data.push(u32::from_le_bytes(word));
+        }
+    }
+    Some(data)
 }
 fn scene_instances(scene: &LoadedGlbScene) -> Vec<GlbMeshInstance> {
     scene.primitives.iter().map(|p| GlbMeshInstance {
@@ -123,15 +146,31 @@ fn topology_stats_for_instances(instances: &[GlbMeshInstance]) -> (u32, u32) {
     (deg, non_manifold)
 }
 pub fn compute_glb_topology_stats(glb_bytes: &[u8]) -> T2aResult<(u32, u32)> {
-    if let Ok(scene) = load_glb_bytes(glb_bytes) { return Ok(topology_stats_for_instances(&scene_instances(&scene))); }
-    let (root, bin) = parse_glb_chunks(glb_bytes)?;
-    let mut instances = Vec::new();
-    for prim in root["meshes"].as_array().into_iter().flatten().flat_map(|m| m["primitives"].as_array().into_iter().flatten()) {
-        if prim["mode"].as_u64().unwrap_or(4) != 4 { continue; }
-        let Some(id) = prim["attributes"]["POSITION"].as_u64() else { continue; };
-        let positions: Vec<_> = read_accessor(&root,bin,id as usize,3).as_chunks::<3>().0.iter().map(|t|t.map(f32::from_bits)).collect();
-        let indices = prim["indices"].as_u64().map(|i| read_accessor(&root,bin,i as usize,1)).unwrap_or_else(|| (0..positions.len() as u32).collect());
-        instances.push(GlbMeshInstance { positions, indices, node_name: String::new(), mesh_name: String::new(), uvs: vec![], part_ancestors: vec![] });
+    let invalid = || T2aError::Geometry("missing or incomplete GLB triangle geometry".into());
+    let instances = if let Ok(scene) = load_glb_bytes(glb_bytes) {
+        scene_instances(&scene)
+    } else {
+        let (root, bin) = parse_glb_chunks(glb_bytes)?;
+        let mut instances = Vec::new();
+        for mesh in root["meshes"].as_array().ok_or_else(invalid)? {
+            for prim in mesh["primitives"].as_array().ok_or_else(invalid)? {
+                if prim["mode"].as_u64().unwrap_or(4) != 4 { continue; }
+                let id = prim["attributes"]["POSITION"].as_u64().ok_or_else(invalid)?;
+                let raw = read_accessor(&root, bin, id as usize, 3).ok_or_else(invalid)?;
+                let positions: Vec<_> = raw.as_chunks::<3>().0.iter().map(|t| t.map(f32::from_bits)).collect();
+                let indices = if let Some(i) = prim.get("indices") {
+                    read_accessor(&root, bin, i.as_u64().ok_or_else(invalid)? as usize, 1).ok_or_else(invalid)?
+                } else {
+                    (0..positions.len() as u32).collect()
+                };
+                instances.push(GlbMeshInstance { positions, indices, node_name: String::new(), mesh_name: String::new(), uvs: vec![], part_ancestors: vec![] });
+            }
+        }
+        instances
+    };
+    if instances.is_empty() || instances.iter().any(|i| i.positions.is_empty() || i.indices.is_empty()
+        || !i.indices.len().is_multiple_of(3) || i.indices.iter().any(|&n| n as usize >= i.positions.len())) {
+        return Err(invalid());
     }
     Ok(topology_stats_for_instances(&instances))
 }
@@ -339,32 +378,10 @@ pub fn update_flagship_manifest_and_zip(out_dir: &Path, base: &ExportBundleManif
     write_deterministic_stored_zip(&zip_entries, &out_dir.join("asset-bundle.zip"))?;
     Ok(manifest)
 }
-pub(crate) struct ConversionStage(pub PathBuf);
-impl Drop for ConversionStage { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
-impl ConversionStage {
-    pub fn new(out: &Path) -> T2aResult<Self> {
-        let stage = out.join(format!(".conversion-{}", uuid::Uuid::new_v4()));
-        fs::create_dir(&stage)?;
-        Ok(Self(stage))
-    }
-    pub fn publish(&self, out: &Path, run: &mut crate::pipeline::PipelineRunResult) -> T2aResult<()> {
-        for item in &run.manifest.files {
-            let target = out.join(&item.relative_path);
-            if let Some(parent) = target.parent() { fs::create_dir_all(parent)?; }
-            fs::rename(self.0.join(&item.relative_path), target)?;
-        }
-        for path in run.engine_bundle_paths.values_mut().chain([&mut run.canonical_glb_path]) {
-            *path = out.join(path.strip_prefix(&self.0).map_err(|e| T2aError::Validation(e.to_string()))?);
-        }
-        for dir in ["qa-work", "renders"] {
-            if self.0.join(dir).exists() {
-                if out.join(dir).is_dir() { fs::remove_dir_all(out.join(dir))?; }
-                fs::rename(self.0.join(dir), out.join(dir))?;
-            }
-        }
-        Ok(())
-    }
-}
+#[cfg(test)]
+#[path = "audit_outputs.rs"]
+mod audit_outputs;
+
 pub(crate) fn package_run(report: &crate::flagship_pipeline::FlagshipRunReport, mut manifest: ExportBundleManifest) -> T2aResult<()> {
     let out = &report.out_dir;
     let extra = [Some(out.join("flagship_report.json")), Some(report.spec_path.clone()), Some(report.concept_path.clone()),

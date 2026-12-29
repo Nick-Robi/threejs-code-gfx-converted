@@ -1,0 +1,19 @@
+{
+ "root_cause": "The workbench test selected an ID absent from both the shipped fixture directory and the catalog. Eager assignment used to report a successful selection even when the load failed.",
+ "prevention": "Load the shipped relic as the expected document. Assert the actual source, filename, selected ID, confirmation ordering and dirty flag after the transition. Retain the negative failed-load coverage in audit_studio.",
+ "scope": "Searched the Rust product, tooling and production catalog for the stale ID and checked sibling loading tests. Both stale literals were part of the same workbench scenario. No catalog or fixture edits.",
+ "found": 1,
+ "fixed": 1,
+ "paths": [
+  "product/crates/t2a-studio/tests/workbench_interactions.rs"
+ ],
+ "exceptions": [],
+ "proof": {
+  "test": "product/crates/t2a-studio/tests/workbench_interactions.rs",
+  "command": "cargo test --locked --offline -j 2 -p t2a-studio --test workbench_interactions -- unsaved_edit_triggers_confirmation_prompt_and_new_script_template_analyzes --exact",
+  "failure": "The previously selected 01-kitbash-turret remained active when the unavailable 02-organic-botanical-fern was requested, failing the fixture transition check.",
+  "success": "Passed with the shipped catalog and synthetic valid input. All four workbench interaction tests and 41 related offline cases passed.",
+  "mutation": "An isolated directory containing the first fixture and the stale target without the relic triggered the expected load relic fixture failure. Supplying the required document made the same test pass.",
+  "sha256": "8d0195c581afbad5c67183c297de846baa294dfe036b6961ab4354bda004838a"
+ }
+}

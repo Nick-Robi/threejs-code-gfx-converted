@@ -1,0 +1,19 @@
+{
+  "root_cause": "Reduced LOD publication propagated parser errors but ignored the validation object verdict.",
+  "prevention": "Require a valid canonical GLB and return level and validation issues before writing.",
+  "scope": "Traced generate_lod_chain_with, reduced versus skipped branches and validate_canonical_glb. Exercised the extracted prepublication check with in-memory GLB bytes.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/lod_chain.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/src/audit_lod_validation.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "audit_lod_rejects_non_finite_attributes failed. The validation wrapper accepted non-finite vertex data.",
+    "success": "audit_lod_rejects_non_finite_attributes passed. A finite triangle passes. A NaN yields LOD1 and non-finite diagnostics.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in audit_lod_rejects_non_finite_attributes. The validation wrapper accepted non-finite vertex data. Restoring the corrected source passed.",
+    "sha256": "918196d40f495af2d882116f89c802bbf3a91d7282ac2ee14c7dc06613873142"
+  }
+}

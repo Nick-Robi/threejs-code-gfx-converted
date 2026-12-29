@@ -1,0 +1,19 @@
+{
+  "root_cause": "A file existence check mistook an earlier R3F GLB for current gltfpack output.",
+  "prevention": "Reuse only an output recorded by the current export plan, otherwise regenerate from the new canonical scene.",
+  "scope": "Checked R3F planning, gltfpack result insertion, the image optimizer and TSX input. One fallback selected by stale existence.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/pipeline_export.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/src/audit_outputs.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib audit_",
+    "failure": "Restoring the is_file check failed r3f_uses_current_scene with the first scene instead of the second.",
+    "success": "Two distinct scene names reached the fallback GLB in order and an optimized current-run output was retained.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring the is_file check failed r3f_uses_current_scene with the first scene instead of the second. After reversal, Two distinct scene names reached the fallback GLB in order and an optimized current-run output was retained.",
+    "sha256": "ec0a5ccadcb901c5f1dba1e8afdf77830e56c31e6f61244607bf49df937c859f"
+  }
+}

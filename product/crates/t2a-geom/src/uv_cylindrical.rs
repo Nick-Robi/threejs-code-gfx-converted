@@ -150,11 +150,14 @@ pub fn try_fit_cylindrical_chart(
     if let Some(pca_axis) = smallest_eigenvector_sym3(n_cov) {
         candidates.push(pca_axis);
     }
+    let q_dir = |dir: GVec3| -> f32 {
+        (dir.x * (dir.x * n_cov[0] as f32 + dir.y * n_cov[1] as f32 + dir.z * n_cov[2] as f32)
+            + dir.y * (dir.x * n_cov[1] as f32 + dir.y * n_cov[3] as f32 + dir.z * n_cov[4] as f32)
+            + dir.z * (dir.x * n_cov[2] as f32 + dir.y * n_cov[4] as f32 + dir.z * n_cov[5] as f32))
+            / total_a
+    };
     for cand in candidates {
-        let q = cand.x * (cand.x * n_cov[0] as f32 + cand.y * n_cov[1] as f32 + cand.z * n_cov[2] as f32)
-            + cand.y * (cand.x * n_cov[1] as f32 + cand.y * n_cov[3] as f32 + cand.z * n_cov[4] as f32)
-            + cand.z * (cand.x * n_cov[2] as f32 + cand.y * n_cov[4] as f32 + cand.z * n_cov[5] as f32);
-        let norm_q = q / total_a;
+        let norm_q = q_dir(cand);
         if norm_q < best_dot_sq {
             best_dot_sq = norm_q;
             best_axis = cand;
@@ -164,12 +167,6 @@ pub fn try_fit_cylindrical_chart(
         return None;
     }
     let (x_axis, y_axis) = orthonormal_basis_from_normal(best_axis);
-    let q_dir = |dir: GVec3| -> f32 {
-        (dir.x * (dir.x * n_cov[0] as f32 + dir.y * n_cov[1] as f32 + dir.z * n_cov[2] as f32)
-            + dir.y * (dir.x * n_cov[1] as f32 + dir.y * n_cov[3] as f32 + dir.z * n_cov[4] as f32)
-            + dir.z * (dir.x * n_cov[2] as f32 + dir.y * n_cov[4] as f32 + dir.z * n_cov[5] as f32))
-            / total_a
-    };
     // WHY(invariant): Require `q_dir` normal spread around both radial axes so planar sheets never unwrap cylindrically.
     if q_dir(x_axis).min(q_dir(y_axis)) < 0.14 {
         return None;

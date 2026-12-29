@@ -1,0 +1,19 @@
+{
+  "root_cause": "The native Roblox packer averaged encoded RGB bytes with a scalar filter.",
+  "prevention": "Use linear-light RGB reduction at the same capped size as the normal map.",
+  "scope": "Checked native channel decode, common dimensions, normal normalization, scalar extraction and the Roblox export stage. Other engine packers do not use this cap.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/channel_packer.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/src/channel_packer.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "audit_roblox_color_preserves_linear_light failed. The black and white pair averaged to RGBA [128, 128, 128, 128].",
+    "success": "audit_roblox_color_preserves_linear_light passed. RGB is 188 with alpha 128, scalar controls remain 128 and flat normals and uncapped pixels are preserved.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in audit_roblox_color_preserves_linear_light. The black and white pair averaged to RGBA [128, 128, 128, 128]. Restoring the corrected source passed.",
+    "sha256": "cd1ab4b15654098cc1f195ed4d8a28ca8676dd3391a91f95cc5260c8a63402bd"
+  }
+}

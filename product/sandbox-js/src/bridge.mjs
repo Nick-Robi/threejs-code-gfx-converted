@@ -22,6 +22,7 @@ import { WebGpuBaker, createWebGpuBakeHandle } from "./bake_webgpu.mjs";
 import { assertNoGpuErrors, guardGpuDevice } from "./gpu_guard.mjs";
 import { captureGlbBytes, captureGlbViews, captureLiveViews, captureShowcaseViews } from "./capture.mjs";
 import { installHarness } from "./harness.mjs";
+import { withMeshChannels } from "./geometry_channels.mjs";
 import {
   buildAssetIdSet,
   buildBakeSubmesh,
@@ -146,7 +147,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
             const isWg = !!(ren && ren.isWebGPURenderer);
             harness.recordCapturedScene(sc, cam, ren, isWg);
             if (isWg && typeof ren.init === "function") await ren.init();
-            ren.render(sc, cam);
+            await withMeshChannels(sc, () => ren.render(sc, cam));
           }
         }
       }

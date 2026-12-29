@@ -1,0 +1,19 @@
+{
+  "root_cause": "Both buffer view consumers added offsets and lengths before checking that they fit.",
+  "prevention": "Use checked addition and checked slicing through one view reader. Both invalid views decline splitting and a valid view survives rewriting.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for glb ranges. Count applies to glb_split.rs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-sandbox/src/glb_split.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-sandbox/src/glb_split.rs",
+    "command": "cargo test --offline -j 2 -p t2a-sandbox --lib --test sandbox_unit -- --skip loopback_server --skip ssrf --skip chromium",
+    "failure": "Image and retained view additions both panicked on the synthetic maximum offset.",
+    "success": "Both rejected invalid views. Valid compacted BIN was [3,4,5,0] and its image URL was retained.",
+    "mutation": "Replacing checked addition by offset + len in the scratch reader restored both overflow failures.",
+    "sha256": "95829239edd864ca58f0581c3e52bc10635900a170f60456b693b1923972bd14"
+  }
+}

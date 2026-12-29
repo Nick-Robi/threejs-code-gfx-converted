@@ -1,0 +1,25 @@
+{
+  "root_cause": "The pinned renderer and the extraction loop assumed every morphed mesh had position targets. Normal and color channels alone left a missing stream and normal weights were ignored during transfer.",
+  "prevention": "Create a neutral position stream on working copies using zeros for relative morphs and base positions for absolute morphs. Check target dimensions, share copies per draw and restore source identities across errors and asynchronous completion.",
+  "scope": "Traced both renderer registries, custom factory and freeze calls, capture, WebGL packing, WebGPU dispatch and per-instance extraction. This addresses the shared missing-channel assumption in the maintained source only. Existing bundles and dependencies are unchanged.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/geometry_channels.mjs",
+    "product/sandbox-js/src/harness.mjs",
+    "product/sandbox-js/src/capture.mjs",
+    "product/sandbox-js/src/bridge.mjs",
+    "product/sandbox-js/src/scene_extract.mjs",
+    "product/sandbox-js/src/scene_primitives.mjs",
+    "product/sandbox-js/tests/sandbox_geometry_channels.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_geometry_channels.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_geometry_channels.test.mjs",
+    "failure": "The installed WebGL packer read count from an undefined target. Independent normal-only instances transferred X components [0, 0] instead of [0, 1].",
+    "success": "All nine geometry tests pass. The pinned CPU packer and the renderer stubs receive a position channel, both target modes preserve source positions and materials, and malformed streams stop before drawing.",
+    "mutation": "Bypassing the attached-renderer guard reproduced the missing count error. Swapping either neutral value changed packed positions. Skipping baking lost instance weights. Omitting the factory or freeze guard left one of two draws without a target. Restored tests pass.",
+    "sha256": "dce870d8ccce87567ed0ef5d55e54387af27ff6f6bf99b1274eb30ec01077ad1"
+  }
+}

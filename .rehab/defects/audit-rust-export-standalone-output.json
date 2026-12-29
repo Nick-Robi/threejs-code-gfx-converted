@@ -1,0 +1,19 @@
+{
+  "root_cause": "The standalone CLI string omitted the required destination because only script renderers supplied it.",
+  "prevention": "Add --out-dir ./out only to the standalone command.",
+  "scope": "Traced the options formatter, both reproduction renderers, Studio command copy and the required convert arguments and aliases in the CLI.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/recipe.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_export.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "replay_always_has_one_output_directory failed. The copied command had no --out-dir argument.",
+    "success": "replay_always_has_one_output_directory passed. The copied command and each script have one output switch.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in replay_always_has_one_output_directory. The copied command had no --out-dir argument. Restoring the corrected source passed.",
+    "sha256": "0b9a43162377f37290cc1fa34b18c016bafeb525b69ad8c10259f54932772319"
+  }
+}

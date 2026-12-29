@@ -1,0 +1,19 @@
+{
+  "root_cause": "Instance expansion copied the base geometry without fetching its per-placement pose.",
+  "prevention": "Read per-instance morph weights into a reusable Three mesh before splitting the cloned geometry.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for instance morphs. Count applies to scene_extract.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/scene_extract.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "failure": "The raw bridge returned three Z values of zero for weights 0, 0.5, 1.",
+    "success": "Decoded bridge positions were [0,1,2] and source geometry stayed unchanged.",
+    "mutation": "Restoring the original unposed clone in scratch caused all three decoded Z values to stay zero.",
+    "sha256": "b01a9100d039cc47aa6439513bf6be3f6d514ae828efabf11faafc63328ffb3c"
+  }
+}

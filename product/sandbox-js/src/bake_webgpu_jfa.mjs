@@ -13,38 +13,35 @@ export function toF32(arr) {
   return out;
 }
 
-export async function readWgRtStriped(renderer, rt, w, h, attachmentIndex = 0) {
-  const out = new Float32Array(w * h * 4);
-  const stepRows = computeAlignedStripRows(w, h, 1);
+async function readStrips(renderer, rt, w, h, attachmentIndex, factor, consume) {
+  const stepRows = computeAlignedStripRows(w, h, factor);
   for (let y0 = 0; y0 < h; y0 += stepRows) {
     const rows = Math.min(stepRows, h - y0);
     const chunk = toF32(await renderer.readRenderTargetPixelsAsync(rt, 0, y0, w, rows, attachmentIndex));
-    out.set(chunk.subarray(0, w * rows * 4), y0 * w * 4);
+    consume(chunk, y0, rows);
   }
+}
+
+export async function readWgRtStriped(renderer, rt, w, h, attachmentIndex = 0) {
+  const out = new Float32Array(w * h * 4);
+  await readStrips(renderer, rt, w, h, attachmentIndex, 1, (chunk, y0, rows) =>
+    out.set(chunk.subarray(0, w * rows * 4), y0 * w * 4));
   return out;
 }
 
 export async function readWgCoverageDownsampled(renderer, rt, w, h, attachmentIndex, factor) {
   const nw = Math.floor(w / factor), nh = Math.floor(h / factor);
   const covMask = new Uint8Array(w * h), outCov = new Float32Array(nw * nh * 4);
-  const stepRows = computeAlignedStripRows(w, h, factor);
-  for (let y0 = 0; y0 < h; y0 += stepRows) {
-    const rows = Math.min(stepRows, h - y0);
-    const chunk = toF32(await renderer.readRenderTargetPixelsAsync(rt, 0, y0, w, rows, attachmentIndex));
-    accumulateCoverageStrip(chunk, w, y0, rows, factor, covMask, outCov);
-  }
+  await readStrips(renderer, rt, w, h, attachmentIndex, factor, (chunk, y0, rows) =>
+    accumulateCoverageStrip(chunk, w, y0, rows, factor, covMask, outCov));
   return { covMask, coverage: outCov };
 }
 
 export async function readWgChannelDownsampled(renderer, rt, w, h, attachmentIndex, factor, covMask, isNormal = false) {
   const nw = Math.floor(w / factor), nh = Math.floor(h / factor);
   const out = new Float32Array(nw * nh * 4);
-  const stepRows = computeAlignedStripRows(w, h, factor);
-  for (let y0 = 0; y0 < h; y0 += stepRows) {
-    const rows = Math.min(stepRows, h - y0);
-    const chunk = toF32(await renderer.readRenderTargetPixelsAsync(rt, 0, y0, w, rows, attachmentIndex));
-    accumulateChannelStrip(chunk, w, y0, rows, factor, covMask, out, isNormal);
-  }
+  await readStrips(renderer, rt, w, h, attachmentIndex, factor, (chunk, y0, rows) =>
+    accumulateChannelStrip(chunk, w, y0, rows, factor, covMask, out, isNormal));
   return out;
 }
 

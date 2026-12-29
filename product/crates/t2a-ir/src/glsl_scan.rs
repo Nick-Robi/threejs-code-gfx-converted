@@ -135,8 +135,9 @@ pub fn strip_glsl_comments(input: &str) -> String {
             continue;
         }
         if i + 1 < n && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            out.push(' ');
             i += 2;
-            while i + 1 < n && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+            while i < n && !(bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/')) {
                 if bytes[i] == b'\n' {
                     out.push('\n');
                 }
@@ -229,8 +230,11 @@ fn has_assignment_to(text: &str, ident: &str, allow_plain_eq: bool) -> bool {
 fn has_raymarch_march_expr(text: &str) -> Option<usize> {
     let lower = text.to_ascii_lowercase();
     for (origin, dir) in [("ro", "rd"), ("rayorigin", "raydir")] {
-        if let Some((pos, _)) = find_ident_token(&lower, &[origin], false) {
-            let tail = lower[pos + origin.len()..].trim_start();
+        let mut start = 0;
+        while let Some((offset, _)) = find_ident_token(&lower[start..], &[origin], false) {
+            let pos = start + offset;
+            start = pos + origin.len();
+            let tail = lower[start..].trim_start();
             if let Some(after_plus) = tail.strip_prefix('+') {
                 if let Some(after_dir) = after_plus.trim_start().strip_prefix(dir) {
                     if after_dir.trim_start().starts_with('*') {

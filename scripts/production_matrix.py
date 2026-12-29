@@ -17,7 +17,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.production_matrix_report import (
-    CANONICAL, CONVERT_SUMMARY, CROSSFORMAT, GLBS, LODS, PRESETS, audit_report, lods_not_required, parity_report,
+    CANONICAL, CONVERT_SUMMARY, CROSSFORMAT, GLBS, LODS, PRESETS, audit_report, failed_step, lods_not_required, parity_report,
     read_json, render_table, summarize,
 )
 
@@ -255,8 +255,8 @@ def main(argv: Iterable[str] | None = None, runner: Runner | None = None, echo: 
         echo(f"error: {err}")
         return 2
     if "summary" not in stages:
-        return 1 if any(r["exitCode"] != 0 and r["status"] != "not-required" for r in results) else 0
-    summary = summarize(fixtures, cfg.out_root, cfg.capture_res)
+        return 1 if any(failed_step(r) for r in results) else 0
+    summary = summarize(fixtures, cfg.out_root, cfg.capture_res, results)
     target = repo_root / (args.summary_json or cfg.out_root / "production-summary.json")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(summary, indent=2), encoding="utf-8")

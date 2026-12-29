@@ -277,9 +277,6 @@ fn base_color_variance_score(mat: &MaterialTextureSet) -> u32 {
         sum_b += u64::from(px[2]);
         count += 1;
     }
-    if count == 0 {
-        return 0;
-    }
     let (mr, mg, mb) = (sum_r / count, sum_g / count, sum_b / count);
     let mut diff_sum = 0u64;
     for px in tex.rgba8.as_chunks::<4>().0.iter().step_by(step) {

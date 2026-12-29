@@ -37,6 +37,33 @@ pub struct ExportStageOutput {
     pub warnings: Vec<String>,
 }
 
+pub(crate) fn roblox_studs_flag(scale: f32) -> T2aResult<bool> {
+    if (scale - 1.0).abs() <= 0.05 {
+        Ok(false)
+    } else if (scale - 1.0 / 0.28).abs() <= 0.0001 {
+        Ok(true)
+    } else {
+        Err(T2aError::Validation(format!(
+            "Blender Roblox export supports 1.0 or 3.5714 studs per metre, requested {scale}"
+        )))
+    }
+}
+
+pub(crate) fn prepare_r3f_glb(
+    canonical: &Path,
+    destination: &Path,
+    optimized: Option<&Path>,
+) -> T2aResult<()> {
+    if optimized.is_none_or(|path| path != destination) {
+        optimize_glb_images_with_budget(
+            &long_path_safe(canonical),
+            &long_path_safe(destination),
+            GlbImageBudget::game_2048(),
+        )?;
+    }
+    Ok(())
+}
+
 pub fn run_canonical_and_engine_exports(
     input: &ExportStageInput<'_>,
 ) -> T2aResult<ExportStageOutput> {
@@ -231,7 +258,8 @@ pub(crate) fn export_with_motion(
     }
 
     if !plan.blender_targets.is_empty() && blender_path.is_some() {
-        let roblox_studs = (input.options.roblox_stud_scale - 1.0).abs() > 0.05;
+        let roblox_studs = plan.blender_targets.contains(&EngineTarget::Roblox)
+            && roblox_studs_flag(input.options.roblox_stud_scale)?;
         run_blender_convert_staged(
             &bridge_cfg,
             &canonical_glb_path,
@@ -271,13 +299,11 @@ pub(crate) fn export_with_motion(
         let r3f_dir = presets_root.join("r3f");
         fs::create_dir_all(&r3f_dir)?;
         let r3f_glb = r3f_dir.join("asset_r3f.glb");
-        if !r3f_glb.is_file() {
-            optimize_glb_images_with_budget(
-                &long_path_safe(&canonical_glb_path),
-                &long_path_safe(&r3f_glb),
-                GlbImageBudget::game_2048(),
-            )?;
-        }
+        prepare_r3f_glb(
+            &canonical_glb_path,
+            &r3f_glb,
+            engine_bundle_paths.get(&EngineTarget::R3f).map(PathBuf::as_path),
+        )?;
         let glb_bytes = fs::read(long_path_safe(&r3f_glb))?;
         let bundle =
             write_r3f_component_bundle(&glb_bytes, input.asset_name, &r3f_dir, "./asset_r3f.glb")?;
@@ -351,7 +377,11 @@ pub fn finalize_recipe_manifest_and_zip(
             targets: options.targets.clone(),
             created_at_iso: recipe.created_at_iso.clone(),
             canonical_glb: "canonical/asset.glb".to_string(),
-            headless_recipe: "recipe.json".to_string(),
+            headless_recipe: if options.include_headless_recipe {
+                "recipe.json".to_string()
+            } else {
+                String::new()
+            },
         },
     )?;
 

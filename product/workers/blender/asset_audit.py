@@ -4,7 +4,6 @@ import bmesh, bpy
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-from mathutils.kdtree import KDTree
 
 PROFILES = {
     "game": dict(zf="e", fl="e", inv="e", inc="e", nm="w", bd=None, dg="e", dup="w", ng="w", sc="e", uv="e", mt="e"),
@@ -139,15 +138,21 @@ def _uv_audit(bm):
         return {"uv_maps": 0}
     uv, oob, far_oob, total, zero_uv, grid = bm.loops.layers.uv.active, 0, 0, 0, 0, 128
     owner, ov_mask = np.full((grid, grid), -1, dtype=np.int64), np.zeros((grid, grid), dtype=bool)
-    faces = list(bm.faces)
-    for f in faces[:: max(1, len(faces) // 30000)]:
+    stride = max(1, len(bm.faces) // 30000)
+    nonfinite = 0
+    for index, f in enumerate(bm.faces):
         pts = [lp[uv].uv.copy() for lp in f.loops]
         total += len(pts)
+        if any(not math.isfinite(p.x) or not math.isfinite(p.y) for p in pts):
+            nonfinite += 1
+            continue
         oob += sum(p.x < -1e-4 or p.y < -1e-4 or p.x > 1.0001 or p.y > 1.0001 for p in pts)
         far_oob += sum(p.x < -0.05 or p.y < -0.05 or p.x > 1.05 or p.y > 1.05 for p in pts)
         a2 = sum(pts[i].x * pts[(i + 1) % len(pts)].y - pts[(i + 1) % len(pts)].x * pts[i].y for i in range(len(pts)))
         if abs(a2) < 1e-12:
             zero_uv += int(f.calc_area() > 1e-10); continue
+        if index % stride:
+            continue
         xs, ys = [p.x for p in pts], [p.y for p in pts]
         x0, x1, y0, y1 = max(0, int(min(xs) * grid)), min(grid, int(max(xs) * grid) + 1), max(0, int(min(ys) * grid)), min(grid, int(max(ys) * grid) + 1)
         if x0 >= x1 or y0 >= y1: continue
@@ -162,9 +167,10 @@ def _uv_audit(bm):
         ov |= inside & (win >= 0) & (win != f.index); win[inside & (win < 0)] = f.index
     used = int((owner >= 0).sum())
     return {
-        "uv_maps": len(bm.loops.layers.uv), "uv_oob_pct": round(100.0 * oob / max(total, 1), 2),
-        "uv_far_oob_pct": round(100.0 * far_oob / max(total, 1), 2), "uv_zero_area_faces": zero_uv,
-        "uv_overlap_pct": round(100.0 * int(ov_mask.sum()) / max(used, 1), 2), "uv_coverage_pct": round(100.0 * used / float(grid * grid), 1),
+        "uv_maps": len(bm.loops.layers.uv), "uv_oob_pct": 100.0 * oob / max(total, 1),
+        "uv_far_oob_pct": 100.0 * far_oob / max(total, 1), "uv_zero_area_faces": zero_uv,
+        "uv_nonfinite_faces": nonfinite, "uv_overlap_estimated": True, "uv_overlap_stride": stride,
+        "uv_overlap_pct": 100.0 * int(ov_mask.sum()) / max(used, 1), "uv_coverage_pct": round(100.0 * used / float(grid * grid), 1),
     }
 
 
@@ -190,19 +196,34 @@ def _bvh_checks(obs, verts, tris, tri_meta, island_info, eps, tol):
     floating, enclosed = [], []
     if len(island_info) > 1:
         tri_island, biggest = [m_[1] for m_ in tri_meta], max(island_info, key=lambda g: island_info[g]["size"])
+        contacts = defaultdict(set)
         for g, info in island_info.items():
-            if g == biggest: continue
             vs = info["verts"]
-            touching = any(tj is not None and tri_island[tj] != g for vi in vs[:: max(1, len(vs) // 400)] for _, _, tj, _ in bvh.find_nearest_range(verts[vi], tol))
-            if not touching and info["tris"]:
-                touching = any(tri_island[j] != g for _, j in BVHTree.FromPolygons(verts, [tris[t] for t in info["tris"]], epsilon=0.0).overlap(bvh))
-            if touching: continue
-            p, d, hits = info["center"].copy(), Vector((0.137, 0.271, 0.953)).normalized(), 0
+            nearby = {tri_island[tj] for vi in vs[::max(1, len(vs) // 400)]
+                      for _, _, tj, _ in bvh.find_nearest_range(verts[vi], tol) if tj is not None}
+            if g != biggest and info["tris"]:
+                part = BVHTree.FromPolygons(verts, [tris[t] for t in info["tris"]], epsilon=0.0)
+                nearby.update(tri_island[j] for _, j in part.overlap(bvh))
+            for other in nearby - {g}:
+                contacts[g].add(other)
+                contacts[other].add(g)
+        supported, pending = {biggest}, [biggest]
+        while pending:
+            neighbors = contacts[pending.pop()] - supported
+            supported.update(neighbors)
+            pending.extend(neighbors)
+        for g, info in island_info.items():
+            if g in supported:
+                continue
+            vs = info["verts"]
+            p, d, hits = info["center"].copy(), Vector((0.137, 0.271, 0.953)).normalized(), Counter()
             for _ in range(64):
                 loc, _, tj, _ = bvh.ray_cast(p, d)
                 if loc is None: break
-                hits, p = hits + int(tri_island[tj] != g), loc + d * 1e-5
-            (enclosed if hits % 2 == 1 else floating).append({"object": info["ob"], "island_verts": len(vs), "center": [round(c, 3) for c in info["center"]]})
+                if tri_island[tj] in supported:
+                    hits[tri_island[tj]] += 1
+                p = loc + d * 1e-5
+            (enclosed if any(n % 2 for n in hits.values()) else floating).append({"object": info["ob"], "island_verts": len(vs), "center": [round(c, 3) for c in info["center"]]})
     return summarize(zf_pairs), summarize(contact_pairs), floating, enclosed
 
 
@@ -228,13 +249,12 @@ def run(input_path="", profile="game", eps=0.001, tol=0.002, max_tris=300000, ma
         bm = bmesh.new(); bm.from_object(ob, dg); bm.transform(ob.matrix_world)
         if world_det < 0.0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
         bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
-        kd = KDTree(len(bm.verts))
-        for v in bm.verts: kd.insert(v.co, v.index)
-        kd.balance()
-        raw_verts, dup_verts, uv_metrics = len(bm.verts), sum(len(kd.find_range(v.co, 1e-5)) > 1 for v in bm.verts) // 2, _uv_audit(bm)
+        raw_verts, uv_metrics = len(bm.verts), _uv_audit(bm)
         # WHY(spec): glTF splits vertex buffers at UV and sharp seams so shell volume and islands require welded topology.
         bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-5)
         bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+        bm.verts.index_update()
+        dup_verts = raw_verts - len(bm.verts)
         isl = _mesh_islands(bm)
         n_isl, base_v = (max(isl) + 1 if isl else 0), len(verts)
         verts.extend(v.co.copy() for v in bm.verts)
@@ -274,12 +294,14 @@ def run(input_path="", profile="game", eps=0.001, tol=0.002, max_tris=300000, ma
             (m["nonmanifold_edges"] or m["wire_edges"], "nm", f"{ob.name}: non-manifold={m['nonmanifold_edges']} wire={m['wire_edges']}", ("non_manifold_or_open_holes",)),
             (m["boundary_edges"], "bd", f"{ob.name}: {m['boundary_edges']} boundary edges", ("non_manifold_or_open_holes",)),
             (m["degenerate_faces"] or m["zero_length_edges"], "dg", f"{ob.name}: degenerate={m['degenerate_faces']} zero-len={m['zero_length_edges']}", ()),
+            (m["duplicate_verts"], "dup", f"{ob.name}: {m['duplicate_verts']} duplicate vertices at weld tolerance", ()),
             (m["ngons"], "ng", f"{ob.name}: {m['ngons']} n-gons", ()),
         ):
             if cond: flag(key, msg, *caps)
         uv_caps = ("improper_texture_mapping", "uv_stretch_or_overlap")
         if m["uv_maps"] == 0: flag("uv", f"{ob.name}: no UV map", *uv_caps)
         else:
+            if m["uv_nonfinite_faces"]: flag("uv", f"{ob.name}: nonfinite UVs", *uv_caps)
             if m["uv_zero_area_faces"]: flag("uv", f"{ob.name}: {m['uv_zero_area_faces']} zero-area UV faces", *uv_caps)
             if (profile == "roblox" and m["uv_oob_pct"] > 0.0) or (profile != "roblox" and m["uv_far_oob_pct"] > 1.0): flag("uv", f"{ob.name}: UVs outside [0,1]", *uv_caps)
             if m["uv_overlap_pct"] > max_uv_overlap: flag("uv", f"{ob.name}: UV overlap {m['uv_overlap_pct']}% > {max_uv_overlap}%", *uv_caps)

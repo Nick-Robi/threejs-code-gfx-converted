@@ -1,0 +1,19 @@
+{
+  "root_cause": "The readiness gate treated an enumerated native adapter as a successful device request.",
+  "prevention": "Track actual headless device creation separately from adapter inventory and require both device and browser readiness.",
+  "scope": "Checked the environment probe, wgpu adapter fallback, device request and material baker. One runtime readiness decision.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/probe.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/src/probe.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib audit_",
+    "failure": "Restoring the adapter-only predicate failed audit_adapter_without_device with a listed WebGPU adapter and no device.",
+    "success": "Synthetic readiness cases distinguish failed device creation, a usable device and absent inventory. No live GPU probing.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring the adapter-only predicate failed audit_adapter_without_device with a listed WebGPU adapter and no device. After reversal, Synthetic readiness cases distinguish failed device creation, a usable device and absent inventory. No live GPU probing.",
+    "sha256": "f31c6a707ea55e4e308287cb540352f6db208e862d24d26a73f31c624db9f1b2"
+  }
+}

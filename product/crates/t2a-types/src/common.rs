@@ -56,7 +56,7 @@ impl Default for TransformTrs {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "u32", into = "u32")]
-#[schemars(with = "u32")]
+#[schemars(with = "u32", extend("enum" = [512, 1024, 2048, 4096, 8192]))]
 pub enum TextureResolution {
     Res512 = 512,
     Res1024 = 1024,
@@ -110,7 +110,7 @@ impl TryFrom<u32> for TextureResolution {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "u8", into = "u8")]
-#[schemars(with = "u8")]
+#[schemars(with = "u8", extend("enum" = [1, 2, 4]))]
 pub enum SsaaFactor {
     X1 = 1,
     X2 = 2,

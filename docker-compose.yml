@@ -1,6 +1,19 @@
 services:
   three2asset:
-    image: mcr.microsoft.com/playwright:v1.58.0-noble
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM rust:1-bookworm AS builder
+        WORKDIR /app
+        COPY Cargo.toml Cargo.lock ./
+        COPY product/crates/ product/crates/
+        COPY product/workers/blender/channel_packer.py product/workers/blender/
+        COPY product/workers/unity/Editor/Three2AssetPrefab.cs product/workers/unity/Editor/
+        COPY product/sandbox-js/src/ product/sandbox-js/src/
+        RUN cargo build --locked -j 2 --release -p t2a-cli --bin three2asset
+        FROM mcr.microsoft.com/playwright:v1.58.0-noble
+        COPY --from=builder /app/target/release/three2asset /usr/local/bin/three2asset
+        RUN browser="$(find /ms-playwright -type f -name chrome -print -quit)" && test -x "$browser" && ln -s "$browser" /usr/bin/chromium
     container_name: three2asset-studio
     working_dir: /app
     shm_size: "2gb"
@@ -21,7 +34,7 @@ services:
     volumes:
       - .:/app
       - ./data:/app/data
-    command: ["npx", "tsx", "product/api/src/server.ts"]
+    command: ["/usr/local/bin/three2asset", "serve", "--host", "0.0.0.0", "--port", "4170", "--data-dir", "/app/data"]
     deploy:
       resources:
         reservations:
@@ -38,6 +51,6 @@ services:
           "fetch('http://127.0.0.1:4170/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
       interval: 30s
-      timeout: 15s
+      timeout: 30s
       retries: 3
       start_period: 25s

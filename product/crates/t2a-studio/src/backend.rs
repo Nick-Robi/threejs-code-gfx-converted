@@ -4,7 +4,7 @@ use std::sync::{mpsc, Arc};
 use t2a_runtime::{
     is_terminal_status, probe_environment, EnvironmentProbeReport, JobManager, JobManagerConfig,
 };
-use t2a_types::{JobEnqueueRequest, JobEvent, JobQueue, JobSummary};
+use t2a_types::{JobEnqueueRequest, JobEvent, JobQueue, JobStatus, JobSummary};
 
 pub enum BgMessage {
     ProbeCompleted(Box<EnvironmentProbeReport>),
@@ -14,6 +14,9 @@ pub enum BgMessage {
     JobCompletedDir { job_id: String, dir: PathBuf },
     HistoryLoaded(Vec<JobSummary>),
     CancelResult(String),
+    JobCancellation { job_id: String, result: Result<bool, String> },
+    JobMonitorFailed { job_id: String, error: String },
+    HistoryFailed(String),
     FlagshipExportCompleted(Box<t2a_runtime::FlagshipRunReport>),
     FlagshipExportFailed(String),
 }
@@ -33,8 +36,14 @@ impl StudioBackend {
             .build()
             .expect("tokio runtime initialization failed");
         let cfg = JobManagerConfig::from_data_dir(data_dir);
-        let manager = JobManager::new(cfg).ok().map(Arc::new);
         let (tx, rx) = mpsc::channel();
+        let manager = match JobManager::new(cfg) {
+            Ok(manager) => Some(Arc::new(manager)),
+            Err(err) => {
+                let _ = tx.send(BgMessage::HistoryFailed(format!("Job store unavailable: {err}")));
+                None
+            }
+        };
         Self { runtime, manager, tx, rx }
     }
 
@@ -60,12 +69,40 @@ impl StudioBackend {
             return;
         };
         let tx = self.tx.clone();
-        self.runtime.spawn(async move {
-            let res = tokio::task::spawn_blocking(move || mgr.list_job_summaries(Some(40))).await;
-            if let Ok(Ok(rows)) = res {
-                let _ = tx.send(BgMessage::HistoryLoaded(rows));
+        self.runtime.spawn(Self::refresh_history(mgr, tx));
+    }
+
+    async fn refresh_history(mgr: Arc<JobManager>, tx: mpsc::Sender<BgMessage>) {
+        let result = tokio::task::spawn_blocking(move || mgr.list_job_summaries(Some(40))).await;
+        let message = match result {
+            Ok(Ok(rows)) => BgMessage::HistoryLoaded(rows),
+            Ok(Err(err)) => BgMessage::HistoryFailed(format!("History refresh failed: {err}")),
+            Err(err) => BgMessage::HistoryFailed(format!("History worker failed: {err}")),
+        };
+        let _ = tx.send(message);
+    }
+
+    async fn forward_events(
+        tx: &mpsc::Sender<BgMessage>,
+        sub: t2a_runtime::JobEventSubscription,
+    ) -> Option<JobStatus> {
+        for event in sub.stored {
+            let status = event.status;
+            tx.send(BgMessage::JobEvent(event)).ok()?;
+            if is_terminal_status(status) { return Some(status); }
+        }
+        let mut live = sub.live_rx?;
+        loop {
+            match live.recv().await {
+                Ok(event) => {
+                    let status = event.status;
+                    tx.send(BgMessage::JobEvent(event)).ok()?;
+                    if is_terminal_status(status) { return Some(status); }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
             }
-        });
+        }
     }
 
     pub fn spawn_enqueue(&self, req: JobEnqueueRequest) {
@@ -81,32 +118,23 @@ impl StudioBackend {
                 Ok(record) => {
                     let job_id = record.job_id.clone();
                     let _ = tx.send(BgMessage::JobEnqueued { job_id: job_id.clone() });
-                    if let Ok(Some(sub)) = mgr.subscribe_events(&job_id) {
-                        for ev in sub.stored {
-                            let _ = tx.send(BgMessage::JobEvent(ev));
-                        }
-                        if let Some(mut live_rx) = sub.live_rx {
-                            loop {
-                                match live_rx.recv().await {
-                                    Ok(ev) => {
-                                        let status = ev.status;
-                                        let _ = tx.send(BgMessage::JobEvent(ev));
-                                        if is_terminal_status(status) {
-                                            break;
-                                        }
-                                    }
-                                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                                }
-                            }
-                        }
+                    let status = match mgr.subscribe_events(&job_id) {
+                        Ok(Some(sub)) => Self::forward_events(&tx, sub).await
+                            .ok_or_else(|| "Event stream ended without a terminal status".to_owned()),
+                        Ok(None) => Err("Job not found".to_owned()),
+                        Err(err) => Err(err.to_string()),
+                    };
+                    let result = match status {
+                        Ok(JobStatus::Completed) => mgr.artifact_store().job_dir(&job_id)
+                            .map(|dir| { let _ = tx.send(BgMessage::JobCompletedDir { job_id: job_id.clone(), dir }); })
+                            .map_err(|err| err.to_string()),
+                        Ok(_) => Ok(()),
+                        Err(error) => Err(error),
+                    };
+                    if let Err(error) = result {
+                        let _ = tx.send(BgMessage::JobMonitorFailed { job_id, error });
                     }
-                    if let Ok(dir) = mgr.artifact_store().job_dir(&job_id) {
-                        let _ = tx.send(BgMessage::JobCompletedDir { job_id, dir });
-                    }
-                    if let Ok(rows) = mgr.list_job_summaries(Some(40)) {
-                        let _ = tx.send(BgMessage::HistoryLoaded(rows));
-                    }
+                    Self::refresh_history(mgr, tx).await;
                 }
                 Err(err) => {
                     let _ = tx.send(BgMessage::JobEnqueueFailed(err.to_string()));
@@ -121,12 +149,8 @@ impl StudioBackend {
         };
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
-            let msg = match mgr.cancel(&job_id).await {
-                Ok(true) => format!("Cancelled job {job_id}"),
-                Ok(false) => format!("Job {job_id} already finished"),
-                Err(err) => format!("Cancel failed: {err}"),
-            };
-            let _ = tx.send(BgMessage::CancelResult(msg));
+            let result = mgr.cancel(&job_id).await.map_err(|err| err.to_string());
+            let _ = tx.send(BgMessage::JobCancellation { job_id, result });
         });
     }
 
@@ -150,4 +174,25 @@ impl StudioBackend {
             }
         });
     }
+}
+
+#[test]
+fn audit_studio_replayed_and_live_terminals() {
+    use crate::state_actions::audit_studio::event;
+    use t2a_runtime::JobEventSubscription;
+    use tokio::sync::broadcast;
+    let backend = StudioBackend::new_offline();
+    for status in [JobStatus::Failed, JobStatus::Cancelled, JobStatus::Completed] {
+        for replay in [true, false] {
+            let (tx, rx) = broadcast::channel(2);
+            let mut stored = vec![];
+            if replay { stored.push(event(status)); } else { tx.send(event(status)).unwrap(); }
+            drop(tx);
+            let sub = JobEventSubscription { stored, live_rx: Some(rx), is_terminal: replay };
+            assert_eq!(backend.runtime.block_on(StudioBackend::forward_events(&backend.tx, sub)), Some(status));
+            assert!(matches!(backend.rx.try_recv(), Ok(BgMessage::JobEvent(ev)) if ev.status == status));
+        }
+    }
+    let sub = JobEventSubscription { stored: vec![], live_rx: None, is_terminal: false };
+    assert_eq!(backend.runtime.block_on(StudioBackend::forward_events(&backend.tx, sub)), None);
 }

@@ -140,14 +140,46 @@ fn check_size(source: &str) -> Result<(), String> {
 fn check_parse_budget(source: &str) -> Result<(), String> {
     let mut nesting = 0_usize;
     let mut operators = 0;
-    for byte in source.bytes() {
-        match byte {
-            b'(' | b'[' | b'{' => nesting += 1,
-            b')' | b']' | b'}' => nesting = nesting.saturating_sub(1),
-            b';' | b',' => operators = 0,
-            b'!' | b'~' | b'+' | b'-' | b'*' | b'/' | b'%' | b'=' | b'?' | b'.' | b'<' | b'>'
-            | b'&' | b'|' | b'^' => operators += 1,
-            _ => {}
+    let mut chars = source.chars().peekable();
+    let mut quote = None;
+    let mut interpolations = Vec::new();
+    while let Some(ch) = chars.next() {
+        if let Some(delimiter) = quote {
+            if ch == '\\' {
+                chars.next();
+            } else if ch == delimiter {
+                quote = None;
+            } else if delimiter == '`' && ch == '$' && chars.next_if_eq(&'{').is_some() {
+                quote = None;
+                interpolations.push(nesting);
+                nesting += 1;
+            }
+        } else {
+            match ch {
+                '/' if chars.next_if_eq(&'/').is_some() => {
+                    chars.find(|c| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'));
+                }
+                '/' if chars.next_if_eq(&'*').is_some() => {
+                    while let Some(c) = chars.next() {
+                        if c == '*' && chars.next_if_eq(&'/').is_some() {
+                            break;
+                        }
+                    }
+                }
+                '\'' | '"' | '`' => quote = Some(ch),
+                '(' | '[' | '{' => nesting += 1,
+                ')' | ']' | '}' => {
+                    nesting = nesting.saturating_sub(1);
+                    if ch == '}' && interpolations.last() == Some(&nesting) {
+                        interpolations.pop();
+                        quote = Some('`');
+                    }
+                }
+                ';' | ',' => operators = 0,
+                '!' | '~' | '+' | '-' | '*' | '/' | '%' | '=' | '?' | '.' | '<' | '>'
+                | '&' | '|' | '^' => operators += 1,
+                _ => {}
+            }
         }
         if nesting > 64 || operators > 256 {
             return Err(
@@ -241,11 +273,18 @@ fn check_module(source: &str) -> Result<Span, String> {
     {
         return Err("Use the top-level DETAILED switch to select the level of detail.".into());
     }
-    if scopes
-        .root_unresolved_references()
-        .keys()
-        .any(|name| !builtin(name.as_str()))
-    {
+    if scopes.root_unresolved_references().iter().any(|(name, refs)| {
+        if name.as_str() != "arguments" {
+            return !builtin(name.as_str());
+        }
+        refs.iter().any(|&id| {
+            let scope = scopes.get_reference(id).scope_id();
+            !scopes.scope_ancestors(scope).any(|ancestor| {
+                let flags = scopes.scope_flags(ancestor);
+                flags.is_function() && !flags.is_arrow()
+            })
+        })
+    }) {
         return Err("Keep the module self-contained. Use local definitions, JavaScript data types and three only.".into());
     }
     Ok(switch)
@@ -322,7 +361,6 @@ fn builtin(name: &str) -> bool {
             | "parseFloat"
             | "isFinite"
             | "isNaN"
-            | "arguments"
             | "ArrayBuffer"
             | "DataView"
             | "Float16Array"

@@ -1,0 +1,20 @@
+{
+  "root_cause": "Summary omitted preset files, ignored verify and audit exits and discarded failed run steps.",
+  "prevention": "Require all nonwaived preset files, validate stored exits and retain failed scheduled steps in the summary and exit decision.",
+  "scope": "Inspected matrix planning, cached stamps, parity producer, LOD handling, summary paths and sibling tests.",
+  "found": 3,
+  "fixed": 3,
+  "paths": [
+    "scripts/production_matrix.py",
+    "scripts/production_matrix_report.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_audit_rustscripts.py",
+    "command": "python -IB -m unittest discover -s scripts -p test_audit_rustscripts.py -v",
+    "failure": "Missing any preset, verify or audit exit 9, or a missing scheduled executable all returned success with stale reports.",
+    "success": "Six synthetic tests passed, including full camera and valid triangle controls.",
+    "mutation": "Omitting presets, skipping verify and audit stamps, and dropping results independently reproduced the three false passes. Each mutation exited 1, each restoration exited 0.",
+    "sha256": "d3f3f2eecee4f84c8485d158dd9e22d084b78f7151c484e93d993c0bb2149778"
+  }
+}

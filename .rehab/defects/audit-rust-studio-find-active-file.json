@@ -1,0 +1,21 @@
+{
+  "root_cause": "The search indexed the entry before editing the query and the footer reported the entry count on module tabs.",
+  "prevention": "Use the active document for updated queries, line navigation and the displayed file and count. Reset selection on tab change.",
+  "scope": "Checked Studio callers and sibling Rust paths for code_pane, state_actions, console_drawer. Counts cover the affected production decisions. Synthetic state, isolated paths and offline handlers were used.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-studio/src/code_pane.rs",
+    "product/crates/t2a-studio/src/state_actions.rs",
+    "product/crates/t2a-studio/src/console_drawer.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/audit_studio_ui.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio",
+    "failure": "A module-only match failed to select the third line. Exit 101.",
+    "success": "Same-frame entry and module queries both select line three. Their labels show the correct file and distinct line counts. Exit 0.",
+    "mutation": "Searching only the entry failed find_uses_current_query_and_displayed_file in isolated single-fault runs (101). Each restored control passed (0). The unmodified candidate passed all 29 regressions.",
+    "sha256": "1cbbd2f9e42f4bd86348183dc2453f4d828b413c7d2eef8401f5a956c17cc1c5"
+  }
+}

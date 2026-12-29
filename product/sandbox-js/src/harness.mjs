@@ -9,6 +9,7 @@ import {
 } from "./clock.mjs";
 import { assertNoGpuErrors, guardGpuDevice } from "./gpu_guard.mjs";
 import { extractHarnessSceneSnapshot, refreshSceneTextures } from "./snapshot.mjs";
+import { meshRenderer, withMeshChannels } from "./geometry_channels.mjs";
 
 export function installHarness(rawConfig) {
   const config = Object.assign(
@@ -79,10 +80,6 @@ export function installHarness(rawConfig) {
       const orig = mgr.itemEnd.bind(mgr);
       mgr.itemEnd = (url) => { h.loadingManagerPending = Math.max(0, h.loadingManagerPending - 1); return orig(url); };
     }
-    if (typeof mgr.itemError === "function") {
-      const orig = mgr.itemError.bind(mgr);
-      mgr.itemError = (url) => { h.loadingManagerPending = Math.max(0, h.loadingManagerPending - 1); return orig(url); };
-    }
   };
 
   if (realFetch) {
@@ -123,7 +120,7 @@ export function installHarness(rawConfig) {
   h.attachWebGLRenderer = (r) => {
     if (!r || attachedRenderers.has(r) || typeof r.render !== "function") return;
     attachedRenderers.add(r);
-    const orig = r.render.bind(r);
+    const orig = meshRenderer(r.render).bind(r);
     r.render = function patchedRender(sc, cam) {
       const res = orig(sc, cam);
       h.renderCalls += 1;
@@ -153,8 +150,8 @@ export function installHarness(rawConfig) {
     if (ns.DefaultLoadingManager) h.attachLoadingManager(ns.DefaultLoadingManager);
     const proto = ns.WebGLRenderer?.prototype;
     if (proto && !proto.__t2aOrigRender && typeof proto.render === "function") {
-      const orig = proto.render;
-      proto.__t2aOrigRender = orig;
+      const orig = meshRenderer(proto.render);
+      proto.__t2aOrigRender = proto.render;
       proto.render = function patchedProtoRender(sc, cam) {
         const res = orig.call(this, sc, cam);
         const cur = globalThis.__T2A_HARNESS__;
@@ -191,7 +188,7 @@ export function installHarness(rawConfig) {
         return ren.__t2aOffscreenRt;
       };
       if (typeof proto.render === "function") {
-        const orig = proto.render;
+        const orig = meshRenderer(proto.render);
         proto.render = function patchedWgRender(sc, cam) {
           // WHY(platform): Chromium headless SwiftShader WebGPU swapchain presents destroy the device and break CanvasTexture uploads.
           const redirect = !!(this.backend?.isWebGPUBackend && !this.__t2aCaptureRenderer && this.getRenderTarget() === null);
@@ -211,7 +208,7 @@ export function installHarness(rawConfig) {
         };
       }
       if (typeof proto.renderAsync === "function") {
-        const orig = proto.renderAsync;
+        const orig = meshRenderer(proto.renderAsync);
         proto.renderAsync = async function patchedWgRenderAsync(sc, cam) {
           const redirect = !!(this.backend?.isWebGPUBackend && !this.__t2aCaptureRenderer && this.getRenderTarget() === null);
           let res;
@@ -281,9 +278,12 @@ export function installHarness(rawConfig) {
   const sleep = (ms) => new Promise((res) => realSetTimeout(res, ms));
   h.stepVirtualFrame = (dtMs) => {
     virtualMs += dtMs; h.steppedFrames += 1;
-    const entries = Array.from(rafQueue.entries()); rafQueue.clear();
-    const limit = Math.min(entries.length, 256);
-    for (let i = 0; i < limit; i += 1) entries[i][1](virtualMs);
+    for (const id of Array.from(rafQueue.keys())) {
+      const callback = rafQueue.get(id);
+      if (!callback) continue;
+      rafQueue.delete(id);
+      callback(virtualMs);
+    }
     if (h.r3fState && typeof h.r3fState.advance === "function") h.r3fState.advance(virtualMs, true);
     if (typeof h.userUpdateFn === "function") h.userUpdateFn(virtualMs / 1000, dtMs / 1000);
   };
@@ -295,12 +295,31 @@ export function installHarness(rawConfig) {
     const targetMs = Math.max((config.freezeFrameIndex || 0) * frameMs, (config.freezeTimeSec || 0) * 1000);
     const targetFrames = Math.max(config.freezeFrameIndex || 0, Math.round(targetMs / frameMs));
     const stepCount = Math.min(targetFrames, 600);
+    let frames = 0;
+    const checkDeadline = () => {
+      if (realPerformanceNow() >= deadline) {
+        throw new Error("Scene freeze timed out: frames=" + frames + "/" + stepCount +
+          ", loading=" + h.loadingManagerPending + ", network=" + h.pendingNetworkCount +
+          ", suspense=" + h.suspensePendingCount + ", scene=" + !!h.scene);
+      }
+    };
+    const waitForQuiet = async () => {
+      for (;;) {
+        checkDeadline();
+        if (!h.loadingManagerPending && !h.pendingNetworkCount && !h.suspensePendingCount &&
+            realPerformanceNow() - h.lastDomMutationRealMs >= config.quietWindowMs) return;
+        await sleep(15);
+      }
+    };
+    checkDeadline();
     if (targetFrames > 600) virtualMs = Math.max(0, targetMs - stepCount * frameMs);
     if (stepCount === 0) h.stepVirtualFrame(0);
     else {
-      for (let i = 0; i < stepCount && realPerformanceNow() <= deadline; i += 1) {
+      while (frames < stepCount) {
+        checkDeadline();
         h.stepVirtualFrame(frameMs);
-        if (i % 15 === 14) await sleep(0);
+        frames++;
+        if (frames % 15 === 0) await sleep(0);
       }
     }
     const sceneDeadline = Math.min(deadline, realPerformanceNow() + 5000);
@@ -308,13 +327,15 @@ export function installHarness(rawConfig) {
       if (rafQueue.size > 0) h.stepVirtualFrame(0);
       await sleep(15);
     }
-    while (realPerformanceNow() < deadline) {
-      const busy = h.loadingManagerPending > 0 || h.pendingNetworkCount > 0 || h.suspensePendingCount > 0;
-      if (!busy && realPerformanceNow() - h.lastDomMutationRealMs >= config.quietWindowMs) break;
-      await sleep(15);
-    }
+    await waitForQuiet();
+    if (!h.scene) throw new Error("Sandbox did not produce or render a Three.js Scene.");
     const settle = Math.max(2, config.settleFrames || 3);
-    for (let i = 0; i < settle; i += 1) { h.stepVirtualFrame(0); await sleep(0); }
+    for (let i = 0; i < settle; i += 1) {
+      checkDeadline();
+      h.stepVirtualFrame(0);
+      await sleep(0);
+    }
+    await waitForQuiet();
     if (h.scene && h.camera && h.renderer) {
       if (h.isWebGpu && typeof h.renderer.init === "function") await h.renderer.init();
       else if (!h.isWebGpu && typeof h.renderer.getContext === "function" && h.renderer.getContext().isContextLost()) {
@@ -323,9 +344,10 @@ export function installHarness(rawConfig) {
         h.attachWebGLRenderer(recovered); h.renderer = recovered;
         refreshSceneTextures(h.scene);
       }
-      h.renderer.render(h.scene, h.camera);
+      await withMeshChannels(h.scene, () => h.renderer.render(h.scene, h.camera));
       if (h.isWebGpu) await assertNoGpuErrors(h.renderer.backend?.device, "the source scene");
     }
+    await waitForQuiet();
     resolveReady({ ok: true });
   };
 

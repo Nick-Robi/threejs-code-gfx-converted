@@ -1,0 +1,20 @@
+{
+  "root_cause": "The requested hardware test resolved protocol errors as absent snapshots and lacked lifecycle deadlines.",
+  "prevention": "Validate the protocol result and both finite particle frames. Reject early socket termination, guard startup and use a deadline.",
+  "scope": "Reviewed corresponding authored sandbox checks and adjacent verification branches for snapshot checks. Regression inputs are disposable and in-memory.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/tests/web_nedo_runtime.test.mjs",
+    "product/sandbox-js/tests/sandbox_webgpu_checks.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_webgpu_checks.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_webgpu_checks.test.mjs",
+    "failure": "A protocol error previously returned undefined and bypassed hardware checks.",
+    "success": "Mocked complete, incomplete, failed, aborted and closed cases behaved correctly. No hardware process ran.",
+    "mutation": "Returning the prior optional value in scratch failed the protocol error rejection assertion.",
+    "sha256": "e57287b5f3ac7d5909f8eff71e3bc184ccb407fcf8de1808f8cef15a1a888dd8"
+  }
+}

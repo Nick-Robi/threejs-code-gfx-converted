@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import struct
 from pathlib import Path
 from typing import Iterable, Protocol
@@ -21,6 +22,10 @@ PRESETS = {
 LODS = {"lod1": "presets/lods/asset_lod1.glb", "lod2": "presets/lods/asset_lod2.glb"}
 GLBS = {"canonical": CANONICAL, **PRESETS, **LODS}
 LOD_STATES = ("required", "not-required", "unknown")
+CAMERAS = {
+    "ortho-front", "ortho-back", "ortho-left", "ortho-right", "ortho-top", "ortho-bottom",
+    *(f"persp-{angle:03d}" for angle in range(0, 360, 45)),
+}
 VIEW_LIMITS = (
     ("flip-mean", "flipMean", "flipMeanMax", False),
     ("silhouette-iou", "silhouetteIoU", "silhouetteIoUMin", True),
@@ -70,21 +75,40 @@ def lods_not_required(asset_dir: Path, lod_file: Path) -> bool:
 
 
 def stamp_capture_res(stamp: dict) -> str | None:
-    command = [str(word) for word in stamp.get("command") or []]
+    if not isinstance(stamp.get("command"), list):
+        return None
+    command = [str(word) for word in stamp["command"]]
     return command[command.index("--capture-res") + 1] if "--capture-res" in command[:-1] else None
 
 
+def valid_camera_set(report: dict) -> bool:
+    rows = report.get("views")
+    count = report.get("viewCount", len(CAMERAS))
+    return (
+        isinstance(rows, list) and len(rows) == len(CAMERAS)
+        and type(count) is int and count == len(rows)
+        and all(isinstance(row, dict) and isinstance(row.get("view"), str) for row in rows)
+        and {row["view"] for row in rows} == CAMERAS
+    )
+
+
 def failed_views(report: dict) -> list[dict]:
-    limits = report.get("thresholds") or {}
+    limits = report["thresholds"] if isinstance(report.get("thresholds"), dict) else {}
     found: dict[str, set[str]] = {}
-    for view in report.get("views") or []:
+    for view in report["views"] if isinstance(report.get("views"), list) else ():
+        if not isinstance(view, dict):
+            continue
         for check, key, limit_key, higher_is_better in VIEW_LIMITS:
             value, limit = view.get(key), limits.get(limit_key)
-            numeric = all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (value, limit))
+            numeric = all(type(x) is int or (type(x) is float and math.isfinite(x)) for x in (value, limit))
             if not (numeric and (value >= limit if higher_is_better else value < limit)):
                 found.setdefault(str(view.get("view")), set()).add(check)
-    for listed in report.get("failedViews") or []:
-        checks = {str(f.get("check")) for f in listed.get("failures") or []}
+    failures = report.get("failedViews", [])
+    for listed in failures if isinstance(failures, list) else [None]:
+        if not isinstance(listed, dict) or not isinstance(listed.get("failures"), list):
+            found.setdefault("unknown", set()).add("invalid-failed-view")
+            continue
+        checks = {str(f.get("check")) if isinstance(f, dict) else "invalid-failure" for f in listed["failures"]}
         found.setdefault(str(listed.get("view")), set()).update(checks)
     return [{"view": view, "checks": sorted(checks)} for view, checks in found.items()]
 
@@ -120,7 +144,8 @@ def summarize_fixture(fx: FixtureRow, out_root: Path, capture_res: int | None = 
     if lods["status"] == "unknown":
         problems.append(f"lods: {CONVERT_SUMMARY} does not state lodsRequired with its lodTriangleCount")
     waived = {name for name, rel in LODS.items() if lods["status"] == "not-required" and not (out / rel).exists()}
-    problems += [f"{name}: file missing" for name in ("canonical", "usdz", *LODS) if sizes[name] is None and name not in waived]
+    required = {"canonical": CANONICAL, "usdz": USDZ, **PRESETS, **LODS}
+    problems += [f"{name}: file missing" for name, rel in required.items() if name not in waived and not (out / rel).is_file()]
     if stats is None and sizes["canonical"] is not None:
         problems.append("canonical: unreadable GLB")
     parity: dict[str, dict | None] = {}
@@ -131,9 +156,13 @@ def summarize_fixture(fx: FixtureRow, out_root: Path, capture_res: int | None = 
             problems += [] if target in waived else [f"{target}: parity report missing"]
             continue
         views = failed_views(report)
-        parity[target] = {"passed": report.get("passed") is True, "profile": report.get("gateProfile"), "failedViews": views}
+        complete = valid_camera_set(report)
+        passed = complete and not views and report.get("passed") is True
+        parity[target] = {"passed": passed, "profile": report.get("gateProfile"), "failedViews": views}
         if views or report.get("passed") is not True:
             problems.append(f"{target}: parity gate failed, {len(views)} failed views")
+        elif not complete:
+            problems.append(f"{target}: expected exactly one view per camera and matching viewCount ({len(CAMERAS)})")
     blender: dict[str, dict | None] = {}
     for kind in GLBS:
         audit = None if kind in waived else read_json(audit_report(out_root, fx.slug, kind))
@@ -145,11 +174,16 @@ def summarize_fixture(fx: FixtureRow, out_root: Path, capture_res: int | None = 
         blender[kind] = {"pass": audit.get("pass") is True, "errors": errors, "warnings": warnings}
         if errors or audit.get("pass") is not True:
             problems.append(f"{kind}: Blender audit failed, {errors} errors")
-    for name in ("export", *(f"crossformat-{kind}" for kind in CROSSFORMAT)):
-        stamp = read_json(out_root / "_logs" / fx.slug / f"{name}.json")
-        if stamp is not None and stamp.get("exitCode") != 0:
+    captures = ["export", *(f"verify-{target}" for target in GLBS if target != "canonical" and target not in waived)]
+    audits = [f"audit-{target}" for target in GLBS if target not in waived]
+    for name in (*captures, *audits, *(f"crossformat-{kind}" for kind in CROSSFORMAT)):
+        path = out_root / "_logs" / fx.slug / f"{name}.json"
+        if not path.exists():
+            continue
+        stamp = read_json(path) or {}
+        if type(stamp.get("exitCode")) is not int or stamp["exitCode"] != 0:
             problems.append(f"{name}: exit code {stamp.get('exitCode')}")
-    for name in ("export", *(f"verify-{target}" for target in GLBS if target != "canonical" and target not in waived)):
+    for name in captures:
         stamp = read_json(out_root / "_logs" / fx.slug / f"{name}.json")
         if capture_res is not None and stamp is not None and stamp_capture_res(stamp) != str(capture_res):
             problems.append(f"{name}: captured at {stamp_capture_res(stamp)}, the matrix requires {capture_res}")
@@ -157,8 +191,24 @@ def summarize_fixture(fx: FixtureRow, out_root: Path, capture_res: int | None = 
             "lods": lods, "sizesMb": sizes, "parity": parity, "blender": blender, "problems": problems}
 
 
-def summarize(fixtures: Iterable[FixtureRow], out_root: Path, capture_res: int | None = None) -> dict:
+def failed_step(step: dict) -> bool:
+    return step["status"] != "not-required" and (type(step["exitCode"]) is not int or step["exitCode"] != 0)
+
+
+def summarize(fixtures: Iterable[FixtureRow], out_root: Path, capture_res: int | None = None,
+              results: Iterable[dict] = ()) -> dict:
     rows = [summarize_fixture(fx, out_root, capture_res) for fx in fixtures]
+    by_slug = {row["slug"]: row for row in rows}
+    for step in results:
+        if not failed_step(step):
+            continue
+        row = by_slug[step["slug"]]
+        row.setdefault("failedSteps", []).append(step)
+        status = step["status"] if step["exitCode"] is None else f"exit code {step['exitCode']}"
+        problem = f"{step['name']}: {status}"
+        target = step["name"].partition("-")[2]
+        if problem not in row["problems"] and f"{target}: file missing" not in row["problems"]:
+            row["problems"].append(problem)
     groups = {"canonical": ("canonical",), "presets": tuple(PRESETS), "lods": tuple(LODS)}
     failed = {name: 0 for name in groups}
     by_check: dict[str, int] = {}

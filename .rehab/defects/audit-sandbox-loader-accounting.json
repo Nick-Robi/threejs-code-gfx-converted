@@ -1,0 +1,19 @@
+{
+  "root_cause": "Error notification and completion both decremented the same request.",
+  "prevention": "Count completion on itemEnd only and retain original itemError notification.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for loader accounting. Count applies to harness.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/harness.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_harness.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_harness.test.mjs",
+    "failure": "A failed first load decremented a concurrent second request to zero.",
+    "success": "The second request remained pending and the error callback ran once.",
+    "mutation": "Reinstating the error decrement produced zero pending instead of one.",
+    "sha256": "15e6b54d3942fa7636200507634dc08c492124b4621c78bcc32cf3445b551f85"
+  }
+}

@@ -7,7 +7,7 @@ export const VIEW_RIM_VERTEX_MAIN = `
 vT2aRimViewPos = -mvPosition.xyz;
 vec3 t2aRimNormal = normal;
 #ifdef USE_INSTANCING
-  t2aRimNormal = mat3(instanceMatrix) * t2aRimNormal;
+  t2aRimNormal = transpose(inverse(mat3(instanceMatrix))) * t2aRimNormal;
 #endif
 vT2aRimNormal = normalMatrix * t2aRimNormal;
 `;
@@ -38,7 +38,8 @@ export const VIEW_RIM_FRAGMENT_MAIN = `
 export function readViewRim(material) {
   const rim = material?.userData?.three2assetViewRim;
   const ok = rim && rim.model === "fresnel-additive" && Array.isArray(rim.color) && rim.color.length === 3
-    && Number.isFinite(rim.strength) && Number.isFinite(rim.power) && rim.power > 0;
+    && [0, 1, 2].every(i => Number.isFinite(rim.color[i]))
+    && Number.isFinite(rim.strength) && rim.strength > 0 && Number.isFinite(rim.power) && rim.power > 0;
   return ok ? rim : null;
 }
 

@@ -1,0 +1,21 @@
+{
+  "root_cause": "ObjectLoader checked only top-level image elements before invoking its completion callback. An array of URL faces passed that check immediately and also completed through the loader manager later.",
+  "prevention": "For callback-based cube URL loads, track actual pending image elements for the parse and deliver one completion on the last load or error. Shared requests retain a separate completion for each scene. Keep non-URL parsing on the native path.",
+  "scope": "Traced the single ObjectLoader.parse implementation behind both registry bindings, its internal image manager and the image cache. Native asynchronous parsing remains independent. No shipped bundle or dependency changed.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/instanced_loaders.mjs",
+    "product/sandbox-js/src/vendor.mjs",
+    "product/sandbox-js/tests/sandbox_instanced_loaders.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_instanced_loaders.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_instanced_loaders.test.mjs",
+    "failure": "A synthetic six-face scene fired its callback once before any image load event. The check expected zero calls until the last face.",
+    "success": "All four loader cases pass. Each cube scene completes once after six events with caching off or concurrent cached consumers. A cube of typed arrays remains synchronous.",
+    "mutation": "Bypassing the cube URL adapter caused one callback instead of zero before the first event. Restoring the adapter passed all four tests.",
+    "sha256": "a360705aa20ac8396f220864ab47218f2d1f9b7913ef35c3987de2f7b76f1a85"
+  }
+}

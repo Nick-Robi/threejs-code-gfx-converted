@@ -46,6 +46,8 @@ pub fn start_export(state: &mut StudioState, backend: &StudioBackend) {
     let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     let dir = backend.artifact_root_dir().join(format!("{}-{id}", state.creator.spec.preset));
     let request = export_request(state, dir);
+    state.active_job_id = None;
+    state.flagship_running = true;
     state.is_running_job = true;
     state.job_progress_pct = 5.0;
     state.status_banner = Some("Translating and exporting (Zero-Blender Flagship)…".into());
@@ -278,6 +280,9 @@ pub fn render_sheet(scene: &LoadedGlbScene, spec: &t2a_ir::flagship::FlagshipSpe
     render_sheet_frame(scene, spec, params, path, None)
 }
 
+mod sheet_views;
+pub(crate) use sheet_views::SheetViews;
+
 fn render_sheet_frame(scene: &LoadedGlbScene, spec: &t2a_ir::flagship::FlagshipSpec, mut params: ViewportRenderParams,
     path: &Path, frame: Option<&ViewportPaintCallback>) -> anyhow::Result<TurnaroundComposeResult> {
     use image::RgbaImage;
@@ -294,7 +299,7 @@ fn render_sheet_frame(scene: &LoadedGlbScene, spec: &t2a_ir::flagship::FlagshipS
     let id = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let views_dir = path.with_extension(format!("{id}.views"));
     if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
-    std::fs::create_dir(&views_dir)?;
+    let mut views = SheetViews::create(views_dir)?;
     let cameras = sheet_cameras_with_diag(scene, &diag, spec);
     let mut head_cam_y_bounds = None;
     for (name, cam) in cameras {
@@ -304,11 +309,9 @@ fn render_sheet_frame(scene: &LoadedGlbScene, spec: &t2a_ir::flagship::FlagshipS
         }
         let px = renderer.render_offscreen_rgba8(&gpu, dim, dim, &cam, &params)?;
         let img = RgbaImage::from_raw(dim, dim, px).ok_or_else(|| anyhow::anyhow!("Invalid render dimensions"))?;
-        img.save(views_dir.join(name))?;
+        img.write_to(&mut views.create_frame(&name)?, image::ImageFormat::Png)?;
     }
-    let result = compose_calibrated_turnaround_from_scene(&canonical, spec, &views_dir, path, head_cam_y_bounds);
-    let _ = std::fs::remove_dir_all(&views_dir);
-    Ok(result?)
+    Ok(compose_calibrated_turnaround_from_scene(&canonical, spec, views.directory(), path, head_cam_y_bounds)?)
 }
 
 pub fn sheet_cameras(scene: &LoadedGlbScene, spec: &t2a_ir::flagship::FlagshipSpec) -> Vec<(String, OrbitCamera)> {

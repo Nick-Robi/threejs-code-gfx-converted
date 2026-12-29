@@ -186,22 +186,6 @@ pub fn show_command_palette(
         return;
     }
 
-    let q = state.command_palette_query.trim().to_ascii_lowercase();
-    let filtered: Vec<PaletteEntry> = collect_entries(state)
-        .into_iter()
-        .filter(|e| {
-            q.is_empty()
-                || e.label.to_ascii_lowercase().contains(&q)
-                || e.category.to_ascii_lowercase().contains(&q)
-        })
-        .collect();
-
-    if !filtered.is_empty() {
-        state.command_palette_idx = state.command_palette_idx.min(filtered.len() - 1);
-    } else {
-        state.command_palette_idx = 0;
-    }
-
     let (move_down, move_up, accept) = ctx.input(|i| {
         (
             i.key_pressed(Key::ArrowDown),
@@ -209,18 +193,7 @@ pub fn show_command_palette(
             i.key_pressed(Key::Enter),
         )
     });
-    if move_down && !filtered.is_empty() {
-        state.command_palette_idx = (state.command_palette_idx + 1) % filtered.len();
-    }
-    if move_up && !filtered.is_empty() {
-        state.command_palette_idx = (state.command_palette_idx + filtered.len() - 1) % filtered.len();
-    }
-
     let mut chosen: Option<PaletteAction> = None;
-    if accept && !filtered.is_empty() {
-        chosen = Some(filtered[state.command_palette_idx].action.clone());
-    }
-
     let box_w = 560.0_f32.min((screen.width() - 32.0).max(360.0));
     let pos = Pos2::new((screen.center().x - box_w * 0.5).max(16.0), (screen.top() + 72.0).max(24.0));
 
@@ -252,6 +225,33 @@ pub fn show_command_palette(
                         state.command_palette_open = false;
                     }
                 });
+
+                let q = state.command_palette_query.trim().to_ascii_lowercase();
+                let filtered: Vec<PaletteEntry> = collect_entries(state)
+                    .into_iter()
+                    .filter(|e| {
+                        q.is_empty()
+                            || e.label.to_ascii_lowercase().contains(&q)
+                            || e.category.to_ascii_lowercase().contains(&q)
+                    })
+                    .collect();
+
+                if !filtered.is_empty() {
+                    state.command_palette_idx = state.command_palette_idx.min(filtered.len() - 1);
+                } else {
+                    state.command_palette_idx = 0;
+                }
+
+                if move_down && !filtered.is_empty() {
+                    state.command_palette_idx = (state.command_palette_idx + 1) % filtered.len();
+                }
+                if move_up && !filtered.is_empty() {
+                    state.command_palette_idx = (state.command_palette_idx + filtered.len() - 1) % filtered.len();
+                }
+
+                if accept && !filtered.is_empty() {
+                    chosen = Some(filtered[state.command_palette_idx].action.clone());
+                }
 
                 ui.add_space(6.0);
                 hairline_divider(ui, p);

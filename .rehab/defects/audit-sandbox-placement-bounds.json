@@ -1,0 +1,19 @@
+{
+  "root_cause": "Pivot and node extraction both used the source geometry bounds without the placement transforms.",
+  "prevention": "Share placement bounds for pivot and node calculation. Apply a single instance transform to its spine and avoid a false shared axis.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for placement bounds. Count applies to skeleton_extract.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/sandbox-js/src/skeleton_extract.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "failure": "The translated box started at -1 instead of 99 in object space.",
+    "success": "Both instanced and batched bounds, hidden placements and one-versus-many spine tests passed.",
+    "mutation": "The old direct geometry bounds failed placement and shared-axis assertions in scratch.",
+    "sha256": "b01a9100d039cc47aa6439513bf6be3f6d514ae828efabf11faafc63328ffb3c"
+  }
+}

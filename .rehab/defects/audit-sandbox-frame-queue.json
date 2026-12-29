@@ -1,0 +1,19 @@
+{
+  "root_cause": "Snapshotting and clearing callback entries silently dropped the tail and defeated cancellation.",
+  "prevention": "Snapshot identifiers and consume uncanceled callbacks in insertion order while keeping new registrations for the next frame.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for frame queue. Count applies to harness.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/harness.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_harness.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_harness.test.mjs",
+    "failure": "A canceled callback fired and entries beyond 256 disappeared.",
+    "success": "All 257 retained callbacks ran in order, with new work deferred and cancellation honored.",
+    "mutation": "The old clear-and-cap loop produced a different callback sequence in scratch.",
+    "sha256": "15e6b54d3942fa7636200507634dc08c492124b4621c78bcc32cf3445b551f85"
+  }
+}

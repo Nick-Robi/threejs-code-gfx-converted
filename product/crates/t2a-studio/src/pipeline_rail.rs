@@ -1,4 +1,4 @@
-use egui::{Align2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use egui::{Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
 use crate::fonts::{font_medium, font_mono_medium};
 use crate::icons::{draw_icon, IconKind};
@@ -308,5 +308,4 @@ pub fn show_pipeline_rail_and_tabs(ui: &mut Ui, state: &mut StudioState) {
             Stroke::new(2.0, p.accent),
         );
     }
-    let _ = Align2::LEFT_CENTER;
 }

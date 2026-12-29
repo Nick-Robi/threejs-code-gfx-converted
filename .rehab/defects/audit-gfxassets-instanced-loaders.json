@@ -1,0 +1,22 @@
+{
+  "root_cause": "Pinned geometry and scene loaders discard serialized instancing metadata. Extraction also checked only a standalone attribute for the instance divisor.",
+  "prevention": "Restore count and divisors in both registry loaders, keep shared interleaved storage and read its divisor during instance expansion. Leave ordinary geometry and raw imports intact.",
+  "scope": "Traced serialization, BufferGeometryLoader and ObjectLoader in the two exposed Three namespaces and the downstream attribute expansion. One serialization contract covers both entry points. Shipped output remains unchanged.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/instanced_loaders.mjs",
+    "product/sandbox-js/src/vendor.mjs",
+    "product/sandbox-js/src/scene_extract.mjs",
+    "product/sandbox-js/tests/sandbox_instanced_loaders.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_instanced_loaders.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_instanced_loaders.test.mjs",
+    "failure": "Round-tripping four instances through the registry returned Infinity, a divisor of one in place of two and ordinary interleaved storage. Extracted interleaved components were undefined.",
+    "success": "Four loader tests pass. Both public registries round-trip mixed streams, zero count, flags, shared storage and usage. Four instances repeat their values in pairs.",
+    "mutation": "Removing either loader mapping caused Infinity instead of four in both namespaces. Removing the divisor assignment yielded one instead of two. Dropping interleaved handling lost the instance flag or the repeated component values. The restored tests pass.",
+    "sha256": "a360705aa20ac8396f220864ab47218f2d1f9b7913ef35c3987de2f7b76f1a85"
+  }
+}

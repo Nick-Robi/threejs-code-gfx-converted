@@ -41,6 +41,12 @@ pub fn compact_gpu_device_name(device: &str) -> String {
     truncate_chars(stripped, 14)
 }
 
+fn native_unavailable(report: &EnvironmentProbeReport) -> bool {
+    report.native_gpu.backend == GpuBackendKind::Unavailable
+        || (!report.ready_for_local_conversion && report.browser_gpu.as_ref()
+            .is_some_and(|browser| browser.adapter.backend != GpuBackendKind::Unavailable))
+}
+
 pub fn evaluate_hardware_health(
     probe: Option<&EnvironmentProbeReport>,
     in_flight: bool,
@@ -63,7 +69,7 @@ pub fn evaluate_hardware_health(
         };
     };
 
-    let native_unavail = p.native_gpu.backend == GpuBackendKind::Unavailable;
+    let native_unavail = native_unavailable(p);
     let native_sw = p.native_gpu.is_software_fallback;
     let browser_sw = p
         .browser_gpu
@@ -78,16 +84,23 @@ pub fn evaluate_hardware_health(
         return HardwareHealthSummary {
             level: HealthLevel::Error,
             badge_label: "wgpu Offline".to_string(),
-            detail: p.native_gpu.description.clone(),
+            detail: format!("Native GPU unavailable: {}", p.native_gpu.description),
             browser_is_software: browser_sw,
         };
     }
-    if browser_sw {
-        let desc = p
-            .browser_gpu
-            .as_ref()
-            .map(|b| b.adapter.description.clone())
-            .unwrap_or_else(|| "Chromium WebGPU software fallback adapter".to_string());
+    if browser_unavail {
+        return HardwareHealthSummary {
+            level: HealthLevel::Error,
+            badge_label: "WebGPU Offline".to_string(),
+            detail: p
+                .browser_gpu_error
+                .clone()
+                .unwrap_or_else(|| "Chromium WebGPU adapter unavailable".to_string()),
+            browser_is_software: false,
+        };
+    }
+    if let Some(browser) = p.browser_gpu.as_ref().filter(|_| browser_sw) {
+        let desc = &browser.adapter.description;
         return HardwareHealthSummary {
             level: HealthLevel::Warning,
             badge_label: "WebGPU (SW)".to_string(),
@@ -100,17 +113,6 @@ pub fn evaluate_hardware_health(
             level: HealthLevel::Warning,
             badge_label: "wgpu (SW)".to_string(),
             detail: format!("Native software adapter: {}", p.native_gpu.description),
-            browser_is_software: false,
-        };
-    }
-    if browser_unavail {
-        return HardwareHealthSummary {
-            level: HealthLevel::Error,
-            badge_label: "WebGPU Offline".to_string(),
-            detail: p
-                .browser_gpu_error
-                .clone()
-                .unwrap_or_else(|| "Chromium WebGPU adapter unavailable".to_string()),
             browser_is_software: false,
         };
     }
@@ -229,19 +231,12 @@ pub fn show_hardware_popover(ctx: &egui::Context, state: &mut StudioState, backe
                 ui.add_space(8.0);
 
                 if let Some(ref report) = state.env_probe {
-                    let native_lvl = if report.native_gpu.backend == GpuBackendKind::Unavailable {
-                        HealthLevel::Error
+                    let (native_lvl, native_lbl) = if native_unavailable(report) {
+                        (HealthLevel::Error, "OFFLINE")
                     } else if report.native_gpu.is_software_fallback {
-                        HealthLevel::Warning
+                        (HealthLevel::Warning, "SW FALLBACK")
                     } else {
-                        HealthLevel::Ready
-                    };
-                    let native_lbl = if report.native_gpu.backend == GpuBackendKind::Unavailable {
-                        "OFFLINE"
-                    } else if report.native_gpu.is_software_fallback {
-                        "SW FALLBACK"
-                    } else {
-                        "HARDWARE"
+                        (HealthLevel::Ready, "HARDWARE")
                     };
                     render_hw_row(ui, p, "Native wgpu", native_lbl, &report.native_gpu.description, native_lvl);
                     ui.add_space(6.0);

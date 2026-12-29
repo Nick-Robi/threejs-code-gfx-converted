@@ -1,0 +1,19 @@
+{
+  "root_cause": "Any requested non-unit scale selected the fixed Blender studs multiplier.",
+  "prevention": "Reject unsupported scales when the Blender plan actually includes Roblox. Preserve unit tolerance and the documented studs scale.",
+  "scope": "Traced numeric CLI and Studio options, Blender partition selection, direct and staged worker calls and QA framing. One numeric to flag conversion.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/pipeline_export.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/src/audit_outputs.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib audit_",
+    "failure": "Restoring the old boolean mapping failed blender_scale_is_explicit because 2.0 was treated as standard studs.",
+    "success": "The selector preserves unit, 3.5714 and 1/0.28 and rejects 2.0 and 10.0 before invoking Blender. No physical Blender run.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring the old boolean mapping failed blender_scale_is_explicit because 2.0 was treated as standard studs. After reversal, The selector preserves unit, 3.5714 and 1/0.28 and rejects 2.0 and 10.0 before invoking Blender. No physical Blender run.",
+    "sha256": "ec0a5ccadcb901c5f1dba1e8afdf77830e56c31e6f61244607bf49df937c859f"
+  }
+}

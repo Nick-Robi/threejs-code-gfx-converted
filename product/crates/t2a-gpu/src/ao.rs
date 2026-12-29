@@ -7,6 +7,7 @@ use wgpu::util::DeviceExt;
 
 use crate::bvh::{BvhNode, BvhTri, LinearBvh, UvGeometryBuffers};
 use crate::device::GpuContext;
+use crate::jfa::{storage_entry, uniform_entry};
 
 const BVH_AO_WGSL: &str = include_str!("shaders/bvh_ao.wgsl");
 
@@ -61,19 +62,6 @@ pub struct GpuAoBaker {
     pipeline: wgpu::ComputePipeline,
 }
 
-fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only },
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
-}
-
 impl GpuAoBaker {
     pub fn new(ctx: &GpuContext) -> Self {
         let module = ctx
@@ -88,16 +76,7 @@ impl GpuAoBaker {
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("t2a-bvh-ao-bgl"),
                 entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
+                    uniform_entry(0),
                     storage_entry(1, true),
                     storage_entry(2, true),
                     storage_entry(3, true),

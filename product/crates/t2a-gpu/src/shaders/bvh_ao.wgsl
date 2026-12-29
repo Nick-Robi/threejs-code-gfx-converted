@@ -107,9 +107,8 @@ fn trace_any_hit(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
     }
     let inv_dir = safe_inv_dir(dir);
     var stack: array<u32, 64>;
-    var sp: u32 = 0u;
+    var sp: u32 = 1u;
     stack[0u] = 0u;
-    sp = 1u;
 
     while (sp > 0u) {
         sp = sp - 1u;

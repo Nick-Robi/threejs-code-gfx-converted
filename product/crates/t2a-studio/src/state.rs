@@ -128,6 +128,8 @@ pub struct StudioState {
     pub probe_in_flight: bool,
     pub active_job_id: Option<String>,
     pub is_running_job: bool,
+    pub(crate) flagship_running: bool,
+    pub(crate) history_error: Option<String>,
     pub job_progress_pct: f32,
     pub job_events: Vec<JobEvent>,
     pub job_history: Vec<JobSummary>,
@@ -159,7 +161,7 @@ impl StudioState {
             creator: Default::default(),
             theme_grade: ThemeGrade::Light,
             fixtures,
-            selected_fixture_id: default_id.clone(),
+            selected_fixture_id: String::new(),
             entry_file: "scene.tsx".to_string(),
             source_file_path: None,
             code_dirty: false,
@@ -212,6 +214,8 @@ impl StudioState {
             probe_in_flight: false,
             active_job_id: None,
             is_running_job: false,
+            flagship_running: false,
+            history_error: None,
             job_progress_pct: 0.0,
             job_events: Vec::new(),
             job_history: Vec::new(),
@@ -235,6 +239,14 @@ impl StudioState {
         };
         state.load_fixture(&default_id);
         state
+    }
+
+    pub(crate) fn cancellable_job_id(&self) -> Option<&str> {
+        if self.is_running_job && !self.flagship_running && self.creator.export.is_none() {
+            self.active_job_id.as_deref()
+        } else {
+            None
+        }
     }
 
     pub fn apply_loaded_job(&mut self, loaded: LoadedJobArtifacts) {

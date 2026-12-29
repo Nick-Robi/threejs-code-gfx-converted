@@ -1,0 +1,19 @@
+{
+  "root_cause": "Scene changes and three owned WebGL renderer paths began before protective cleanup scopes.",
+  "prevention": "Begin cleanup before the first mutation or canvas attachment and track only initialized resources.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for capture setup. Count applies to capture.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 4,
+  "fixed": 4,
+  "paths": [
+    "product/sandbox-js/src/capture.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_capture.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_capture.test.mjs",
+    "failure": "Showcase load failure leaked one canvas and environment failure left a light hidden.",
+    "success": "Load and constructor failures left no canvas. Fog, visibility, render target, size and pixel ratio were restored.",
+    "mutation": "Reinstating the original setup sequence in scratch failed the leak and visibility checks.",
+    "sha256": "b7c014131442e37c9b12230b26abbd0b91fc0a424b6df9ab476f1cdfbf8cf444"
+  }
+}

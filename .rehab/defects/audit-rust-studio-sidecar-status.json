@@ -1,0 +1,22 @@
+{
+  "root_cause": "Optional sidecar handling silently collapsed read and schema failures into absence.",
+  "prevention": "Track read and parse errors by path while preserving optional metadata and IR fallback. Present errors beside job outputs and QA status.",
+  "scope": "Checked Studio callers and sibling Rust paths for job_loader, outputs_pane, console_drawer, right_pane. Counts cover the affected production decisions. Synthetic state, isolated paths and offline handlers were used.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-studio/src/job_loader.rs",
+    "product/crates/t2a-studio/src/outputs_pane.rs",
+    "product/crates/t2a-studio/src/console_drawer.rs",
+    "product/crates/t2a-studio/src/right_pane.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/audit_studio_ui.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio",
+    "failure": "Malformed manifest JSON lacked an invalid JSON diagnostic. Exit 101.",
+    "success": "Absent manifest, malformed JSON and unreadable parity file show different labels and the partial job remains usable. Exit 0.",
+    "mutation": "Dropping schema errors from the diagnostic map failed missing_invalid_and_unreadable_metadata_differ in isolated single-fault runs (101). Each restored control passed (0). The unmodified candidate passed all 29 regressions.",
+    "sha256": "1cbbd2f9e42f4bd86348183dc2453f4d828b413c7d2eef8401f5a956c17cc1c5"
+  }
+}

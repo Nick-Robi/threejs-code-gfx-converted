@@ -376,7 +376,6 @@ pub fn build_manifold_watertight_parts(
 
     let out_parts: Vec<ConditionedPart> = by_mat
         .into_values()
-        .filter(|(_, tlist)| !tlist.is_empty())
         .map(|(owner, tlist)| compact_manifold_subset(&positions, &normals, &tlist, &parts[owner], bounds))
         .collect();
     Ok(out_parts)

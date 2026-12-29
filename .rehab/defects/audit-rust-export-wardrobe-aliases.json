@@ -1,0 +1,19 @@
+{
+  "root_cause": "Visibility checks matched raw slot and mesh identifiers only, allowing normalized parent names to bypass removability.",
+  "prevention": "Compare normalized slot and mesh aliases before traversal in Unity, Godot and web.",
+  "scope": "Reviewed Unity, Godot, web and Unreal generated scripts, default wardrobe and collider manifests, the flagship pipeline and existing script checks.",
+  "found": 3,
+  "fixed": 3,
+  "paths": [
+    "product/crates/t2a-export/src/physics_scripts.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_physics.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "part_aliases_respect_wardrobe_removability failed. Node hid a protected mesh when addressed as T2A_Part_Top.",
+    "success": "part_aliases_respect_wardrobe_removability passed. Node rejected all five protected names and allowed hide and show after enabling removal. Unity and Godot generated guards were checked structurally.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in part_aliases_respect_wardrobe_removability. Node hid a protected mesh when addressed as T2A_Part_Top. Restoring the corrected source passed.",
+    "sha256": "1c3e3813e412d53bf3874c6b14b1f71bad898be168dba687ac935eee772e7c48"
+  }
+}

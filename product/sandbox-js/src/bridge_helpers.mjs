@@ -31,72 +31,55 @@ export function createAutoFrameCamera(scene, w, h) {
   return cam;
 }
 
-export function probeCurrentGpuSummary(harness, isWebGpu) {
-  let gl = null, owned = false;
-  if (harness?.renderer && !harness.renderer.isWebGPURenderer && typeof harness.renderer.getContext === "function") {
-    gl = harness.renderer.getContext();
-  }
-  if (!gl) { gl = document.createElement("canvas").getContext("webgl2"); owned = !!gl; }
+function gpuSummary(gl, gpu) {
   const dbg = gl?.getExtension("WEBGL_debug_renderer_info");
-  const str = gl ? String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? "unknown" : gl.getParameter(gl.RENDERER) ?? "unknown") : "unavailable";
-  const maxTex = gl ? Number(gl.getParameter(gl.MAX_TEXTURE_SIZE) ?? 0) : 0;
-  const maxBuf = gl ? Number(gl.getParameter(gl.MAX_DRAW_BUFFERS) ?? 0) : 0;
-  const hasF = gl ? !!gl.getExtension("EXT_color_buffer_float") : false;
-  if (owned && gl) gl.getExtension("WEBGL_lose_context")?.loseContext();
-  const isSw = /swiftshader|llvmpipe|warp|software/i.test(str);
+  const glStr = gl ? String(gl.getParameter(dbg?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) ?? "unknown") : "unavailable";
+  const glMaxTex = Number(gl?.getParameter(gl.MAX_TEXTURE_SIZE) ?? 0);
+  const glMaxBuf = Number(gl?.getParameter(gl.MAX_DRAW_BUFFERS) ?? 0);
+  const info = gpu?.adapterInfo ?? gpu?.info;
+  const renderer = gpu ? info?.description || info?.device || info?.vendor || "webgpu" : glStr;
+  const fallback = !!(gpu && (info?.isFallbackAdapter ?? gpu.isFallbackAdapter));
   return {
-    backend: isWebGpu ? "webgpu" : str !== "unavailable" ? "webgl2" : "unavailable",
-    vendor: isWebGpu ? "webgpu" : "webgl2",
-    architecture: /swiftshader/i.test(str) ? "swiftshader" : "native",
-    device: str, description: str, rendererString: str, isSoftwareFallback: isSw,
-    maxTextureDimension2D: maxTex, maxColorAttachments: maxBuf,
-    webgpuAvailable: !!isWebGpu, webgpuFallbackAdapter: !!(isWebGpu && /swiftshader/i.test(str)),
-    webgl2Available: str !== "unavailable", webgl2UnmaskedRenderer: str,
-    webgl2MaxTextureSize: maxTex, webgl2MaxDrawBuffers: maxBuf, webgl2ColorBufferFloat: hasF,
+    backend: gpu ? "webgpu" : gl ? "webgl2" : "unavailable",
+    vendor: gpu ? info?.vendor || "unknown" : "webgl2",
+    architecture: gpu ? info?.architecture || "unknown" : /swiftshader/i.test(glStr) ? "swiftshader" : "native",
+    device: info?.device || renderer, description: renderer, rendererString: renderer,
+    isSoftwareFallback: fallback || /swiftshader|llvmpipe|warp|basic render|software/i.test(renderer),
+    maxTextureDimension2D: gpu ? gpu.limits?.maxTextureDimension2D ?? 0 : glMaxTex,
+    maxColorAttachments: gpu ? gpu.limits?.maxColorAttachments ?? 0 : glMaxBuf,
+    webgpuAvailable: !!gpu, webgpuFallbackAdapter: fallback,
+    webgl2Available: !!gl, webgl2UnmaskedRenderer: glStr,
+    webgl2MaxTextureSize: glMaxTex, webgl2MaxDrawBuffers: glMaxBuf,
+    webgl2ColorBufferFloat: !!gl?.getExtension("EXT_color_buffer_float"),
   };
 }
 
+export function probeCurrentGpuSummary(harness, isWebGpu) {
+  const renderer = harness?.renderer;
+  if (isWebGpu && !renderer?.backend?.isWebGLBackend) return gpuSummary(null, renderer?.backend?.device);
+  return gpuSummary(renderer?.getContext?.() ?? renderer?.backend?.gl, null);
+}
+
 export async function probeHostGpu() {
-  let wgAvail = false, wgFallback = false, vendor = "unknown", arch = "unknown", dev = "unknown", desc = "";
-  let wgMaxTex = 0, wgMaxAtt = 0;
+  let adapter = null;
   if (navigator.gpu) {
-    let adapter = null;
     try { adapter = await navigator.gpu.requestAdapter(); } catch { adapter = null; }
-    if (!adapter) { try { adapter = await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }); } catch { adapter = null; } }
+    if (!adapter) {
+      try { adapter = await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }); } catch { adapter = null; }
+    }
     if (adapter) {
-      vendor = adapter.info?.vendor || "unknown"; arch = adapter.info?.architecture || "unknown";
-      dev = adapter.info?.device || "unknown"; desc = adapter.info?.description || "";
-      wgFallback = !!adapter.info?.isFallbackAdapter;
-      wgMaxTex = adapter.limits?.maxTextureDimension2D ?? 0; wgMaxAtt = adapter.limits?.maxColorAttachments ?? 0;
-      try { const d = await adapter.requestDevice(); wgAvail = !!d; d.destroy(); } catch { wgAvail = false; }
+      try { (await adapter.requestDevice()).destroy(); } catch { adapter = null; }
     }
   }
   const c = document.createElement("canvas"); c.width = 64; c.height = 64;
   const gl = c.getContext("webgl2");
-  let glAvail = false, glStr = "unavailable", glMaxTex = 0, glMaxBuf = 0, glFloat = false;
-  if (gl) {
-    glAvail = true;
-    const dbg = gl.getExtension("WEBGL_debug_renderer_info");
-    glStr = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? "unknown" : gl.getParameter(gl.RENDERER) ?? "unknown");
-    glMaxTex = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE) ?? 0);
-    glMaxBuf = Number(gl.getParameter(gl.MAX_DRAW_BUFFERS) ?? 0);
-    glFloat = !!gl.getExtension("EXT_color_buffer_float");
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
-  }
-  return {
-    backend: wgAvail ? "webgpu" : glAvail ? "webgl2" : "unavailable",
-    vendor, architecture: arch, device: dev, description: desc || glStr, rendererString: glStr,
-    isSoftwareFallback: wgFallback || /swiftshader|llvmpipe|warp|basic render|software/i.test(glStr),
-    maxTextureDimension2D: Math.max(wgMaxTex, glMaxTex), maxColorAttachments: Math.max(wgMaxAtt, glMaxBuf),
-    webgpuAvailable: wgAvail, webgpuFallbackAdapter: wgFallback,
-    webgl2Available: glAvail, webgl2UnmaskedRenderer: glStr,
-    webgl2MaxTextureSize: glMaxTex, webgl2MaxDrawBuffers: glMaxBuf, webgl2ColorBufferFloat: glFloat,
-  };
+  try { return gpuSummary(gl, adapter); }
+  finally { gl?.getExtension("WEBGL_lose_context")?.loseContext(); }
 }
 
 export function buildAssetIdSet(harness, overrideIds) {
-  const list = Array.isArray(overrideIds) && overrideIds.length > 0 ? overrideIds : harness.assetNodeIds;
-  if (!Array.isArray(list) || list.length === 0) return undefined;
+  const list = Array.isArray(overrideIds) ? overrideIds : harness.assetNodeIds;
+  if (!Array.isArray(list)) return undefined;
   const set = new Set();
   for (const id of list) {
     const obj = harness.nodeMap?.get(id);
@@ -114,34 +97,18 @@ export function invertPivotMatrix(pivot) {
   return m.multiplyMatrices(new THREE.Matrix4().makeScale(1 / s, 1 / s, 1 / s), new THREE.Matrix4().makeTranslation(-tx, -ty, -tz));
 }
 
-function transformVec3List(arr, mat3, normalizeOut) {
+function transformDirections(arr, mat3, stride) {
   const e = mat3.elements;
   const out = new Float32Array(arr.length);
-  for (let i = 0; i < arr.length; i += 3) {
-    const x = arr[i], y = arr[i + 1], z = arr[i + 2];
-    let rx = e[0] * x + e[3] * y + e[6] * z;
-    let ry = e[1] * x + e[4] * y + e[7] * z;
-    let rz = e[2] * x + e[5] * y + e[8] * z;
-    if (normalizeOut) {
-      const l = Math.hypot(rx, ry, rz);
-      if (l > 1e-12) { rx /= l; ry /= l; rz /= l; } else { rx = x; ry = y; rz = z; }
-    }
-    out[i] = rx; out[i + 1] = ry; out[i + 2] = rz;
-  }
-  return out;
-}
-
-function transformTangents(arr, mat3) {
-  const e = mat3.elements;
-  const out = new Float32Array(arr.length);
-  for (let i = 0; i < arr.length; i += 4) {
+  for (let i = 0; i < arr.length; i += stride) {
     const x = arr[i], y = arr[i + 1], z = arr[i + 2];
     let rx = e[0] * x + e[3] * y + e[6] * z;
     let ry = e[1] * x + e[4] * y + e[7] * z;
     let rz = e[2] * x + e[5] * y + e[8] * z;
     const l = Math.hypot(rx, ry, rz);
     if (l > 1e-12) { rx /= l; ry /= l; rz /= l; } else { rx = x; ry = y; rz = z; }
-    out[i] = rx; out[i + 1] = ry; out[i + 2] = rz; out[i + 3] = arr[i + 3];
+    out[i] = rx; out[i + 1] = ry; out[i + 2] = rz;
+    if (stride === 4) out[i + 3] = arr[i + 3];
   }
   return out;
 }
@@ -159,13 +126,13 @@ export function buildBakeSubmesh(ns, sub, mat, origWorldMat, invPivotMat, custom
     else {
       const wn = new Float32Array(fromBase64(sub.normalsB64).buffer);
       const m3 = new THREE.Matrix3().setFromMatrix4(origWorldMat).transpose();
-      geo.setAttribute("normal", new ns.BufferAttribute(transformVec3List(wn, m3, true), 3));
+      geo.setAttribute("normal", new ns.BufferAttribute(transformDirections(wn, m3, 3), 3));
     }
     if (sub.tangentsB64) {
       const wt = new Float32Array(fromBase64(sub.tangentsB64).buffer);
       const inv3 = new THREE.Matrix3().setFromMatrix4(origWorldMat.clone().invert());
       // WHY(compat): Keep baked MikkTSpace tangents on `aBakeTangent` so Three.js decodes source maps in source UV space.
-      geo.setAttribute("aBakeTangent", new ns.BufferAttribute(transformTangents(wt, inv3), 4));
+      geo.setAttribute("aBakeTangent", new ns.BufferAttribute(transformDirections(wt, inv3, 4), 4));
     }
   } else {
     geo.setAttribute("position", new ns.BufferAttribute(new Float32Array(fromBase64(sub.positionsB64).buffer), 3));
@@ -248,7 +215,7 @@ export async function finalizeBakeResult(res, { downsample, skipJfa, uploadBase,
     baseColorIsSrgb: !!res.baseColorIsSrgb, ...(extraNames.length > 0 ? { extraChannels: extraNames } : {}),
     alphaMode: res.alphaMode, alphaCutoff: res.alphaCutoff, doubleSided: res.doubleSided,
     usesVertexColors: res.usesVertexColors, usesSourceUvTransform: res.usesSourceUvTransform,
-    usesWorldSpaceShading: !!res.usesWorldSpaceShading,
+    usesWorldSpaceShading: !!res.usesWorldSpaceShading, hasSourceAo: !!res.hasSourceAo,
     baseColorFactor: res.baseColorFactor, metallicFactor: res.metallicFactor,
     roughnessFactor: res.roughnessFactor, emissiveFactor: res.emissiveFactor,
     ...(res.dispersion !== undefined ? { dispersion: res.dispersion } : {}),

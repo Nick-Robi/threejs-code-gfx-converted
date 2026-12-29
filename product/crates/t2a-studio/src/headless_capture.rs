@@ -49,12 +49,17 @@ struct OffscreenTarget {
     staging_size: u64,
 }
 
+fn capture_scale(scale: f32) -> f32 {
+    if scale.is_finite() { scale.clamp(0.5, 4.0) } else { 1.0 }
+}
+
 fn create_offscreen_target(
     device: &wgpu::Device,
     logical_width: u32,
     logical_height: u32,
     scale: f32,
 ) -> OffscreenTarget {
+    let scale = capture_scale(scale);
     let max_dim = device.limits().max_texture_dimension_2d.min(8192);
     let width = ((logical_width as f32) * scale).round().clamp(640.0, max_dim as f32) as u32;
     let height = ((logical_height as f32) * scale).round().clamp(480.0, max_dim as f32) as u32;
@@ -253,11 +258,7 @@ fn build_offline_probe_report(gpu: &GpuContext) -> EnvironmentProbeReport {
 pub fn capture_studio_proof_views(cfg: &HeadlessCaptureConfig) -> Result<HeadlessCaptureReport> {
     let logical_w = cfg.width.max(640);
     let logical_h = cfg.height.max(480);
-    let scale = if cfg.scale.is_finite() {
-        cfg.scale.clamp(0.5, 4.0)
-    } else {
-        1.0
-    };
+    let job = cfg.job_dir.as_deref().map(crate::load_job_directory).transpose()?;
     fs::create_dir_all(&cfg.capture_dir)
         .with_context(|| format!("failed to create capture dir {}", cfg.capture_dir.display()))?;
 
@@ -285,8 +286,8 @@ pub fn capture_studio_proof_views(cfg: &HeadlessCaptureConfig) -> Result<Headles
             wgpu::TextureFormat::Rgba8Unorm,
         ));
 
-    if let Some(ref job_dir) = cfg.job_dir {
-        state.load_job_from_dir(job_dir);
+    if let Some(loaded) = job {
+        state.apply_loaded_job(loaded);
         state.status_banner = None;
         seed_telemetry_for_loaded_job(&mut state);
     }
@@ -296,7 +297,7 @@ pub fn capture_studio_proof_views(cfg: &HeadlessCaptureConfig) -> Result<Headles
         build_offline_probe_report(&gpu)
     });
 
-    let target = create_offscreen_target(&gpu.device, logical_w, logical_h, scale);
+    let target = create_offscreen_target(&gpu.device, logical_w, logical_h, cfg.scale);
 
     state.active_tab = WorkbenchTab::Viewport3D;
     state.right_inspector = RightInspectorTab::BakeExport;
@@ -354,6 +355,13 @@ pub fn render_state_snapshot_png(
     let mut egui_renderer = Renderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, RendererOptions { dithering: false, ..Default::default() });
     egui_renderer.callback_resources.insert(ViewportGpuResources::new(Arc::clone(&gpu.device), Arc::clone(&gpu.queue), wgpu::TextureFormat::Rgba8Unorm));
     let backend = StudioBackend::new_offline();
-    let target = create_offscreen_target(&gpu.device, width.max(640), height.max(480), scale.clamp(0.5, 4.0));
+    let target = create_offscreen_target(&gpu.device, width.max(640), height.max(480), scale);
     render_single_frame_png(&gpu, &egui_ctx, &mut egui_renderer, &target, state, &backend)
+}
+
+#[test]
+fn audit_studio_scale_is_finite_and_bounded() {
+    for (input, expected) in [(f32::NAN, 1.), (f32::INFINITY, 1.), (0., 0.5), (1.5, 1.5), (8., 4.)] {
+        assert_eq!(capture_scale(input), expected);
+    }
 }

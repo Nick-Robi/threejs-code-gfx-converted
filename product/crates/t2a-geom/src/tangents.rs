@@ -137,7 +137,6 @@ fn split_disjoint_uv_islands(
             .map_or(0, |(idx, _)| idx);
         batches[min_idx].extend(g);
     }
-    batches.retain(|b| !b.is_empty());
     batches
 }
 

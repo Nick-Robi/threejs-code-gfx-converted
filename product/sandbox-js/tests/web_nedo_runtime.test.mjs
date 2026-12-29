@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
+import { once } from "node:events";
+import { evaluateSnapshots, optimizeBytes } from "./sandbox_webgpu_checks.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -69,12 +71,7 @@ function optimize(glb) {
   const dir = mkdtempSync(join(tmpdir(),"t2a-cloth-"));
   const src = join(dir,"fixture.glb"), out = join(dir,"web.glb");
   try {
-    writeFileSync(src,glb);
-    execFileSync("gltfpack",["-i",src,"-o",out,"-cc","-kn","-km","-ke"]);
-    return readFileSync(out);
-  } catch (e) {
-    if (e.code !== "ENOENT") throw e;
-    return brotliDecompressSync(Buffer.from(packedFixture,"base64"));
+    return optimizeBytes(src, out, glb, () => brotliDecompressSync(Buffer.from(packedFixture,"base64")));
   } finally { rmSync(dir,{recursive:true,force:true}); }
 }
 
@@ -185,7 +182,7 @@ test("two named legs bind across GLB reindexing, shared geometry and nonuniform 
   verify(scene,payload,legs,"fixture",false);
   verify(await load(packed,true),payload,legs,"fixture",true);
   const src = "export const T2A_PHYSICS_IR={wind:[0.1,0,0]}, T2A_TINY_NEDO_PAYLOAD="+JSON.stringify(payload)+";"+code;
-  const snapshots = await gpuSnapshots(Buffer.from(src));
+  const snapshots = await gpuSnapshots(Buffer.from(src), payload.particleCount);
   if (snapshots) {
     verify(await load(bytes,false),payload,legs,"fixture",false,m,snapshots);
     verify(await load(packed,true),payload,legs,"fixture",true,m,snapshots);
@@ -232,25 +229,32 @@ function findChromium() {
   if (!hit) throw new Error("No Chromium binary found; set T2A_CHROME_PATH");
   return hit;
 }
-async function gpuSnapshots(moduleBytes) {
+async function gpuSnapshots(moduleBytes, particleCount) {
   if (!process.env.T2A_TEST_WEBGPU) return null;
-  const profile = mkdtempSync(join(tmpdir(), "t2a-wgpu-"));
+  const exe = findChromium(), signal = AbortSignal.timeout(60000);
   const srv = createServer((req, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end("<!doctype html><title>t2a</title>"); });
-  await new Promise(r => srv.listen(0, "127.0.0.1", r));
-  const baseUrl = `http://127.0.0.1:${srv.address().port}/`;
-  const exe = findChromium();
-  const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--disable-gpu-sandbox", "--enable-unsafe-webgpu", "--ignore-gpu-blocklist"];
-  if (exe.toLowerCase().includes("ms-playwright")) args.push("--no-sandbox");
-  const proc = spawn(exe, [...args, baseUrl], { stdio: ["ignore", "ignore", "pipe"] });
+  const profile = mkdtempSync(join(tmpdir(), "t2a-wgpu-"));
+  let proc;
   try {
+    const listening = once(srv, "listening", { signal });
+    srv.listen(0, "127.0.0.1");
+    await listening;
+    const baseUrl = `http://127.0.0.1:${srv.address().port}/`;
+    const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--disable-gpu-sandbox", "--enable-unsafe-webgpu", "--ignore-gpu-blocklist"];
+    if (exe.toLowerCase().includes("ms-playwright")) args.push("--no-sandbox");
+    proc = spawn(exe, [...args, baseUrl], { stdio: ["ignore", "ignore", "pipe"] });
     const port = await new Promise((resolve, reject) => {
+      signal.throwIfAborted();
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      proc.once("error", reject);
       let buf = "";
       proc.stderr.on("data", c => { buf += c; const m = buf.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//); if (m) resolve(m[1]); });
       proc.once("exit", code => reject(new Error(`Chromium exited (${code}): ${buf.slice(-400)}`)));
     });
     let wsUrl = null;
     for (let i = 0; i < 60 && !wsUrl; i++) {
-      const list = await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json()).catch(() => []);
+      signal.throwIfAborted();
+      const list = await fetch(`http://127.0.0.1:${port}/json/list`, { signal }).then(r => r.json()).catch(() => []);
       wsUrl = list.find(t => t.type === "page" && t.title === "t2a" && t.url.startsWith(baseUrl))?.webSocketDebuggerUrl ?? null;
       if (!wsUrl) await new Promise(r => setTimeout(r, 100));
     }
@@ -271,19 +275,15 @@ async function gpuSnapshots(moduleBytes) {
       const error = await device.popErrorScope(); if (error) throw new Error(error.message);
       readback.destroy(); gpu.destroy(); device.destroy(); return result;
     })()`;
-    return await new Promise((resolve, reject) => {
-      const ws = new WebSocket(wsUrl);
-      ws.addEventListener("open", () => ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: expr, awaitPromise: true, returnByValue: true } })));
-      ws.addEventListener("message", ev => {
-        const msg = JSON.parse(ev.data); if (msg.id !== 1) return; ws.close();
-        if (msg.result?.exceptionDetails) reject(new Error(msg.result.exceptionDetails.exception?.description ?? msg.result.exceptionDetails.text));
-        else resolve(msg.result?.result?.value);
-      });
-      ws.addEventListener("error", reject);
-    });
+    return await evaluateSnapshots(new WebSocket(wsUrl), expr, particleCount, signal);
   } finally {
-    const exited = new Promise(r => { proc.once("exit", r); setTimeout(r, 1500); });
-    proc.kill(); srv.closeAllConnections(); srv.close(); await exited;
+    if (proc?.pid && proc.exitCode === null && proc.signalCode === null) {
+      const exited = once(proc, "exit", { signal: AbortSignal.timeout(1500) }).catch(() => {});
+      proc.kill();
+      await exited;
+    }
+    srv.close();
+    srv.closeAllConnections();
     try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 }); } catch {}
   }
 }
@@ -301,7 +301,7 @@ for (const pass of ["pass5","pass6"]) {
       assert.deepEqual(payload,JSON.parse(readFileSync(join(temp,"physics/tiny_nedo_webgpu.json"))));
       assert.equal(payload.particleCount,skirt ? 1408 : 1680);
       assert.deepEqual(payload.garmentMeshes,skirt ? ["asymmetric_pleated_skirt"] : legs);
-      const snapshots = await gpuSnapshots(readFileSync(modulePath));
+      const snapshots = await gpuSnapshots(readFileSync(modulePath), payload.particleCount);
       if (snapshots) console.log("WebGPU adapter",snapshots.adapter);
       for (const [path,web] of [["canonical/asset.glb",false],["presets/web/asset_web.glb",true]]) {
         const bytes = readFileSync(join(dir,path));

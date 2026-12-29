@@ -1,0 +1,19 @@
+{
+  "root_cause": "The set builder treated empty lists as if classification had not run.",
+  "prevention": "Preserve either explicit empty selection as a Set and distinguish absent configuration.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for empty selection. Count applies to bridge_helpers.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/bridge_helpers.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "failure": "A fully excluded scene exported one mesh.",
+    "success": "Both empty classification and empty override produced zero parts with only the skeleton root.",
+    "mutation": "Reinstating the old length checks allowed the excluded mesh to reenter transfer.",
+    "sha256": "b01a9100d039cc47aa6439513bf6be3f6d514ae828efabf11faafc63328ffb3c"
+  }
+}

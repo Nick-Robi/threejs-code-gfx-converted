@@ -142,53 +142,56 @@ def load_studio_agents(root: Path) -> dict[str, AgentRecord]:
     return records
 
 
-def _glob_to_regex(pattern: str) -> re.Pattern[str]:
-    norm = pattern.strip().replace("\\", "/").lstrip("./")
-    out, idx = ["^"], 0
-    while idx < len(norm):
-        if norm[idx : idx + 2] == "**":
-            is_dir = idx + 2 < len(norm) and norm[idx + 2] == "/"
-            out.append("(?:.*/)?" if is_dir else ".*")
-            idx += 3 if is_dir else 2
-        elif norm[idx] in "*?":
-            out.append("[^/]*" if norm[idx] == "*" else "[^/]")
-            idx += 1
+def _glob_tokens(pattern: str) -> list[str]:
+    path = re.sub(r"^(?:\./)+", "", pattern.strip().replace("\\", "/"))
+    tokens: list[str] = []
+    for token in re.findall(r"\*\*/|\*\*|.", path):
+        if token == "**/":
+            tokens.extend(("**/", "**", "/"))
         else:
-            out.append(re.escape(norm[idx]))
-            idx += 1
-    return re.compile("".join(out) + "$")
-
-
-def _static_prefix(pattern: str) -> str:
-    prefix: list[str] = []
-    for part in pattern.strip().replace("\\", "/").lstrip("./").split("/"):
-        if any(ch in part for ch in "*?[]"):
-            break
-        prefix.append(part)
-    return "/".join(prefix)
-
-
-def _sample_path(pattern: str) -> str:
-    norm = pattern.strip().replace("\\", "/").lstrip("./")
-    return re.sub(r"/+", "/", norm.replace("**", "sub/item").replace("*", "file").replace("?", "x"))
+            tokens.append(token)
+    return tokens
 
 
 def globs_overlap(glob_a: str, glob_b: str) -> bool:
-    a, b = glob_a.strip().replace("\\", "/").lstrip("./"), glob_b.strip().replace("\\", "/").lstrip("./")
+    a, b = _glob_tokens(glob_a), _glob_tokens(glob_b)
     if not a or not b:
         return False
-    if a == b:
-        return True
-    ra, rb = _glob_to_regex(a), _glob_to_regex(b)
-    if ra.match(b) or rb.match(a) or ra.match(_sample_path(b)) or rb.match(_sample_path(a)):
-        return True
-    pa, pb = _static_prefix(a), _static_prefix(b)
-    if not pa or not pb:
-        return False
-    ap, bp = pa.split("/"), pb.split("/")
-    return (ap[: len(bp)] == bp and ("**" in b or (len(ap) == len(bp) and "*" in b))) or (
-        bp[: len(ap)] == ap and ("**" in a or (len(bp) == len(ap) and "*" in a))
-    )
+    pending = [(0, 0, False)]
+    visited: set[tuple[int, int, bool]] = set()
+    while pending:
+        state = pending.pop()
+        if state in visited:
+            continue
+        visited.add(state)
+        i, j, in_segment = state
+        if i == len(a) and j == len(b):
+            if in_segment:
+                return True
+            continue
+        left = a[i] if i < len(a) else None
+        right = b[j] if j < len(b) else None
+        if left == "**/":
+            pending.extend(((i + 1, j, in_segment), (i + 3, j, in_segment)))
+            continue
+        if right == "**/":
+            pending.extend(((i, j + 1, in_segment), (i, j + 3, in_segment)))
+            continue
+        if left in ("*", "**"):
+            pending.append((i + 1, j, in_segment))
+        if right in ("*", "**"):
+            pending.append((i, j + 1, in_segment))
+        if left is None or right is None:
+            continue
+        ni = i if left in ("*", "**") else i + 1
+        nj = j if right in ("*", "**") else j + 1
+        if in_segment and left in ("/", "**") and right in ("/", "**"):
+            pending.append((ni, nj, False))
+        if left != "/" and right != "/" and (
+            left == right or left in ("*", "**", "?") or right in ("*", "**", "?")
+        ):
+            pending.append((ni, nj, True))
+    return False
 
 
 def find_write_conflicts(agents: dict[str, AgentRecord], roles: list[str]) -> list[dict[str, Any]]:

@@ -11,7 +11,7 @@ import channel_packer as packer
 from clamped_materials import material_override_scope
 
 ROLE_DIVISOR = {"base_color": 1, "normal": 1, "orm": 2, "emissive": 2, "extra": 2}
-SMALL_SHARE, MEDIUM_SHARE, TIERED_MATERIAL_COUNT = 0.03, 0.12, 4
+MEDIUM_SHARE, TIERED_MATERIAL_COUNT = 0.12, 4
 PNG_COLOR_TYPE = {1: 0, 3: 2, 4: 6}
 
 
@@ -65,17 +65,18 @@ def image_role(node, depth=4):
 def material_area_shares(meshes):
     areas, total = {}, 0.0
     for ob in meshes:
-        count = len(ob.data.polygons)
-        if count == 0:
-            continue
-        area, index = np.empty(count, dtype=np.float32), np.empty(count, dtype=np.int32)
-        ob.data.polygons.foreach_get("area", area)
-        ob.data.polygons.foreach_get("material_index", index)
-        scale = abs(ob.matrix_world.determinant()) ** (2.0 / 3.0)
-        for slot_idx, slot in enumerate(ob.material_slots):
-            if slot.material is not None:
-                areas[slot.material.name] = areas.get(slot.material.name, 0.0) + float(area[index == slot_idx].sum()) * scale
-        total += float(area.sum()) * scale
+        mesh = ob.data
+        mesh.calc_loop_triangles()
+        linear = ob.matrix_world.to_3x3()
+        for tri in mesh.loop_triangles:
+            a, b, c = (mesh.vertices[i].co for i in tri.vertices)
+            edge_ab, edge_ac = linear @ (b - a), linear @ (c - a)
+            area = 0.5 * edge_ab.cross(edge_ac).length
+            total += area
+            if tri.material_index < len(ob.material_slots):
+                mat = ob.material_slots[tri.material_index].material
+                if mat is not None:
+                    areas[mat.name] = areas.get(mat.name, 0.0) + area
     return {name: (val / total if total > 0.0 else 1.0) for name, val in areas.items()}
 
 
@@ -85,8 +86,6 @@ def target_dim(role, share, material_count, max_res):
         return cap
     min_dim = max(1, max_res // 2)
     floor = min_dim if role in ("base_color", "normal") else max(min_dim // 2, 256)
-    if share < SMALL_SHARE:
-        return min(cap, max(cap // 4, floor))
     if share < MEDIUM_SHARE:
         return min(cap, max(cap // 2, floor))
     return cap

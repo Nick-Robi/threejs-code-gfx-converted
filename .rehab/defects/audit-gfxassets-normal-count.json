@@ -1,0 +1,25 @@
+{
+  "root_cause": "A vertex-count guard applied only during displacement. Ordinary draws and the extraction that precedes slicing and bake-local transfer could reuse a partial normal stream.",
+  "prevention": "Validate mesh channels before a draw or extraction. Discard a mismatched normal attribute on the working copy before recomputing the full stream. Return the untouched source geometry after drawing.",
+  "scope": "Traced mesh input through render registration, capture, bridge, single, grouped, batched and instanced extraction and the displacement-only crease guard. One shared input invariant covers these consumers. Fixture sources stay unchanged.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/geometry_channels.mjs",
+    "product/sandbox-js/src/harness.mjs",
+    "product/sandbox-js/src/capture.mjs",
+    "product/sandbox-js/src/bridge.mjs",
+    "product/sandbox-js/src/scene_extract.mjs",
+    "product/sandbox-js/src/scene_primitives.mjs",
+    "product/sandbox-js/tests/sandbox_geometry_channels.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_geometry_channels.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_geometry_channels.test.mjs",
+    "failure": "A four-vertex synthetic plane with only two tail normals yielded six normal components instead of twelve. A prototype draw still observed count two.",
+    "success": "Nine geometry tests pass including replacement of incomplete normals on single, grouped, batched and instanced geometry, matching bake-local streams, sharing and preservation of complete authored normals.",
+    "mutation": "Removing the count guard exposed two normals instead of four in the draw. Bypassing either batched or plain instanced repair yielded six components instead of twelve. Restoring the source passed all nine cases.",
+    "sha256": "dce870d8ccce87567ed0ef5d55e54387af27ff6f6bf99b1274eb30ec01077ad1"
+  }
+}

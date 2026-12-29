@@ -83,6 +83,23 @@ fn distance(x: &mut [Vec3], inv: &[f32], [i,j]: [u32; 2], rest: f32, alpha: f32,
 type Face = [Vec3; 3];
 fn edges([a,b,c]: Face) -> [Vec3; 3] { [b-a,c-b,a-c] }
 fn normal([a,b,c]: Face) -> Vec3 { (b-a).cross(c-a) }
+fn interior_contact(x: &[Vec3], ids: &[u32], body: &BodyCollider) -> Option<(f32, Vec3)> {
+    let (a, b) = (x[ids[0] as usize], x[ids[1] as usize]);
+    let axis = if body.shape == ColliderShapeKind::Capsule { body.point_b - body.point_a } else { Vec3::ZERO };
+    let (e, rel) = ((b - a).try_normalize()?, body.point_a - a);
+    let face = ids.get(2).map(|&i| x[i as usize]);
+    let n = match face { Some(c) => e.cross(c - a).try_normalize()?, None => e.cross(axis).normalize_or(e.any_orthonormal_vector()) };
+    let offset = |v: Vec3| if face.is_some() { n * v.dot(n) } else { v - e * v.dot(e) };
+    let d = offset(axis);
+    let t = (-offset(rel).dot(d) / d.length_squared().max(1e-20)).clamp(0., 1.);
+    let delta = -offset(rel + axis * t);
+    let p = body.point_a + axis * t + delta;
+    if let Some(c) = face {
+        if (b-a).cross(p-a).dot(n) <= 0. || (c-b).cross(p-b).dot(n) <= 0. || (a-c).cross(p-c).dot(n) <= 0. { return None; }
+    } else if e.dot(p-a) <= 0. || e.dot(p-b) >= 0. { return None; }
+    let dir = if delta.length_squared() > 1e-14 { delta.normalize() } else { n };
+    Some((delta.length() - body.radius, dir))
+}
 fn ray_hit(o: Vec3, d: Vec3, [a,b,c]: Face) -> bool {
     let (e, f, t) = (b-a, c-a, o-a);
     let (p,q) = (d.cross(f), t.cross(e)); let det = e.dot(p);
@@ -213,11 +230,11 @@ impl NedoClothSolver {
             }
             for (&ij,&rest) in self.stretch_edges.iter().zip(&self.rest_edge_lengths) { distance(&mut x,&inv,ij,rest,0.,&mut 0.,0.025); }
             self.project_planes(&mut x,&inv);
-            if !colliders.is_empty() { for sample in self.face_samples() {
-                let p = centroid(&x,sample); let mut q = p;
-                if !project_all_colliders(&mut q,self.clearance_m,colliders) { continue; }
-                let delta = (q-p).clamp_length_max(self.clearance_m);
-                for &i in sample { if inv[i as usize] > 0. { x[i as usize] += delta; } }
+            for body in colliders { for ids in self.contact_features() {
+                let Some((sdf, n)) = interior_contact(&x, ids, body) else { continue; };
+                if sdf >= self.clearance_m { continue; }
+                let delta = n * (self.clearance_m + 1e-6 - sdf).min(self.clearance_m);
+                for &i in ids { if inv[i as usize] > 0. { x[i as usize] += delta; } }
             }}
             for (i,p) in x.iter_mut().enumerate() {
                 if inv[i] > 0. { project_all_colliders(p,self.clearance_m,colliders); }
@@ -277,7 +294,7 @@ impl NedoClothSolver {
         }
         metrics
     }
-    fn face_samples(&self) -> impl Iterator<Item = &[u32]> { self.stretch_edges.iter().map(|e| &e[..]).chain(self.weld.particle_triangles.iter().map(|t| &t[..])) }
+    fn contact_features(&self) -> impl Iterator<Item = &[u32]> { self.stretch_edges.iter().map(|e| &e[..]).chain(self.weld.particle_triangles.iter().map(|t| &t[..])) }
     pub fn check_layer_clearance(&self, other: &Self, minimum_m: f32) -> bool {
         if !(minimum_m.is_finite() && minimum_m >= 0.) || self.positions.iter().chain(&other.positions).any(|v| !v.is_finite()) { return false; }
         self.layer_faces().all(|a| other.layer_faces().all(|b| separation(a,b,Vec3::ZERO,minimum_m).is_none()))
@@ -289,10 +306,11 @@ impl NedoClothSolver {
     pub fn measure_metrics(&self, colliders: &[BodyCollider]) -> NedoStepMetrics {
         let (mut max_pen,max_vel) = (0.0f32,self.velocities.iter().map(|v| v.length()).fold(0., f32::max));
         let all_finite = self.positions.iter().chain(&self.velocities).all(|p| p.is_finite());
-        let samples = self.face_samples().map(|s| centroid(&self.positions, s));
-        let vertices = self.weld.vertex_to_particle.iter().map(|&pid| self.positions[pid as usize]);
-        let pen_verts = vertices.chain(samples).filter(|&p| {
-            let depth = colliders.iter().map(|c| -c.signed_distance_and_normal(p).0).fold(0.0f32, f32::max);
+        let vertices = self.weld.vertex_to_particle.iter().map(|&id| colliders.iter()
+            .map(|c| -c.signed_distance_and_normal(self.positions[id as usize]).0).fold(0.0_f32, f32::max));
+        let contacts = self.contact_features().map(|ids| colliders.iter()
+            .filter_map(|c| interior_contact(&self.positions, ids, c)).map(|(sdf, _)| -sdf).fold(0.0_f32, f32::max));
+        let pen_verts = vertices.chain(contacts).filter(|&depth| {
             max_pen = max_pen.max(depth); depth > 1e-5
         }).count();
         let mean_stretch_error = self.stretch_edges.iter().zip(&self.rest_edge_lengths)

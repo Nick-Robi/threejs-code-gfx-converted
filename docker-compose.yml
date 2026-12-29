@@ -8,12 +8,14 @@ services:
         COPY Cargo.toml Cargo.lock ./
         COPY product/crates/ product/crates/
         COPY product/workers/blender/channel_packer.py product/workers/blender/
+        COPY product/workers/native-web/ product/workers/native-web/
         COPY product/workers/unity/Editor/Three2AssetPrefab.cs product/workers/unity/Editor/
+        COPY product/workers/unity/Native/ product/workers/unity/Native/
         COPY product/sandbox-js/src/ product/sandbox-js/src/
         RUN cargo build --locked -j 2 --release -p t2a-cli --bin three2asset
         FROM mcr.microsoft.com/playwright:v1.58.0-noble
         COPY --from=builder /app/target/release/three2asset /usr/local/bin/three2asset
-        RUN browser="$(find /ms-playwright -type f -name chrome -print -quit)" && test -x "$browser" && ln -s "$browser" /usr/bin/chromium
+        RUN browser="$(find /ms-playwright -type f -name chrome -print -quit)" && test -x "$$browser" && ln -s "$$browser" /usr/bin/chromium
     container_name: three2asset-studio
     working_dir: /app
     shm_size: "2gb"

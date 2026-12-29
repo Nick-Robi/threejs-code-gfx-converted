@@ -1,0 +1,17 @@
+{
+  "root_cause": "Compose expanded two shell references to the browser variable on the host. With the host variable unset, the runtime build tested and linked an empty executable path.",
+  "prevention": "Escape both shell references as $$browser in the inline Dockerfile. The Compose regression requires escaped references for the executable check and Chromium symlink.",
+  "scope": "Searched Compose YAML, Dockerfile and Containerfile variants for browser shell references. The only inline runtime stage contained two affected expansions in one RUN instruction.",
+  "found": 2,
+  "fixed": 2,
+  "paths": ["docker-compose.yml"],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_compose_build.py",
+    "command": "python -IB scripts/test_compose_build.py -v",
+    "failure": "The browser test exited 1 on the original recipe. Docker Compose warned twice that browser was unset, and build --print rendered empty arguments to test -x and ln -s.",
+    "success": "The tests and docker compose config --quiet exited 0. Docker Compose build --print preserved the shell variable $browser in both commands without unset-variable warnings.",
+    "mutation": "Changed each $$browser reference to $browser separately in memory. Each mutation exited 1 on the browser check and the restored recipe exited 0.",
+    "sha256": "cb998654f56a6edc47b7dbe02f8e82ac30817a768686a74bcdce7ffaa4509353"
+  }
+}

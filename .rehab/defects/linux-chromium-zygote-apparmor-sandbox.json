@@ -1,0 +1,20 @@
+{
+  "root_cause": "ChromiumProcess::launch in product/crates/t2a-sandbox/src/browser.rs only passed --no-sandbox for ms-playwright binaries, causing Ubuntu 24.04 AppArmor unprivileged userns restrictions to abort /usr/bin/google-chrome with SIGABRT in content::ZygoteHostImpl::Init() during Linux CI translation tests.",
+  "prevention": "Extract chromium_platform_sandbox_args in browser.rs to emit --no-sandbox and --disable-dev-shm-usage on Linux (and --no-sandbox for Playwright binaries or T2A_CHROME_NO_SANDBOX=1), lock it with a unit test, and provision Mesa Lavapipe Vulkan and native gltfpack 1.3 in studio-ci.yml translation-tests.",
+  "scope": "product/crates/t2a-sandbox/src/browser.rs and .github/workflows/studio-ci.yml for Linux headless Chromium, Vulkan wgpu, and gltfpack 1.3 preset execution",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-sandbox/src/browser.rs",
+    ".github/workflows/studio-ci.yml"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-sandbox/src/browser.rs",
+    "command": "cargo test --locked --offline -p t2a-sandbox --lib linux_system_chrome_disables_zygote_sandbox_and_dev_shm",
+    "failure": "Linux CI t2a-server --test mcp_server panicked with 'Chromium exited before DevTools ready (signal: 6 (SIGABRT) (core dumped)): content::ZygoteHostImpl::Init()' because /usr/bin/google-chrome launched without --no-sandbox.",
+    "success": "Exit 0 (linux_system_chrome_disables_zygote_sandbox_and_dev_shm passed; cargo clippy -p t2a-sandbox clean; test_studio_ci_workflow 2/2 OK; anti_slop_lint 0 errors).",
+    "mutation": "Removing the is_linux branch in chromium_platform_sandbox_args immediately fails linux_system_chrome_disables_zygote_sandbox_and_dev_shm because /usr/bin/google-chrome on Linux returns an empty arg list.",
+    "sha256": "bc57312b0bc27d73460f58a0ea9a037e933814b56aec5b0333daca85f2f09c98"
+  }
+}

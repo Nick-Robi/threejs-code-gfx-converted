@@ -121,6 +121,27 @@ fn remove_dir_best_effort(dir: &Path) {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+fn chromium_platform_sandbox_args(
+    exe_path: &str,
+    is_linux: bool,
+    force_no_sandbox: bool,
+) -> Vec<&'static str> {
+    let is_playwright_bin = exe_path.to_ascii_lowercase().contains("ms-playwright");
+    let mut args = Vec::new();
+    if is_playwright_bin {
+        // WHY(platform): Windows AppContainer blocks Chromium helpers launched from %LOCALAPPDATA%\ms-playwright.
+        args.push("--no-sandbox");
+    } else if is_linux || force_no_sandbox {
+        // WHY(platform): Linux AppArmor userns restrictions abort Chromium's zygote without `--no-sandbox`.
+        args.push("--no-sandbox");
+    }
+    if is_linux {
+        // WHY(platform): Linux CI and container runners have small `/dev/shm` mounts that crash Chromium canvas captures.
+        args.push("--disable-dev-shm-usage");
+    }
+    args
+}
+
 impl ChromiumProcess {
     pub async fn launch(config: &ChromiumLaunchConfig) -> T2aResult<Self> {
         let exe = match &config.executable {
@@ -130,8 +151,10 @@ impl ChromiumProcess {
         let user_data_dir = create_unique_profile_dir()?;
         debug!(executable = %exe.display(), profile = %user_data_dir.display(), "launching Chromium");
 
-        let exe_str = exe.to_string_lossy().to_ascii_lowercase();
-        let is_playwright_bin = exe_str.contains("ms-playwright");
+        let exe_str = exe.to_string_lossy();
+        let force_no_sandbox = std::env::var("T2A_CHROME_NO_SANDBOX")
+            .map(|v| matches!(v.trim(), "1" | "true" | "TRUE"))
+            .unwrap_or(false);
 
         let mut cmd = Command::new(&exe);
         cmd.arg("--headless=new")
@@ -150,9 +173,12 @@ impl ChromiumProcess {
             .arg("--disable-sync")
             .arg("--mute-audio")
             .arg("--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1");
-        if is_playwright_bin {
-            // WHY(platform): Windows AppContainer blocks Chromium helpers launched from %LOCALAPPDATA%\ms-playwright.
-            cmd.arg("--no-sandbox");
+        for arg in chromium_platform_sandbox_args(
+            &exe_str,
+            cfg!(target_os = "linux"),
+            force_no_sandbox,
+        ) {
+            cmd.arg(arg);
         }
         cmd.args(&config.extra_args)
             .arg("about:blank")
@@ -268,5 +294,48 @@ impl Drop for ChromiumProcess {
             task.abort();
         }
         remove_dir_best_effort(&self.user_data_dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chromium_platform_sandbox_args;
+
+    #[test]
+    fn linux_system_chrome_disables_zygote_sandbox_and_dev_shm() {
+        assert_eq!(
+            chromium_platform_sandbox_args("/usr/bin/google-chrome", true, false),
+            vec!["--no-sandbox", "--disable-dev-shm-usage"]
+        );
+        assert_eq!(
+            chromium_platform_sandbox_args(
+                "/home/runner/.cache/ms-playwright/chromium-1200/chrome-linux/chrome",
+                true,
+                false
+            ),
+            vec!["--no-sandbox", "--disable-dev-shm-usage"]
+        );
+        assert!(chromium_platform_sandbox_args(
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            false,
+            false
+        )
+        .is_empty());
+        assert_eq!(
+            chromium_platform_sandbox_args(
+                r"C:\Users\dev\AppData\Local\ms-playwright\chromium-1200\chrome-win64\chrome.exe",
+                false,
+                false
+            ),
+            vec!["--no-sandbox"]
+        );
+        assert_eq!(
+            chromium_platform_sandbox_args(
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                false,
+                true
+            ),
+            vec!["--no-sandbox"]
+        );
     }
 }

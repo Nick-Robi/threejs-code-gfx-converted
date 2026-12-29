@@ -31,6 +31,8 @@ use crate::skeleton_math::{apply_trs, trs_to_mat4};
 use crate::skeleton_nodes::{append_skeleton_nodes_detailed, SkeletonBuildOutput};
 use crate::skin_binding::build_skins;
 
+#[path = "glb_color.rs"]
+mod glb_color;
 #[path = "glb_motion.rs"]
 mod glb_motion;
 
@@ -325,9 +327,10 @@ fn write_glb(input: &CanonicalGlbInput<'_>, motion: Option<&t2a_types::MotionCli
         }
     }
 
-    if let Some(clip) = motion {
-        glb_motion::append(&mut root, &mut bin, clip, &motion_nodes)?;
-    }
+    let color_targets = match motion {
+        Some(clip) => glb_motion::append(&mut root, &mut bin, clip, &motion_nodes)?,
+        None => Vec::new(),
+    };
 
     let scene_idx = root.push(json::Scene { extensions: None, extras: None, name: Some("Three2AssetScene".to_string()), nodes: vec![asset_root_idx] });
     root.scene = Some(scene_idx);
@@ -337,7 +340,7 @@ fn write_glb(input: &CanonicalGlbInput<'_>, motion: Option<&t2a_types::MotionCli
     bin.resize(bin.len() + pad, 0);
     root.buffers.push(json::Buffer { byte_length: USize64::from(bin.len()), name: Some("T2A_BinBuffer".to_string()), uri: None, extensions: None, extras: None });
 
-    let json_bytes = json::serialize::to_vec(&root).map_err(|err| T2aError::Export(format!("glTF JSON serialization failed: {err}")))?;
+    let json_bytes = glb_color::serialize(&root, color_targets)?;
     let glb = Glb { header: Header { magic: *b"glTF", version: 2, length: 0 }, json: Cow::Owned(json_bytes), bin: Some(Cow::Owned(bin)) };
     let bytes = glb.to_vec().map_err(|err| T2aError::Export(format!("GLB assembly failed: {err}")))?;
     let validation = validate_canonical_glb(&bytes)?;

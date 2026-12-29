@@ -90,6 +90,9 @@ fn format_cli_args(entry_file: &str, opts: &ConversionOptions) -> Vec<String> {
     if !opts.run_parity_qa {
         args.push("--no-qa".to_string());
     }
+    if opts.surface_motion {
+        args.push("--surface-motion".to_string());
+    }
     args
 }
 

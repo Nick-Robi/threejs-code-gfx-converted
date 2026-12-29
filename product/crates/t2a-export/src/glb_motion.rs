@@ -5,10 +5,11 @@ use gltf_json::accessor::Type;
 use gltf_json::animation::{Animation, Channel, Interpolation, Property, Sampler, Target};
 use gltf_json::mesh::MorphTarget;
 use gltf_json::validation::Checked::Valid;
-use gltf_json::{Accessor, Index, Node, Root};
+use gltf_json::{Accessor, Index, Mesh, Node, Root};
 use serde_json::json;
 use t2a_types::{MotionClip, PartMotion, T2aError, T2aResult, TransformTrs};
 
+use super::glb_color::{self, ColorTargets};
 use crate::glb_accessors::{compute_position_bounds, push_f32_accessor};
 
 fn animation_data(
@@ -32,16 +33,7 @@ fn cubic(clip: &MotionClip, width: usize, value: impl Fn(usize, usize) -> f32) -
     let last = times.len() - 1;
     let mut data = Vec::with_capacity(times.len() * 3 * width);
     for k in 0..=last {
-        let (prev, next, dt) = if clip.looped && (k == 0 || k == last) {
-            (
-                last - 1,
-                1,
-                (times[last] - times[last - 1]) + (times[1] - times[0]),
-            )
-        } else {
-            let (a, b) = (k.saturating_sub(1), (k + 1).min(last));
-            (a, b, times[b] - times[a])
-        };
+        let (prev, next, dt) = crate::surface_bake::bounds::tangent_span(times, clip.looped, k);
         let start = data.len();
         data.extend((0..width).map(|j| (value(next, j) - value(prev, j)) / dt));
         data.extend((0..width).map(|j| value(k, j)));
@@ -109,11 +101,25 @@ fn targets(
     node: Index<Node>,
     count: usize,
     vertex_count: usize,
-) -> T2aResult<()> {
+) -> T2aResult<Index<Mesh>> {
     let mesh = root.nodes[node.value()]
         .mesh
         .ok_or_else(|| T2aError::Export(format!("motion '{id}' requires a mesh node")))?;
     let mut targets = Vec::with_capacity(count);
+    // WHY(compat): Three.js WebGL sizes morph textures from position deltas, so `targets` includes zero deltas for color-only motion.
+    let stationary = if part.positions.is_empty() {
+        Some(push_f32_accessor(
+            root,
+            bin,
+            &format!("{id}_POSITION_ZERO"),
+            &vec![0.; 3 * vertex_count],
+            Type::Vec3,
+            vertex_count,
+            Some(([0.; 3], [0.; 3])),
+        )?)
+    } else {
+        None
+    };
     for k in 0..count {
         let mut attribute = |data: &[f32], name: &str, position: bool| {
             if data.len() != 3 * vertex_count {
@@ -139,7 +145,8 @@ fn targets(
                 .positions
                 .get(k)
                 .map(|v| attribute(v, "POSITION", true))
-                .transpose()?,
+                .transpose()?
+                .or(stationary),
             normals: part
                 .normals
                 .get(k)
@@ -148,19 +155,23 @@ fn targets(
             tangents: None,
         });
     }
-    let mesh = &mut root.meshes[mesh.value()];
-    mesh.primitives[0].targets = Some(targets);
-    mesh.weights = Some(vec![0.; count]);
-    Ok(())
+    let target_mesh = &mut root.meshes[mesh.value()];
+    target_mesh.primitives[0].targets = Some(targets);
+    target_mesh.weights = Some(vec![0.; count]);
+    Ok(mesh)
 }
 
 fn validate_part(clip: &MotionClip, id: &str, part: &PartMotion) -> T2aResult<()> {
     let counts = [
         part.positions.len(),
         part.normals.len(),
+        part.colors.len(),
         part.transforms.len(),
     ];
-    if counts == [0; 3] || counts.iter().any(|&n| n != 0 && n != clip.times.len()) {
+    if counts == [0; 4]
+        || counts.iter().any(|&n| n != 0 && n != clip.times.len())
+        || part.colors.is_empty() != part.rest_colors.is_empty()
+    {
         return Err(T2aError::Export(format!(
             "invalid motion sample count for '{id}'"
         )));
@@ -178,6 +189,7 @@ fn validate_part(clip: &MotionClip, id: &str, part: &PartMotion) -> T2aResult<()
         if !closed
             || part.positions.first() != part.positions.last()
             || part.normals.first() != part.normals.last()
+            || part.colors.first() != part.colors.last()
         {
             return Err(T2aError::Export(format!("unclosed motion loop for '{id}'")));
         }
@@ -190,7 +202,7 @@ pub(super) fn append(
     bin: &mut Vec<u8>,
     clip: &MotionClip,
     nodes: &HashMap<&str, (Index<Node>, usize)>,
-) -> T2aResult<()> {
+) -> T2aResult<Vec<ColorTargets>> {
     let times = &clip.times;
     if times.len() < 2 + usize::from(clip.looped)
         || times[0] < 0.
@@ -212,14 +224,26 @@ pub(super) fn append(
         extras: None,
     };
     let mut weights = None;
+    let mut colors = Vec::new();
     for (id, part) in &clip.parts {
         let &(node, vertex_count) = nodes
             .get(id.as_str())
             .ok_or_else(|| T2aError::Export(format!("unknown motion target '{id}'")))?;
         validate_part(clip, id, part)?;
-        if !part.positions.is_empty() || !part.normals.is_empty() {
+        if !part.positions.is_empty() || !part.normals.is_empty() || !part.colors.is_empty() {
             let count = times.len() - usize::from(clip.looped);
-            targets(root, bin, id, part, node, count, vertex_count)?;
+            let mesh = targets(root, bin, id, part, node, count, vertex_count)?;
+            if !part.colors.is_empty() {
+                colors.push(glb_color::append(
+                    root,
+                    bin,
+                    mesh,
+                    id,
+                    part,
+                    count,
+                    vertex_count,
+                )?);
+            }
             let sampler = match weights {
                 Some(index) => index,
                 None => {
@@ -269,5 +293,5 @@ pub(super) fn append(
         }
     }
     root.animations.push(animation);
-    Ok(())
+    Ok(colors)
 }

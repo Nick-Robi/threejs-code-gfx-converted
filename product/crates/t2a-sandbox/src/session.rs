@@ -16,8 +16,7 @@ use crate::bake::{
 use crate::capture::{
     capture_glb_on_page, capture_live_on_page, CaptureViewsOptions, CapturedViewFiles,
 };
-use crate::page::SandboxPage;
-use crate::server_assets::sanitize_user_rel_path;
+use crate::{page::SandboxPage, server_assets::sanitize_user_rel_path};
 
 #[path = "session_motion.rs"]
 mod motion;
@@ -65,6 +64,7 @@ pub struct ExtractSceneOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asset_node_ids: Option<Vec<String>>,
     pub crease_angle_deg: f32,
+    pub surface_motion: bool,
     pub target_requires_unpacked_instances: bool,
     pub expand_all_instances: bool,
     pub preserve_instancing: bool,
@@ -77,6 +77,7 @@ impl Default for ExtractSceneOptions {
         Self {
             asset_node_ids: None,
             crease_angle_deg: 40.0,
+            surface_motion: false,
             target_requires_unpacked_instances: false,
             expand_all_instances: false,
             preserve_instancing: false,

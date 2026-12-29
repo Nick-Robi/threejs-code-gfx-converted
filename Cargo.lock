@@ -4733,6 +4733,7 @@ dependencies = [
  "gltf",
  "gltf-json",
  "image",
+ "naga",
  "rayon",
  "serde",
  "serde_json",

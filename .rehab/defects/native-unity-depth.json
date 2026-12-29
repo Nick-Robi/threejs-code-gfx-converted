@@ -1,0 +1,20 @@
+{
+  "root_cause": "Drawing the native player after Unity's final HDR blit left an LDR render target with stale depth. Later frames lost opaque fragments even at a repeated pose.",
+  "prevention": "Submit and detach the camera command buffer at BeforeImageEffects while Unity still owns current color and depth. The native shader export test checks both lifecycle events in the emitted C# player.",
+  "scope": "Searched product C# and Rust sources for AddCommandBuffer, CameraEvent.AfterEverything and CameraEvent.BeforeImageEffects. The Unity capture player was the sole registration path. Reproduced on an HDR camera rendering into a multisampled sRGB LDR target.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/workers/unity/Native/T2ANativePlayer.cs",
+    "product/crates/t2a-export/tests/native_unity.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/native_unity.rs",
+    "command": "cargo test --locked --offline -p t2a-export --test native_unity -j 4 -- --nocapture",
+    "failure": "On Unity 6000.3.29f1 Direct3D 11 the original pose lost skin after hiding and restoring two lace components. RGB mean absolute error after reset was 4.47 on a scale of 255.",
+    "success": "All three Rust tests passed. The restored Unity player repeated the same pose at a reset green-channel MAE of 0.00001179 and exited 0. The 20-pose HDR comparison also passed with mean CIE76 of 0.64510 on the common opaque interior.",
+    "mutation": "Replaced BeforeImageEffects with AfterEverything in both callback registrations of the isolated generated player. Unity GPU reset assertion measured green-channel MAE 4.64851 against a 0.001 limit and exited 1. Restored the original player and repeated the identical test.",
+    "sha256": "d203c8ecf8ebe889e437172efb309d3ddaffbbe051247eaff42337d41a80477b"
+  }
+}

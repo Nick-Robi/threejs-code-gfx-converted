@@ -1,0 +1,19 @@
+{
+  "root_cause": "The shared argument formatter omitted CLI surface capture from generated recipes and both replay scripts.",
+  "prevention": "Test that the flag and recipe hash track opt-in and default runs for all three outputs.",
+  "scope": "Inspected the Three.js factory bridge, motion sampler, shared Rust pipeline, texture transforms, GLB writer and recipe generators used by both CLI and Studio. Each control is shared by those entry points.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/recipe.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/glb_motion.rs",
+    "command": "cargo test --locked --offline -p t2a-export --test glb_motion",
+    "failure": "The CLI option was present in settings but absent from generated commands.",
+    "success": "All seven writer and replay tests passed after restoration, exit 0.",
+    "mutation": "Temporarily disabling the formatter branch in the isolated build made the replay test fail, exit 101.",
+    "sha256": "da23c76fe75ece5b8f186e8480d923314beccb0c2c714ecb9d3bc5c8b3cfa8a3"
+  }
+}

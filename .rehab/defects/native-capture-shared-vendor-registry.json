@@ -1,0 +1,19 @@
+{
+  "root_cause": "The native capture test replaced the global vendor registry but reused vendor_refs from a prior WebGL test in the same process. The cached module did not include three/webgpu, so all five native tests failed at Vector2.",
+  "prevention": "Use sandboxEnvironment for both native capture modules. Its per-suite import suffix also isolates transitive relative imports, and its test wrapper restores global descriptors. CI already exercises normal and shared-process loading.",
+  "scope": "Reviewed vendor registry setup and relative imports in the sandbox capture, extraction, motion and physical material suites. One custom wrapper attempted to replace the WebGL module cache by setting globals alone. Five tests were affected by the same setup fault.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/tests/native_capture.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/native_capture.test.mjs",
+    "command": "node --test --test-isolation=none product/sandbox-js/tests/capture_determinism.test.mjs product/sandbox-js/tests/native_capture.test.mjs",
+    "failure": "The five WebGL tests passed. All five native tests failed with a missing WebGPU Vector2 and Node exited 1.",
+    "success": "The combined shared run passed 10 tests and the standalone native run passed all five. The four related suites also passed in both modes with the later sandbox helper and bridge.",
+    "mutation": "Loading the prior setup through an in-memory Node hook reproduced all five failures. Disabling the GLSL guard, replacing draw order with identity or swapping texture precedence each failed one native test. Restoring the modules passed all ten.",
+    "sha256": "0d6ff0237877e791c2f69928b40a135628945563a653844636765295ca5f620c"
+  }
+}

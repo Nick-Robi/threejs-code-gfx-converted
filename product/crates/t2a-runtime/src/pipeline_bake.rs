@@ -34,7 +34,7 @@ fn check_cancelled(token: Option<&CancelToken>) -> T2aResult<()> {
     Ok(())
 }
 
-fn persist_material_textures(
+pub(crate) fn persist_material_textures(
     output_dir: &Path,
     encoded: &EncodedMaterialTextures,
 ) -> T2aResult<()> {

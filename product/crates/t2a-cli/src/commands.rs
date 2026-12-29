@@ -45,6 +45,7 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
         bake_ao,
         ao_ray_count: args.ao_rays,
         freeze_time_sec: args.freeze_time,
+        surface_motion: args.surface_motion,
         freeze_frame_index: args.freeze_frame,
         seed: args.seed,
         roblox_stud_scale: args.roblox_stud_scale,
@@ -76,9 +77,22 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
     req.capture_height = cap_dim;
     req.hero_render_res = args.hero_res;
 
+    if args.native_materials {
+        anyhow::ensure!(
+            !req.output_dir.join("native").exists(),
+            "choose a new output directory, native materials already exist"
+        );
+    }
+    let native_request = args.native_materials.then(|| req.clone());
     let res = run_conversion_pipeline(req, Some(tx)).await;
     let _ = progress_task.await;
     let output = res?;
+    let native = if let Some(request) = native_request {
+        let dir = request.output_dir.join("native");
+        Some(crate::native::compile(request, &dir, Some(&output.canonical_glb_path)).await?)
+    } else {
+        None
+    };
     let failed_views = match &output.parity_report {
         Some(_) => Some(failed_views_json(&report_path)?),
         None => None,
@@ -103,7 +117,10 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
         "warnings": output.warnings,
         "durationMs": output.duration_ms,
     });
-    let summary = with_lod_requirement(summary, output.asset_ir.clay_mesh.total_triangles);
+    let mut summary = with_lod_requirement(summary, output.asset_ir.clay_mesh.total_triangles);
+    if let Some(materials) = native {
+        summary["nativeMaterials"] = materials;
+    }
     let summary_text = serde_json::to_string_pretty(&summary)?;
     fs::write(&summary_path, &summary_text)
         .with_context(|| format!("failed to write '{}'", summary_path.display()))?;

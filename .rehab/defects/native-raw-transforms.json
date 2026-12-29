@@ -1,0 +1,20 @@
+{
+  "root_cause": "A flattened world matrix from a rotated child of a nonuniformly scaled parent can contain shear. Standard glTF nodes require decomposable transforms.",
+  "prevention": "Check affine rows and pairwise orthogonality of nonzero basis axes. Reject shear before emitting raw geometry and direct customers to a baked fallback.",
+  "scope": "Searched for direct glTF primitive attribute and matrix creation across the native geometry, package and canonical writers. Only the new native raw path used unconditioned GPU inputs directly.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/native_geometry.rs",
+    "product/crates/t2a-export/tests/native_package.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/native_package.rs",
+    "command": "cargo test --locked --offline -p t2a-export --test native_package",
+    "failure": "The validator reported NODE_MATRIX_NON_TRS when a shear value was added to the raw node.",
+    "success": "All three original tests pass, including the unchanged mesh sharing native streams and the malformed semantic and transform cases.",
+    "mutation": "Removed the raw transform check in a scratch build. The sheared case unexpectedly succeeded, failing the assert on the error result. Two neighboring tests passed.",
+    "sha256": "6e05b2f9c2ec4fae50b69f3a72cc87da2bd028f484d2900177d5f71c936f8d6d"
+  }
+}

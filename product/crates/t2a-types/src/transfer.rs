@@ -12,6 +12,38 @@ use crate::material::{
 };
 use crate::skeleton::{PivotNormalization, SkeletonIr};
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MotionClip {
+    pub name: String,
+    pub times: Vec<f32>,
+    pub looped: bool,
+    pub parts: BTreeMap<String, PartMotion>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PartMotion {
+    pub rest_position: [f32; 3],
+    pub positions: Vec<Vec<f32>>,
+    pub normals: Vec<Vec<f32>>,
+    pub transforms: Vec<crate::TransformTrs>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MotionInfo {
+    pub name: String,
+    pub times: Vec<f32>,
+    pub looped: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MotionSample {
+    pub id: String,
+    pub positions_b64: Option<String>,
+    pub normals_b64: Option<String>,
+    pub transform: Option<crate::TransformTrs>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RawScenePart {

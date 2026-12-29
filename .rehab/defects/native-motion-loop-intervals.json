@@ -1,0 +1,19 @@
+{
+  "root_cause": "One interval in a cyclic animation yields only a start and a duplicate end, losing the entire motion.",
+  "prevention": "Reject single-interval loops and ensure implicit short loops have an interior sample. Preserve non-looping single intervals.",
+  "scope": "Inspected Three.js factory mounting, extraction of groups and draw ranges, clip bindings, and timing at the JS and Rust transfer boundary. One shared capture implementation handles the CLI and Studio.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/sandbox-js/src/motion_capture.mjs"
+  ],
+  "proof": {
+    "test": "product/sandbox-js/tests/motion_capture.test.mjs",
+    "command": "node --test product/sandbox-js/tests/motion_capture.test.mjs",
+    "success": "All nine sandbox motion tests passed with exit 0 after restoring the guard.",
+    "failure": "A one-interval loop returned two identical empty samples and no clip when frozen at zero.",
+    "mutation": "Setting the minimum interval count back to one failed the interior-key assertion, exit 1.",
+    "sha256": "b099693fa7d8029d8aa8f75489fe64c299fbae6c9911317797eb25d4fcae00ad"
+  }
+}

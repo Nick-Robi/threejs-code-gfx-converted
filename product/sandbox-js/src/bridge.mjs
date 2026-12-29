@@ -12,6 +12,7 @@ import { classifyStudioNodes } from "./studio_filter.mjs";
 import { validateSceneSkins } from "./scene_primitives.mjs";
 import { extractSkeletonFromScene } from "./skeleton_extract.mjs";
 import { extractRawPartsFromScene } from "./scene_extract.mjs";
+import { configureMotion, createMotionSampler, motionVertexClasses } from "./motion_capture.mjs";
 import { materialMutatesVertexNormals, runDisplacementReadback } from "./displacement.mjs";
 import { buildMaterialSummary } from "./material_meta.mjs";
 import { collectCustomAttributes, computeVertexClasses } from "./source_attributes.mjs";
@@ -136,9 +137,9 @@ globalThis.__T2A_RUST_BRIDGE__ = {
             sc = out.scene.isScene ? out.scene : Object.assign(new THREE.Scene(), { name: "t2a_wrapped_scene" });
             if (!out.scene.isScene) sc.add(out.scene);
             cam = out.camera || null; ren = out.renderer || null;
-            if (typeof out.update === "function") harness.userUpdateFn = out.update;
           }
           if (sc) {
+            configureMotion(harness, out);
             if (!cam) cam = createAutoFrameCamera(sc, w, h);
             if (!ren) ren = usesWebgpuTsl ? await harness.createHostWebGpuRenderer(w, h) : harness.createHostWebGLRenderer(w, h);
             const isWg = !!(ren && ren.isWebGPURenderer);
@@ -183,17 +184,27 @@ globalThis.__T2A_RUST_BRIDGE__ = {
   async captureShowcaseViews(url, opts = {}) { return captureShowcaseViews(url, opts); },
   async probeGpu() { return probeHostGpu(); },
 
+  motionInfo() { return requireHarness().motionInfo ?? null; },
+
+  motionFrame(index) {
+    const sample = requireHarness().motionSampler;
+    if (!sample) throw new Error("Motion sampling requires an animated factory and an extracted scene.");
+    return sample(index);
+  },
+
   async extractRawScene(opts = {}) {
     const harness = requireHarness();
+    harness.motionSampler = null;
     const assetIds = buildAssetIdSet(harness, opts.assetNodeIds);
     const creaseDeg = Number(opts.creaseAngleDeg ?? 40);
     const selection = { assetNodeIds: assetIds, includeInvisible: state.includeInvisible };
     const { skeleton, uuidToNodeId } = extractSkeletonFromScene(harness.scene, { ...selection, normalizePivot: true });
-    const extracted = extractRawPartsFromScene(harness.scene, {
+    const extractOptions = {
       ...selection, creaseAngleDeg: creaseDeg,
       targetRequiresUnpackedInstances: !!opts.targetRequiresUnpackedInstances,
       expandAllInstances: !!opts.expandAllInstances, preserveInstancing: !!opts.preserveInstancing,
-    }, uuidToNodeId);
+    };
+    const extracted = extractRawPartsFromScene(harness.scene, extractOptions, uuidToNodeId);
 
     for (const p of extracted.parts) {
       const pos = p.geometry.getAttribute("position"), norm = p.geometry.getAttribute("normal");
@@ -242,7 +253,8 @@ globalThis.__T2A_RUST_BRIDGE__ = {
         positionsB64: toBase64(readFloatAttr(pos)), normalsB64: norm ? toBase64(readFloatAttr(norm)) : null,
         bakeLocalPositionsB64: lPos ? toBase64(readFloatAttr(lPos)) : null, bakeLocalNormalsB64: lNorm ? toBase64(readFloatAttr(lNorm)) : null,
         uvsB64: uv ? toBase64(readFloatAttr(uv)) : null, colorsB64: col ? toBase64(readColorRgb(col)) : null, indicesB64: toBase64(indices),
-        vertexClassB64: custom.length > 0 ? toBase64(computeVertexClasses(custom, pos.count)) : null,
+        vertexClassB64: harness.motionInfo ? motionVertexClasses(pos.count)
+          : custom.length > 0 ? toBase64(computeVertexClasses(custom, pos.count)) : null,
       };
       if (p.sourceMesh.isSkinnedMesh || sJoints || sWeights) {
         if (!p.skinBoneNodeIds?.length || p.skinInverseBindMatrices?.length !== p.skinBoneNodeIds.length ||
@@ -257,6 +269,9 @@ globalThis.__T2A_RUST_BRIDGE__ = {
         entry.skinInverseBindMatrices = p.skinInverseBindMatrices;
       }
       parts.push(entry);
+    }
+    if (harness.motionInfo) {
+      harness.motionSampler = createMotionSampler(harness, extracted.parts, parts, extractOptions, displacementStats);
     }
     return { parts, materials, instanceStats: extracted.instanceStats, displacementStats, skeleton };
   },

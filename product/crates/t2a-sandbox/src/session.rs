@@ -19,6 +19,9 @@ use crate::capture::{
 use crate::page::SandboxPage;
 use crate::server_assets::sanitize_user_rel_path;
 
+#[path = "session_motion.rs"]
+mod motion;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SandboxLaunchOptions {
     pub width: u32,

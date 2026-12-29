@@ -40,27 +40,40 @@ pub struct ExportStageOutput {
 pub fn run_canonical_and_engine_exports(
     input: &ExportStageInput<'_>,
 ) -> T2aResult<ExportStageOutput> {
+    export_with_motion(input, None)
+}
+
+pub(crate) fn export_with_motion(
+    input: &ExportStageInput<'_>,
+    motion: Option<&t2a_types::MotionClip>,
+) -> T2aResult<ExportStageOutput> {
     let canonical_dir = input.output_dir.join("canonical");
     fs::create_dir_all(&canonical_dir)?;
 
-    let (consolidated_submeshes, glb_skeleton) = consolidate_scene(
+    let merged = motion.is_none().then(|| consolidate_scene(
         &input.asset_ir.skeleton,
         input.submeshes,
         input.options.max_triangles_per_part,
-    );
+    ));
+    let (submeshes, skeleton) = match &merged {
+        Some((parts, skeleton)) => (parts.as_slice(), skeleton),
+        None => (input.submeshes, &input.asset_ir.skeleton),
+    };
 
     let canonical_glb_path = canonical_dir.join("asset.glb");
-    write_canonical_glb_to_file(
-        &CanonicalGlbInput {
-            asset_name: input.asset_name,
-            submeshes: &consolidated_submeshes,
-            materials: input.materials,
-            skeleton: &glb_skeleton,
-            generator: None,
-            include_source_uv: true,
-        },
-        &canonical_glb_path,
-    )?;
+    let glb = CanonicalGlbInput {
+        asset_name: input.asset_name,
+        submeshes,
+        materials: input.materials,
+        skeleton,
+        generator: None,
+        include_source_uv: true,
+    };
+    if let Some(clip) = motion {
+        t2a_export::glb_writer::write_animated_glb_to_file(&glb, clip, &canonical_glb_path)?;
+    } else {
+        write_canonical_glb_to_file(&glb, &canonical_glb_path)?;
+    }
 
     fs::write(
         canonical_dir.join("skeleton-ir.json"),
@@ -72,6 +85,9 @@ pub fn run_canonical_and_engine_exports(
     )?;
 
     let mut warnings = Vec::new();
+    if motion.is_some() && input.options.targets.iter().any(|target| *target != EngineTarget::CanonicalGlb) {
+        warnings.push("Animation is embedded in the canonical GLB. Engine presets may omit motion or require a playback controller.".into());
+    }
     let mut engine_bundle_paths = BTreeMap::new();
     engine_bundle_paths.insert(EngineTarget::CanonicalGlb, canonical_glb_path.clone());
 
@@ -126,7 +142,7 @@ pub fn run_canonical_and_engine_exports(
     if input.options.targets.contains(&EngineTarget::Roblox) {
         pack_roblox_textures(
             input.materials,
-            &consolidated_submeshes,
+            submeshes,
             &presets_root.join("roblox"),
             t2a_export::ROBLOX_DEFAULT_MAX_RES,
         )?;

@@ -19,6 +19,6 @@
     "failure": "HTTP POST /api/mcp/pair allowed remote clients to initiate Control pairing and receive the secret, and MCP t2a_studio_pair accepted plaintext code arguments.",
     "success": "Exit 0 (3/3 mcp_server tests and 4/4 flagship_cli tests); HTTP rejects start/permission with 403 and plaintext code with 400 while MCP rejects start/permission/code with isError=true.",
     "mutation": "Passing Bridge role instead of Studio role for studioProofHex or sending plaintext code fails flagship_cli and mcp_server assertions cleanly.",
-    "sha256": "f3540c774a7daa0720562f83a798193eebeb39d2233472bf65fd7b68e4e23f7e"
+    "sha256": "995a6296eb98b2861d074b8ceee4a5816e28460552a98d1a5b6e1cbec40baff3"
   }
 }

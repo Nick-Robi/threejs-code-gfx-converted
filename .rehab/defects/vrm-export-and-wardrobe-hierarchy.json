@@ -19,6 +19,6 @@
     "failure": "Cold audit confirmed empty morphTargetBinds arrays, wildcard-collapsed MToon skin shade, zero mesh descendants under all 9 wardrobe groups (151 visible meshes before and after hiding Hair/Bottom), and unapplied Godot/UE5/Web scripts.",
     "success": "Exit 0 across all 39 t2a-export tests (5/5 in vrm_and_physics including live Python UE5 guard and live Node ES-module WebGPU/Three.js mesh toggle and vertex update verification).",
     "mutation": "Injecting empty morphTargetBinds, collapsed MToon fallback, or detached wardrobe nodes fails validate_vrm1_glb and vrm_and_physics with exit 101 before restoring exit 0.",
-    "sha256": "055320dc22a126bebc3d7018406e078f586bc17f5b33c68fa7e38bf3b0536b16"
+    "sha256": "1445dac246c7f7db13e0f0169d89e78ea7c4a06672362956f3a2399d9a386982"
   }
 }

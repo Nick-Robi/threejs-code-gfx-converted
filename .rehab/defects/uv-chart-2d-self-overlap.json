@@ -18,6 +18,6 @@
     "failure": "UV0 triangles must have strictly zero 2D interior overlap: overlapping upper and tilted lower overhang polygons project onto shared 2D UV coords",
     "success": "test overlapping_overhang_chart_splits_to_zero_2d_uv_overlap ... ok (2 passed; 0 failed)",
     "mutation": "Disabling strict 2D overlap chart splitting causes find_2d_overlap_stats to report overlapping_tri_count > 0 on overhang charts and fails Blender 0.01% max UV overlap.",
-    "sha256": "14a1d6a1bba8dead096ebb2ec6393c2f686b705d4395c3bf325b4cd0c4bed22b"
+    "sha256": "4e43e46c5bf88003b5a33b569294e15cf54b4c63f44aa9c603dd87af6fc5be23"
   }
 }

@@ -16,6 +16,6 @@
     "failure": "Pre-fix Pass 4 VRM front-projection sampling at full blink retained 803/1898 and 815/1868 visible iris samples on anime characters and 1499/1945 on realistic_atelier.",
     "success": "Exit 0; full blink retains [0, 0] visible iris samples across fixture, anime_vanguard, anime_swapped, and realistic_atelier with isolated blinkLeft and blinkRight.",
     "mutation": "Disabling Eye and White recession deltas failed full_blink_occludes_each_eye_in_front_projection with 16458 visible iris samples per eye before restoring.",
-    "sha256": "f94a53addcfb205abd414293cf9d915909e5deac43a40331bcad248ecca27114"
+    "sha256": "1445dac246c7f7db13e0f0169d89e78ea7c4a06672362956f3a2399d9a386982"
   }
 }

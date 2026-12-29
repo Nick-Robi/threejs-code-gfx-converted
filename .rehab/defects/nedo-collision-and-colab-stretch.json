@@ -16,6 +16,6 @@
     "failure": "Pre-fix nedo_solver missed pinned-inside-body and transient mid-step penetrations; Colab T4 28,440-tri sweep recorded 47 penetrations and 35.6 mm (478%) mean stretch error.",
     "success": "Exit 0 across all 11 nedo_solver tests (adversarial pins, overlapping capsules, triangle midpoints, layer clearance, spring post-length clearance) plus live Colab T4 runs: 28,440-tri 120-frame sweep (0 penetrations, 1.20% stretch) and real Vanguard skirt GLB (1,408 verts, 0 penetrations, 0.205% stretch, Active assignments: 0).",
     "mutation": "Removing pin penetration checks, mid-step tracking, or final spring clearance failed nedo_solver with exit 101 before restoring exit 0.",
-    "sha256": "5cdd7ba1b334390f03ebda233e6783fcedeb3d1ec6cf5dfdfdf0a55d802ef448"
+    "sha256": "75ccf2bf0ef803b878b1357ee36ac02d0bdbe977a10cf3bd840250d257af4620"
   }
 }

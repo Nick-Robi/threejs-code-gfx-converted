@@ -15,6 +15,6 @@
     "failure": "Three.js GLTFLoader bound Mantle_mesh/Yoke_mesh on slacks characters, collapsed 2002 meshopt Vanguard vertices to 4 particles with zero step displacement, and raced in WGSL.",
     "success": "Exit 0 (8/8 tests); 100% particle coverage (1408/1408 Vanguard, 1680/1680 slacksL+slacksR) with nonzero step displacements on canonical and meshopt Web GLBs and disjoint pos_read/pos_write WGSL.",
     "mutation": "Using local instead of world coordinates or aliasing ping-pong bind groups fails coverage and CSR buffer-alternation assertions cleanly.",
-    "sha256": "bb27a7fc6a31d59e0fe986888ddf3b7f7a26d22412a75697dadb4219feb851fd"
+    "sha256": "f8734f9219f77232f1a357409b3db69c78565cd1964bbb5b3307ac27c445b75f"
   }
 }

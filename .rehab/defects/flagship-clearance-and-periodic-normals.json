@@ -23,6 +23,6 @@
     "failure": "Cold audit BVH probes exposed hair/accessory/blazer intersections, 4-6 slider-extreme body intersections, 20 hypercar wheel and 10 door intersections, terrace door overlap, mismatched periodic normals, and constant material hashes across palette edits.",
     "success": "Exit 0 across all 56 flagship Node tests and t2a-ir Rust tests (0 intersections across 192 slider builds, 31.7 mm wheel / 13.2 mm door / 2.5 mm caliper / 10.0 mm shrine door clearances, 5/5 periodic normals and palette hashes).",
     "mutation": "Displacing iris, hair lock, wrap normal, wheel, door, or terrace gap failed flagship_clearance.test.mjs with exit 1 before restoration returned exit 0.",
-    "sha256": "349e924239eb82aae249a6618ae296ee80bf696743bc3bd86ecff2c8fc3e2897"
+    "sha256": "fb1ccbd490302ad3dc926d1005e55c923cfd97f49f343d8cece895ea362e5833"
   }
 }

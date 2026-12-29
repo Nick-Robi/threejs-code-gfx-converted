@@ -16,6 +16,6 @@
     "failure": "Pass 4 Studio turnaround_sheet.png showed large gray regions on red hair and washed-out glossy irises under directional light.",
     "success": "Exit 0; 0 gray pixels across lit/shaded red hair hemispheres (R/G 3.73 lit, 61.64 shaded), pupil glare reduced from RGB [105,102,101] to [75,73,72], and Pass 5 Studio turnaround renders vivid crimson hair.",
     "mutation": "Removing texture and vertex-color modulation collapsed shaded red hair to gray RGB [163.3, 168.6, 178.8] and failed the test.",
-    "sha256": "3f5bea697eee40347066e7b1a7494c7000044dedb841da07f570b5f7f59aeaac"
+    "sha256": "b4638c9d1e3559808072a4277926f86bcc6b9fdaf871bc435ab575b33d22d2e2"
   }
 }

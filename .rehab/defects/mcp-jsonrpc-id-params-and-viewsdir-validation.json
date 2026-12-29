@@ -15,6 +15,6 @@
     "failure": "Release binary returned success for boolean/array/object id and null params on ping, and returned isError=false for missing/empty viewsDir when outputPng was omitted.",
     "success": "Exit 0; invalid id/params return -32600 with proper id handling and nonexistent/empty viewsDir returns isError=true both with and without outputPng.",
     "mutation": "Relaxing id or params type guards or skipping viewsDir validation without outputPng fails mcp_server assertions cleanly.",
-    "sha256": "f3540c774a7daa0720562f83a798193eebeb39d2233472bf65fd7b68e4e23f7e"
+    "sha256": "995a6296eb98b2861d074b8ceee4a5816e28460552a98d1a5b6e1cbec40baff3"
   }
 }

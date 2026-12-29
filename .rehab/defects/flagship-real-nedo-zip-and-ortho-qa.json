@@ -19,6 +19,6 @@
     "failure": "Pre-fix pipeline produced 119 synthetic cylinder particles, missing VRM/physics entries in asset-bundle.zip, aliased canonical_glb_path as rigged_glb_path, perspective elevation distortion, and 105 bone hints instead of 104 skin joints.",
     "success": "Exit 0 across all 6 t2a-qa turnaround tests and all 5 t2a-runtime flagship_pipeline tests (real GLB garment >= 500 particles with 0 penetrations, asset_physics.glb with T2A_physics, complete ZIP/manifest, all 6 targets including Roblox <= 20k, and realistic_atelier eye bone match < 1 mm).",
     "mutation": "Passing empty viewsDir, corrupt GLB topology, or mismatched garment collider fails turnaround and NeDO assertions cleanly with non-zero exit before restoring the passing suite.",
-    "sha256": "073a565f3c16af75d623330f1b225230d708d3a2e111fe726cfcebf0ce0b2c18"
+    "sha256": "8c41b47998c8382a138004102cb7aa51d750e3d2a8d42469a175beb8db923274"
   }
 }

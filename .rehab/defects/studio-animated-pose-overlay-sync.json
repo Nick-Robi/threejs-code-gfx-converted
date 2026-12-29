@@ -21,6 +21,6 @@
     "failure": "Switching Studio pose to A-Pose or Stride deformed mesh vertices while bone and collider overlays stayed frozen at T-Pose.",
     "success": "Exit 0; A-Pose arm endpoint/collider tracking error is 0.00012 mm, Stride thigh collider separation delta is 0.1459 m (0.0001 mm error), and Pass 5 physics_lighting.png captures live A-Pose.",
     "mutation": "Uploading physics overlays from the rest pose failed animated_pose_drives_bones_and_colliders_in_lockstep cleanly.",
-    "sha256": "3f5bea697eee40347066e7b1a7494c7000044dedb841da07f570b5f7f59aeaac"
+    "sha256": "b4638c9d1e3559808072a4277926f86bcc6b9fdaf871bc435ab575b33d22d2e2"
   }
 }

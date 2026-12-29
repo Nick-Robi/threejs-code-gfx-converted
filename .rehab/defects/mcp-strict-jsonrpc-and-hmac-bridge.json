@@ -19,6 +19,6 @@
     "failure": "Pre-fix server returned 200 on client set_permission/set_busy, accepted missing sessionId, skipped outDir writes when steps was set, and allowed empty turnaround dirs.",
     "success": "Exit 0 across all 3 t2a-server mcp_server tests and all 4 t2a-cli flagship_cli tests verifying strict JSON-RPC 2.0, HTTP 403 on client set_permission/set_busy, HTTP 401 on missing sessionId, mutual HMAC-SHA256 TCP forwarding, orientation rotation, outDir+steps persistence, and empty-dir rejection.",
     "mutation": "Sending malformed JSON, missing sessionId, replayed nonces, client set_permission, or empty viewsDir returns exact JSON-RPC/HTTP/tool error rejections with exit 0 test verification.",
-    "sha256": "2048b0bb05d768a2c5cccb02cf353081cda5bea6dfcd582cb279ba85dd802533"
+    "sha256": "995a6296eb98b2861d074b8ceee4a5816e28460552a98d1a5b6e1cbec40baff3"
   }
 }

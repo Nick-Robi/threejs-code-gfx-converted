@@ -23,6 +23,6 @@
     "failure": "Pre-fix Pass 2 anime_vanguard and anime_swapped canonical renders occluded faces and limbs in #291524 ink and failed the new zero-contour regression test with exit 1; Colab T4 28,440-tri 120-step NeDO sweep exited 1 with 47 penetrations.",
     "success": "Exit 0 across all 33 flagship_builders tests (0 contour meshes, positive signed volume, valid vrmMtoon outlines, 39,432 detailed tris), 26 t2a-ir tests, 8 creator_studio tests, Pass 3 canonical GPU hero/turnaround renders visually verified clean, and Colab T4 28,440-tri 120-step sweep exited 0 with 0 penetrations.",
     "mutation": "Reintroducing a contour shell, removing vrmMtoon outline metadata, or injecting degenerate/non-manifold/bad-skin/clipping faults triggered 11/11 deliberate mutation failures with exit 1 before restoring the passing suite at exit 0.",
-    "sha256": "4fbc117845f2649340dcd9a7ef05386fece023b7fa864b3c528e16d52eb1fc7f"
+    "sha256": "c434e6e003a42afaeaca3364294d1ed40fa15246e7f51a541c858e2b3d35508d"
   }
 }

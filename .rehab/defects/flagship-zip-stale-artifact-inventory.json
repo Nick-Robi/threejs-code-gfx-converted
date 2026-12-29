@@ -16,6 +16,6 @@
     "failure": "Exporting anime_vanguard then mossy_cobblestone into the same directory left stale character.vrm, asset_physics.glb, physics/, and physics-packs/ entries in the material ZIP.",
     "success": "Exit 0 (6/6 flagship_pipeline tests); repeated character-to-material export into one directory excludes all stale character outputs and unknown files from manifest.json and asset-bundle.zip.",
     "mutation": "Injecting stale character outputs or an unknown canonical file into the reused directory is excluded by the explicit inventory and fails any directory-walk regression.",
-    "sha256": "d2e44d71e65ebe70443a8d4c126f9baf4cd13099bf290fd365a931ae865fc7a2"
+    "sha256": "8c41b47998c8382a138004102cb7aa51d750e3d2a8d42469a175beb8db923274"
   }
 }

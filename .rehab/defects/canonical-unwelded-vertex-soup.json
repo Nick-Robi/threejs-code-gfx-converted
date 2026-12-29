@@ -16,6 +16,6 @@
     "failure": "assertion `left == right` failed: expected 4 shared smooth top verts + 3 crease front verts (left: 9, right: 7) when unwelded triangle soup preserves duplicate smooth quad corners",
     "success": "test condition_single_part_welds_non_indexed_smooth_soup_preserving_creases_and_uv_seams ... ok (2 passed; 0 failed)",
     "mutation": "Bypassing weld_raw_part_vertices in condition_single_part reproduces vcount=9 instead of 7 on the shared quad + orthogonal crease test mesh and restores v/t=3.0 on unindexed fixtures.",
-    "sha256": "14a1d6a1bba8dead096ebb2ec6393c2f686b705d4395c3bf325b4cd0c4bed22b"
+    "sha256": "4e43e46c5bf88003b5a33b569294e15cf54b4c63f44aa9c603dd87af6fc5be23"
   }
 }

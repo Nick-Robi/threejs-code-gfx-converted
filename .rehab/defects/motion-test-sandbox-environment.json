@@ -1,0 +1,20 @@
+{
+  "root_cause": "The motion test imported a shared sandbox helper absent at the first integration point. Its document mock also lacked the WebGL2 canvas probe used by the bridge at that revision.",
+  "prevention": "Include the sandbox helper alongside its first importer. Only motion tests missing a createElement implementation receive a canvas returning no WebGL2 context. Unexpected APIs throw and a supplied document implementation retains control. Both sandbox CI runs exercise the bridge.",
+  "scope": "Scanned every static relative import in product/sandbox-js and traced the mock through mountUserCode and probeCurrentGpuSummary. One motion test environment was incomplete. No production code or motion assertions changed.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/tests/sandbox_test_environment.mjs",
+    "product/sandbox-js/tests/motion_capture.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/motion_capture.test.mjs",
+    "command": "node --test product/sandbox-js/tests/motion_capture.test.mjs",
+    "failure": "Node reported ERR_MODULE_NOT_FOUND for sandbox_test_environment.mjs. With the later helper alone, the first factory test failed at document.createElement and the other eight passed.",
+    "success": "All nine motion tests passed, including the factory mount and frozen pose checks. All 61 tests in the changed suites and the staging Web NeDO suite passed together in shared mode.",
+    "mutation": "Using the helper without the motion canvas stub failed the first test at the WebGL2 probe. Verified that calling video or 2d still throws and that a supplied throwing getContext propagates its error. An unrelated bridge setup received no stub.",
+    "sha256": "b099693fa7d8029d8aa8f75489fe64c299fbae6c9911317797eb25d4fcae00ad"
+  }
+}

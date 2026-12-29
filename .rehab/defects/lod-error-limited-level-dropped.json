@@ -1,0 +1,20 @@
+{
+  "root_cause": "Both LOD levels share the 0.4 percent error bound that the rendered silhouette check requires (09 lod2 scores IoU 0.939 at 2 percent, 0.962 at 0.8 percent and 0.978 at 0.4 percent). On a coarse mesh the bound, not the target ratio, stops the simplifier, so lod1 and lod2 came out identical: a 2,592 triangle sphere gave 1,756 triangles twice and generate_lod_chain dropped lod2 with only a warning, leaving a qualifying asset without its second level.",
+  "prevention": "generate_lod_chain retries a level with a doubled error bound, up to LOD_MAX_RELAXED_ERROR, whenever its triangle count is not strictly below the level above, and records the bound it used in LodLevelReport.max_error together with a warning. Levels that already separate keep the base bound, so no production asset changes (the 32 regenerated GLBs are byte-identical before and after). lod_chain_relaxes_the_error_bound_instead_of_dropping_a_level runs the 2,592 triangle sphere through real gltfpack and requires both levels written, strictly decreasing and defect free.",
+  "scope": "Searched lod_chain.rs for every place a level can be skipped: one site, the ceiling comparison in generate_lod_chain. Checked all 16 qualifying production assets: none reaches the retry at the base bound. A level that still does not shrink at the loosest bound is skipped with the existing warning.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/lod_chain.rs",
+    "product/crates/t2a-export/src/lod_plan.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/lod_chain.rs",
+    "command": "cargo test -p t2a-export --test lod_chain -- --test-threads=1",
+    "failure": "Before the retry: lod_chain.rs:268 panicked with warnings [\"LOD2 skipped: 1756 triangles is not below the 1756 of the level above\"] on the 2,592 triangle sphere (exit 101).",
+    "success": "6 passed, 0 failed (exit 0); the coarse sphere reports lod1 at the base bound, lod2 at a relaxed bound and a warning starting with LOD2 error bound relaxed.",
+    "mutation": "Setting LOD_MAX_RELAXED_ERROR to 0.004 (no retry) makes lod_chain_relaxes_the_error_bound_instead_of_dropping_a_level fail with each level must hold strictly fewer triangles (exit 101, 5 of 6 then passing). Restored: all pass.",
+    "sha256": "79728400597b5385dc8c1eaa3324f2e6b98594857c3f3344c45768f744d1f045"
+  }
+}

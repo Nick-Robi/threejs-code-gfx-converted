@@ -1,0 +1,22 @@
+{
+  "root_cause": "The LOD stage ran gltfpack on the 2048-capped canonical GLB and never resized images, so asset_lod1.glb and asset_lod2.glb each embedded the full 2048 texture set. The 24 production LOD GLBs weighed 9.4 to 35.3 MB and lod2 was within 3 percent of lod1 because textures dominated the file.",
+  "prevention": "LOD_LEVEL_SPECS in lod_plan.rs gives every level its own GlbImageBudget through lod_image_budget (lod1 base colour and normal 1024, ORM and emissive 512; lod2 512 and 256). build_lod_level applies that budget with the existing linear-light optimiser before any geometry work, so a level cannot be written without its pyramid step. lod_levels_embed_a_linear_light_texture_pyramid decodes the embedded images of both levels, pins their sizes and checks the sRGB checker average against the linear-light mean.",
+  "scope": "Searched product/crates for run_gltfpack_lod, GlbImageBudget and presets/lods. One LOD writer existed (pipeline_export.rs calling run_gltfpack_lod); it is replaced by generate_lod_chain. Engine presets already had their own budgets and are owned by export-presets, so they were read but not changed.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/lod_plan.rs",
+    "product/crates/t2a-export/src/lod_chain.rs",
+    "product/crates/t2a-export/src/lib.rs",
+    "product/crates/t2a-runtime/src/pipeline_export.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/lod_chain.rs",
+    "command": "cargo test -p t2a-export --test lod_chain -- --test-threads=1",
+    "failure": "Production LODs before the change: 09 lod2 25.4 MB, 11 lod2 34.4 MB, 16 lod2 24.5 MB, each holding 2048 textures; no test covered LOD image sizes.",
+    "success": "6 passed, 0 failed (exit 0). Regenerated from the production canonicals: 09 lod2 6.73 MB, 11 lod2 4.89 MB, 16 lod2 2.28 MB; every other lod2 is at most 5.41 MB.",
+    "mutation": "Replacing lod_image_budget(1024) and lod_image_budget(512) with lod_image_budget(2048) makes lod_levels_embed_a_linear_light_texture_pyramid fail with left [2048, 2048, 1024, 1024] right [1024, 1024, 512, 512] (exit 101, 3 of 4 then passing). Restored: all pass.",
+    "sha256": "79728400597b5385dc8c1eaa3324f2e6b98594857c3f3344c45768f744d1f045"
+  }
+}

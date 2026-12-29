@@ -111,7 +111,8 @@ export default function Scene() {
     }
 
     let web_profile = engine_target_profile(EngineTarget::Web);
-    assert!(web_profile.gltfpack_args.windows(2).any(|w| w == ["-tc", "color"]));
+    assert!(!web_profile.gltfpack_args.iter().any(|a| a == "-tc" || a == "-tw"));
+    assert!(web_profile.gltfpack_args.iter().any(|a| a == "-noq"));
     assert!(web_profile.gltfpack_args.windows(2).any(|w| w == ["-tu", "normal,attrib"]));
 
     let profile = engine_target_profile(EngineTarget::R3f);

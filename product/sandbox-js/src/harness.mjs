@@ -7,6 +7,7 @@ import {
   realRequestAdapter,
   realSetTimeout,
 } from "./clock.mjs";
+import { assertNoGpuErrors, guardGpuDevice } from "./gpu_guard.mjs";
 import { extractHarnessSceneSnapshot, refreshSceneTextures } from "./snapshot.mjs";
 
 export function installHarness(rawConfig) {
@@ -179,6 +180,12 @@ export function installHarness(rawConfig) {
     const proto = ns.WebGPURenderer?.prototype;
     if (proto && !proto.__t2aPatched) {
       proto.__t2aPatched = true;
+      const init = proto.init;
+      proto.init = async function patchedInit(...args) {
+        const result = await init.apply(this, args);
+        guardGpuDevice(this.backend?.device);
+        return result;
+      };
       const getOffscreenRt = (ren) => {
         if (!ren.__t2aOffscreenRt) ren.__t2aOffscreenRt = new ns.RenderTarget(16, 16);
         return ren.__t2aOffscreenRt;
@@ -317,6 +324,7 @@ export function installHarness(rawConfig) {
         refreshSceneTextures(h.scene);
       }
       h.renderer.render(h.scene, h.camera);
+      if (h.isWebGpu) await assertNoGpuErrors(h.renderer.backend?.device, "the source scene");
     }
     resolveReady({ ok: true });
   };

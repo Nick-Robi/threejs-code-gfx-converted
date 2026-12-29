@@ -80,6 +80,10 @@ pub struct ConvertArgs {
     pub hero_res: Option<u32>,
     #[arg(long, default_value_t = false)]
     pub lods: bool,
+    #[arg(long, default_value_t = false)]
+    pub strict: bool,
+    #[arg(long, value_name = "DIR", help = "Serve DIR to the source as /local/<path>")]
+    pub assets: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]

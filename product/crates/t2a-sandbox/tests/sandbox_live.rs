@@ -143,6 +143,7 @@ async fn live_mount_extract_capture_and_bake_kitbash_turret() {
         .find(|p| p.uvs_b64.is_some() && p.normals_b64.is_some())
         .expect("turret must have a textured part with UVs and normals");
     let submesh = SerializedBakeSubmesh {
+        source_vertices_b64: None,
         id: first_part.id.clone(),
         name: first_part.name.clone(),
         source_node_id: first_part.source_node_id.clone(),

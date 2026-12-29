@@ -50,6 +50,18 @@ Run the built-in 8-fixture gold suite (`1024px`, `2x SSAA`):
 .\target\release\three2asset.exe gold-suite --out-dir .\out\gold-suite --res 1024
 ```
 
+## Animated GLBs
+
+The standard conversion pipeline records a factory's synchronous `update(timeSeconds, deltaSeconds)` or the first Three.js animation clip on its result or scene. A callback should set an absolute pose for any supplied time. The default callback recording covers one second in 24 intervals. A clip uses its own duration. To declare timing, return the following from the factory.
+
+```js
+return { scene, camera, update, animation: { name: 'Turn', duration: 4, keys: 96, loop: true } };
+```
+
+`keys` sets the number of intervals from 1 to 120. Loops require at least two intervals and close at the starting pose. The canonical GLB contains transform tracks and position or normal morph targets. The freeze time still controls its resting pose and baked materials. Play the clip with a glTF animation player. Engine presets may need a controller or omit motion.
+
+Use `animation: false` for a still export. Sampling requires stable meshes and indices. Skinning, shader displacement, shear and manifold remeshing are unsupported during sampling. Animated shader lighting, camera moves and frame callbacks outside the factory are not recorded. Reduce the interval count or mesh density if morph samples exceed 384 MiB.
+
 ## Workspace Architecture & Target Presets
 
 ### 11-Crate Rust Workspace (`product/crates/`)

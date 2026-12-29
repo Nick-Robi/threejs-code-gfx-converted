@@ -97,7 +97,7 @@ fn write_scalar_index(bin: &mut [u8], pos: usize, comp_type: u64, val: u32) {
     }
 }
 
-fn triangle_is_non_degenerate(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> bool {
+pub(crate) fn triangle_is_non_degenerate(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> bool {
     let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     let ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     let bc = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];

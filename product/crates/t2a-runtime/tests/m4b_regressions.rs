@@ -66,6 +66,7 @@ fn quad_part(id: &str, mat_id: &str, size: f32, scale_x: f32) -> RawScenePart {
         scale_x, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
     ];
     RawScenePart {
+        vertex_class_b64: None,
         id: id.to_string(),
         name: id.to_string(),
         source_node_id: format!("node_{id}"),

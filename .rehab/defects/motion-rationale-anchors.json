@@ -1,0 +1,19 @@
+{
+  "root_cause": "Two new motion invariants explained texture coverage and pivot interpolation without naming the functions that depend on them.",
+  "prevention": "Anchor each rationale to its local function. The strict comment checker verifies the identifiers and the CI comment tests exercise the rationale rules.",
+  "scope": "Ran strict comment checks on every staged source file. The only unanchored invariants were in detail_budget and the transform loop in capture. Only the two comment lines changed.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-runtime/src/pipeline_motion.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_comment_rules.mjs",
+    "command": "node --test scripts/test_comment_rules.mjs",
+    "failure": "The strict staged check reported no-unanchored-why at pipeline_motion.rs lines 15 and 275.",
+    "success": "All 12 comment tests passed. The strict source check accepted both function anchors.",
+    "mutation": "Removed backticks from detail_budget and move_origin independently in memory. Each mutation produced exactly one no-unanchored-why finding on the expected line. The unmodified source had zero violations.",
+    "sha256": "3a1f8e9ffd5dec142da4d4d74288eae7d038bd162c96156bff502c58e7a0c79f"
+  }
+}

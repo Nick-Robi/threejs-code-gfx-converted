@@ -1,0 +1,19 @@
+{
+  "root_cause": "Fixture 07 placed separate hull parts by eye at the same nominal surface instead of either letting them into each other or leaving a real gap. Deck beams r=4,6,8 had their bottoms 0.5 to 0.9 mm from the lower-deck plank tops, the sprung plank patch was a translated copy of a hull strake whose inner face sat 0.4 to 0.9 mm inside the hull skin, the stern mullions sat 1.2 mm inside the transom plank, the gun carriages were positioned 80 mm inboard so their beds poked through the side planking at the strake seams, the truck wheels stood exactly 2.0 mm off the carriage bed, the hatch coaming sides ended on the beam plane and the gallery glass ended exactly on the jamb faces. Opposed or coplanar faces under 1 mm apart are indistinguishable at depth-buffer and 14-bit position precision, so the strict Blender audit reported galleon_oak_planking_mesh<->SM_mat_004 (5 pairs) plus 2 oak self pairs in the canonical GLB and every preset inherited them.",
+  "prevention": "The parts are now modelled as joined or separated solids with at least 1.5 mm between any near-parallel faces: buildPlankSeg takes a proud offset and the batten is built in hull coordinates 16 mm proud and 10 mm embedded, deck beams are let into the planks and stop 100 mm inboard of the side planking, coamings and mullions pass through the faces they meet, carriages sit 170 mm inboard and the glass is seated 8 mm into the jambs. Recurrence is caught by the back-to-back and z-fighting checks of product/workers/blender/asset_audit.py, which scripts/production_matrix.py runs with --profile game --strict on the canonical GLB and on every preset and counts per cell; scripts/test_production_matrix.py pins that command and that any audit warning or error fails the matrix.",
+  "scope": "Located every pair with out/_swarm/geom-pod/tools/b2b_locate.py, which replays the audit pair test (4 sample points per triangle, BVH nearest, |dot| >= 0.999) with a 4 mm radius instead of 1 mm, on the canonical GLB of fixture 07 before and after. Searched oak, dark-timber, iron and glass meshes of 07 only; the remaining pairs under 4 mm are the bow stem tube embedded 2.1 to 4.0 mm in the planks, left as is. Fixtures 09 and 10 have their own records; the other fixtures and the shared product/fixtures/detail kits are owned elsewhere and were not searched.",
+  "found": 7,
+  "fixed": 7,
+  "paths": [
+    "product/fixtures/07-abyssal-sunken-galleon.js"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_production_matrix.py",
+    "command": "blender --background --python product/workers/blender/asset_audit.py -- --input out/_swarm/geom-pod/07fix2-2k/canonical/asset.glb --profile game --strict --max-uv-overlap 0.01 --out out/_swarm/geom-pod/07fix2-2k.audit.json",
+    "failure": "HEAD fixture (out/production/07-abyssal-sunken-galleon and a fresh HEAD convert, out/_swarm/geom-pod/07head-geo.b2b.json): 7 back-to-back pairs within 1 mm, 5 oak<->SM_mat_004 and 2 oak self, gaps -0.90 to +0.52 mm; the production audit lists back-to-back warnings for the canonical GLB and five presets.",
+    "success": "Edited fixture, convert --res 2048 --ssaa 2 with the baseline binary: audit errors [] warnings [] on the canonical GLB and on a gltfpack copy made with the web preset flags (14-bit positions); 0 pairs within 2 mm in the locate tool; parity passed true on all 14 views with every view inside +0.016 dE00 p95 of the production report.",
+    "mutation": "The first edit round left the beam ends buried in the side planking and the locate tool immediately reported 3 new pairs at +0.39, -0.47 and +0.69 mm (out/_swarm/geom-pod/07fix1-geo.b2b.json); shortening the beams to hullHalfBeam - 0.1 removed them (07fix2-geo.b2b.json). Reverting the fixture hunk restores the 7 HEAD pairs.",
+    "sha256": "f83c6c2b19e1913e20546e2a291e3d521549f531e80ef336417ab0ea22e49fc5"
+  }
+}

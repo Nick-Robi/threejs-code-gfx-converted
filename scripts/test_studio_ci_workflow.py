@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import subprocess
 import sys
 import unittest
@@ -43,7 +44,7 @@ class StudioCiWorkflowTests(unittest.TestCase):
             "cargo clippy --locked --workspace --lib --bins --no-deps -- -D warnings",
         }
         for suite in (
-            "t2a-export --test skin_binding --test moving_parts",
+            "t2a-runtime --lib pipeline::motion",
             "t2a-export --test skinned_normals",
             "t2a-qa --test view_integrity",
             "t2a-geom --lib skin_binding",
@@ -72,6 +73,13 @@ class StudioCiWorkflowTests(unittest.TestCase):
                     if "if" not in step and not step.get("continue-on-error")
                     for line in step.get("run", "").splitlines()
                 }
+                if name == "translation-tests":
+                    targets = {"skin_binding", "moving_parts", "glb_motion"}
+                    export_runs = [
+                        set(line.split(" --test ")[1:]) for line in commands
+                        if re.fullmatch(r"cargo test --locked -p t2a-export(?: --test [A-Za-z0-9_-]+)+", line)
+                    ]
+                    self.assertTrue(any(targets <= run for run in export_runs), f"Missing exporter suites {sorted(targets)}")
                 required = translation if name == "translation-tests" else validation
                 self.assertFalse(required - commands, f"Missing gates {sorted(required - commands)}")
 

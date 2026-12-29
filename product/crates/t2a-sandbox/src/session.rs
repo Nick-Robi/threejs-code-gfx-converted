@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -19,6 +19,9 @@ use crate::capture::{
 use crate::page::SandboxPage;
 use crate::server_assets::sanitize_user_rel_path;
 
+#[path = "session_motion.rs"]
+mod motion;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SandboxLaunchOptions {
     pub width: u32,
@@ -33,6 +36,7 @@ pub struct SandboxLaunchOptions {
     pub studio_filter_overrides: Option<StudioFilterOverrides>,
     pub allow_unpinned_imports: bool,
     pub extra_files: BTreeMap<String, String>,
+    pub local_assets: Option<PathBuf>,
 }
 
 impl Default for SandboxLaunchOptions {
@@ -50,6 +54,7 @@ impl Default for SandboxLaunchOptions {
             studio_filter_overrides: None,
             allow_unpinned_imports: false,
             extra_files: BTreeMap::new(),
+            local_assets: None,
         }
     }
 }
@@ -186,6 +191,12 @@ impl SandboxSession {
             opts.renderer_mode.unwrap_or(default_mode)
         };
         let page = SandboxPage::boot(opts.width, opts.height, opts.timeout_ms, user_files).await?;
+        if let Some(dir) = &opts.local_assets {
+            if let Err(err) = page.server.set_local_root(dir) {
+                page.close().await;
+                return Err(err);
+            }
+        }
 
         let mount_payload = BridgeMountPayload {
             width: opts.width,

@@ -158,7 +158,7 @@ test("downsampleAlbedoSsaa2 averages covered subpixels linearly without backgrou
     255, 0, 0, 255,   0, 0, 0, 0,
     0, 0, 0, 0,       255, 255, 255, 255,
   ]);
-  const bOut = downsampleAlbedoSsaa2(bSrc, 1, 1, { isFloat: false, flipY: false, useAlpha: true });
+  const bOut = downsampleAlbedoSsaa2(bSrc, 1, 1, { isFloat: false, flipY: false, useAlpha: true, coverageMask: bSrc.map((_, i) => bSrc[i | 3]) });
   assert.deepEqual([...bOut], [255, 188, 188, 255]);
 });
 

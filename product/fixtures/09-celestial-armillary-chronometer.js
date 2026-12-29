@@ -189,9 +189,9 @@ function buildTourbillonVault(mats) {
     const [teeth, pr, th, hr, sp, gx, gy, gz] = gearSpecs[idx];
     const gGeo = G.xform(G.involuteGear(teeth, pr, th, hr, sp), [gx, gy, gz], [Math.PI * 0.5, idx * 0.35, 0]);
     (idx % 3 === 1 ? steel : brass).push(gGeo);
-    steel.push(G.cyl(hr * 0.34, hr * 0.34, 0.35, 20, [gx, 0.795, gz]));
+    steel.push(G.cyl(hr * 0.41, hr * 0.41, 0.35, 20, [gx, 0.795, gz]));
     brass.push(G.cyl(hr * 0.72, hr * 0.80, 0.026, 28, [gx, 0.620, gz]));
-    rubies.push(G.xform(new THREE.OctahedronGeometry(hr * 0.44, 2), [gx, gy + th * 0.85, gz], [0, 0, 0], [1, 0.62, 1]));
+    rubies.push(G.xform(new THREE.OctahedronGeometry(hr * 0.52, 2), [gx, gy + th * 0.85, gz], [0, 0, 0], [1, 0.62, 1]));
   }
   for (let p = 0; p < 6; p += 1) {
     const a = (p / 6) * Math.PI * 2;
@@ -306,8 +306,8 @@ function buildArmillarySphere(mats) {
       G.tube([[0, yOff * 0.35, 0], [px * 0.55, yOff * 0.5 - 0.04, pz * 0.55], [px, yOff, pz]], 28, 0.011, 10, false),
       G.ringBand(oRad, 0.010, 0.009, 80, [0, yOff * 0.2, 0]),
     );
-    planetMeshes.push(G.xform(new THREE.SphereGeometry(pRad, 40, 28), [px, yOff, pz]));
-    if (ringed) ringParts.push(G.ringBand(pRad * 1.62, 0.007, pRad * 0.42, 56, [px, yOff, pz], [0.34, ang, 0.18]));
+    planetMeshes.push(G.xform(new THREE.SphereGeometry(pRad, 40, 28), [px, yOff * 0.92, pz]));
+    if (ringed) ringParts.push(G.ringBand(pRad * 1.62, 0.007, pRad * 0.42, 56, [px, yOff * 0.92, pz], [0.34, ang, 0.18]));
   }
 
   const scope = new THREE.Group();

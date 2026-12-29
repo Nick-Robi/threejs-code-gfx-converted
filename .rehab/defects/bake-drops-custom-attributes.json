@@ -1,0 +1,25 @@
+{
+  "root_cause": "Baking rebuilds each mesh from the conditioned buffers sent back by the Rust side, and that payload only carried position, normal, uv, colour and tangent. Any other geometry attribute a material reads (TSL attribute(), or a custom ShaderMaterial attribute) was missing from the bake mesh, so the shader read zeros and the baked colour was wrong while the live reference was right.",
+  "prevention": "Conditioning now returns, for every output vertex, the index of the source vertex it came from, composed through compaction, crease splitting, welding and atlas seams. The bake gathers all custom attributes through that index and throws if the index is missing. Vertices whose custom values differ carry different classes and are never welded together.",
+  "scope": "Checked every place that builds or remaps bake vertices: conditioner.rs, vertex_weld.rs, uv_atlas.rs, manifold.rs, decode.rs and bridge_helpers.mjs. Manifold clay mode creates new vertices with no source, so it reports no indices and a material with custom attributes fails loudly there instead of baking zeros. No shipped fixture used a custom attribute.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-geom/src/conditioner.rs",
+    "product/crates/t2a-geom/src/vertex_weld.rs",
+    "product/crates/t2a-geom/src/uv_atlas.rs",
+    "product/crates/t2a-geom/src/decode.rs",
+    "product/sandbox-js/src/bridge.mjs",
+    "product/sandbox-js/src/bridge_helpers.mjs",
+    "product/sandbox-js/src/source_attributes.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-runtime/tests/custom_attributes.rs",
+    "command": "cargo test -p t2a-runtime --test custom_attributes",
+    "failure": "FAILED: albedo dE00 mean 60.384 >= threshold 1.500, FLIP mean 0.3211 >= threshold 0.0500.",
+    "success": "test result: ok. 1 passed; 0 failed.",
+    "mutation": "Ran the same test with T2A_SANDBOX_ASSETS_DIR pointing at the previously committed runtime.min.js, which drops custom attributes; it failed as above, and passes with the current bundle.",
+    "sha256": "3eafdca2dc4420008da2df79c47ee897ba1356db8d29e6bc33207532f2113729"
+  }
+}

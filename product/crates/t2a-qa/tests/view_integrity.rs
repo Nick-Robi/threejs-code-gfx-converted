@@ -5,12 +5,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use image::{Rgb, RgbImage, Rgba, RgbaImage};
 use t2a_qa::{
     compute_albedo_delta_e00, compute_silhouette_iou_masks, compute_world_normal_error,
-    evaluate_parity_directories, evaluate_parity_directories_with_options, percentile_f64,
-    view_passes_thresholds, ParityEvalOptions, DEFAULT_PPD,
+    evaluate_parity_directories, evaluate_parity_directories_with_options,
+    evaluate_parity_document, percentile_f64, read_parity_document, view_passes_thresholds,
+    ParityEvalOptions, DEFAULT_PPD,
 };
 use t2a_types::{
-    ParityCameraViewKind as Camera, ParityComparisonMode as Mode, ParityReport, ParityThresholds,
-    T2aResult,
+    ParityCameraViewKind as Camera, ParityComparisonMode as Mode, ParityFailedView,
+    ParityGateProfile as Profile, ParityReport, ParityReportDocument, ParityThresholds,
+    ParityViewCheck, ParityViewFailure, T2aResult,
 };
 
 struct Captures(PathBuf);
@@ -52,6 +54,22 @@ impl Captures {
             &ParityThresholds::for_mode(mode),
             mode,
         )
+    }
+
+    fn document(&self, profile: Profile) -> ParityReportDocument {
+        let options = ParityEvalOptions {
+            gate_profile: Some(profile),
+            ..Default::default()
+        };
+        evaluate_parity_document(
+            &self.0.join("reference"),
+            &self.0.join("candidate"),
+            &self.0.join("out"),
+            &profile.thresholds(),
+            Mode::SameRenderer,
+            &options,
+        )
+        .unwrap()
     }
 
     fn invalid(&self) -> String {
@@ -153,6 +171,48 @@ fn one_corrupt_view_fails_even_when_the_mean_passes() {
     );
     let cross = captures.compare(Mode::CrossEngine).unwrap();
     assert!(cross.passed, "{:?}", cross.failed_reasons);
+}
+
+#[test]
+fn the_report_lists_each_failed_view_with_metric_value_and_limit() {
+    let captures = Captures::new();
+    let mut alpha = RgbImage::from_pixel(8, 8, Rgb([255; 3]));
+    alpha.put_pixel(0, 0, Rgb([0; 3]));
+    alpha
+        .save(captures.file("candidate", "alpha", Camera::Persp225))
+        .unwrap();
+    let strict = captures.document(Profile::SameRenderer);
+    let expected = vec![ParityFailedView {
+        view: Camera::Persp225,
+        failures: vec![ParityViewFailure {
+            check: ParityViewCheck::SilhouetteIou,
+            value: 63.0 / 64.0,
+            limit: 0.99,
+        }],
+    }];
+    assert!(strict.report.aggregate.silhouette_iou_mean >= 0.99);
+    assert!(!strict.report.passed);
+    assert_eq!(strict.failed_views, expected);
+    assert_eq!(
+        strict.report.failed_reasons,
+        ["view_11 (persp-225) failed silhouette IoU 0.9844 (limit 0.9900)"]
+    );
+    let saved = read_parity_document(&captures.0.join("out/parity-report.json")).unwrap();
+    assert_eq!(saved.failed_views, expected);
+    assert_eq!(saved.report.failed_reasons, strict.report.failed_reasons);
+    assert!(!saved.report.passed);
+    let raw: serde_json::Value =
+        serde_json::from_slice(&fs::read(captures.0.join("out/parity-report.json")).unwrap())
+            .unwrap();
+    assert_eq!(raw["gateProfile"], "same-renderer");
+    assert_eq!(raw["failedViews"][0]["view"], "persp-225");
+    assert_eq!(raw["failedViews"][0]["failures"][0]["check"], "silhouette-iou");
+
+    let lod = captures.document(Profile::Lod1);
+    assert!(lod.report.passed, "{:?}", lod.report.failed_reasons);
+    assert!(lod.failed_views.is_empty());
+    assert_eq!(lod.gate_profile, Profile::Lod1);
+    assert_eq!(lod.report.thresholds.silhouette_iou_min, 0.97);
 }
 
 #[test]

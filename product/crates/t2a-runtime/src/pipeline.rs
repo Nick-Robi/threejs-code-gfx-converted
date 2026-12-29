@@ -3,9 +3,7 @@ use std::time::Instant;
 
 use chrono::{SecondsFormat, Utc};
 use t2a_export::{build_headless_recipe, RecipeBuildInput};
-use t2a_geom::{
-    condition_raw_scene_with_material_resolutions, normalize_bounds, ConditionedGeometryOutput,
-};
+use t2a_geom::{normalize_bounds, ConditionedGeometryOutput};
 use t2a_ir::{
     analyze_code_capabilities, default_parity_thresholds, derive_asset_id,
     derive_asset_name_from_file, sanitize_entry_rel_path, validate_asset_ir,
@@ -22,10 +20,11 @@ use t2a_types::{
 };
 use tokio::sync::broadcast;
 
-use crate::material_budget::compute_per_material_resolutions;
+#[path = "pipeline_motion.rs"]
+mod motion;
 use crate::pipeline_bake::{run_streaming_hybrid_bake, BakeStageContext, StreamingBakeOutput};
 use crate::pipeline_export::{
-    finalize_recipe_manifest_and_zip, run_canonical_and_engine_exports, ExportStageInput,
+    export_with_motion, finalize_recipe_manifest_and_zip, ExportStageInput,
 };
 pub use crate::pipeline_types::{CancelToken, PipelineRunRequest, PipelineRunResult};
 use crate::pipeline_types::{ensure_not_cancelled, EventEmitter};
@@ -91,6 +90,7 @@ pub async fn run_conversion_pipeline(
         seed: req.options.seed,
         studio_filter_overrides: req.options.studio_filter_overrides.clone(),
         extra_files: req.extra_files.clone(),
+        local_assets: req.local_assets.clone(),
         timeout_ms: 90_000,
         ..SandboxLaunchOptions::default()
     };
@@ -113,7 +113,7 @@ pub async fn run_conversion_pipeline(
     let _ = session.dispose_bake_groups().await;
     let _ = session.close().await;
 
-    let (conditioned, bake_out, candidate_framing_bounds) = sandbox_outcome?;
+    let (conditioned, bake_out, candidate_framing_bounds, clip) = sandbox_outcome?;
 
     ensure_not_cancelled(cancel, "export")?;
     emitter.emit(
@@ -155,7 +155,7 @@ pub async fn run_conversion_pipeline(
         let name = asset_name.clone();
         let enable_blender = req.enable_blender;
         tokio::task::spawn_blocking(move || {
-            run_canonical_and_engine_exports(&ExportStageInput {
+            let input = ExportStageInput {
                 asset_name: &name,
                 output_dir: &out_dir,
                 options: &opts,
@@ -163,7 +163,8 @@ pub async fn run_conversion_pipeline(
                 materials: &mats,
                 asset_ir: &ir,
                 enable_blender,
-            })
+            };
+            export_with_motion(&input, clip.as_ref())
         })
         .await
         .map_err(|err| T2aError::Export(format!("export stage panicked: {err}")))??
@@ -273,6 +274,8 @@ pub async fn run_conversion_pipeline(
         format!("Conversion completed in {:.1}s", duration_ms / 1000.0),
     );
 
+    let mut export_out = export_out;
+    export_out.warnings.extend(asset_ir.material_bake.user_warnings());
     Ok(PipelineRunResult {
         job_id: req.job_id,
         asset_ir,
@@ -300,7 +303,7 @@ async fn run_sandbox_stages(
     renderer_mode: RendererMode,
     ref_dir: &Path,
     emitter: &EventEmitter,
-) -> T2aResult<(ConditionedGeometryOutput, StreamingBakeOutput, Option<Box3Bounds>)> {
+) -> T2aResult<(ConditionedGeometryOutput, StreamingBakeOutput, Option<Box3Bounds>, Option<t2a_types::MotionClip>)> {
     let cancel = req.cancel_token.as_ref();
     let ref_bounds = if req.options.run_parity_qa {
         ensure_not_cancelled(cancel, "ref-capture")?;
@@ -340,15 +343,8 @@ async fn run_sandbox_stages(
         "Conditioning clay topology, dual-UV atlas, MikkTSpace tangents, and 3-tier SkeletonIR",
     );
 
-    let opts_clone = req.options.clone();
-    let (conditioned, per_material_resolutions) = tokio::task::spawn_blocking(move || {
-        let budgets = compute_per_material_resolutions(&raw_scene, &opts_clone);
-        let cond =
-            condition_raw_scene_with_material_resolutions(&raw_scene, &opts_clone, &budgets)?;
-        Ok::<_, T2aError>((cond, budgets))
-    })
-    .await
-    .map_err(|err| T2aError::Geometry(format!("geometry conditioning panicked: {err}")))??;
+    let motion::PreparedScene { mut conditioned, per_material_resolutions, recording } =
+        motion::condition(raw_scene, req.options.clone(), session.motion_info().await?).await?;
 
     let candidate_framing_bounds =
         ref_bounds.map(|b| normalize_bounds(&b, &conditioned.pivot_normalization));
@@ -390,5 +386,9 @@ async fn run_sandbox_stages(
     })
     .await?;
 
-    Ok((conditioned, bake_out, candidate_framing_bounds))
+    let clip = match recording {
+        Some((info, source)) => motion::capture(session, info, &mut conditioned, &source, emitter, cancel).await?,
+        None => None,
+    };
+    Ok((conditioned, bake_out, candidate_framing_bounds, clip))
 }

@@ -1,0 +1,20 @@
+{
+  "root_cause": "The workflow test compared the exporter command against a fixed two-suite string. Adding glb_motion made the valid command fail and the test did not require the runtime motion suite.",
+  "prevention": "Require all three targets in one unconditional locked exporter run. Accept additional named test targets only. Require a separate locked pipeline::motion command and retain the checks for all other suites.",
+  "scope": "Searched scripts and .github workflows for the exact skin_binding and moving_parts command and pipeline::motion coverage. One translation job had a stale assertion. Both validation jobs run the workflow test.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    ".github/workflows/studio-ci.yml",
+    "scripts/test_studio_ci_workflow.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_studio_ci_workflow.py",
+    "command": "python -IB -m unittest discover -s scripts -p \"test_studio_ci_workflow.py\" -v",
+    "failure": "The translation-tests subtest reported the two-suite exporter command as missing. The full governance run had one failure in 70 tests.",
+    "success": "Both workflow tests passed against the merged CI file. The check also accepted another named test target in the same run.",
+    "mutation": "In-memory removal of skin_binding, moving_parts, glb_motion or pipeline::motion individually failed the workflow test. Appending --no-run or a shell fallback to the exporter command also failed. The original workflow passed.",
+    "sha256": "b58e36970f1a10b03c9741148650c2ea6f61df009a79a49dab34a76c1c18b690"
+  }
+}

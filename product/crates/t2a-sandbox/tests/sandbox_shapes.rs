@@ -124,6 +124,7 @@ async fn live_binary_upload_512_stylized_orb_survives_cdp_fetch_surrogates() {
 
     let payload = PrepareBakeGroupsPayload {
         submeshes: vec![SerializedBakeSubmesh {
+            source_vertices_b64: None,
             id: part.id.clone(),
             name: part.name.clone(),
             source_node_id: part.source_node_id.clone(),

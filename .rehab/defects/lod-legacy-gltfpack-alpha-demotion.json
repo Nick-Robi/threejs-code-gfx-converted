@@ -1,0 +1,20 @@
+{
+  "root_cause": "gltfpack 1.3 rewrites alphaMode BLEND or MASK to OPAQUE when it finds no alpha information (no base colour texture, or one without an alpha channel). run_gltfpack_preset already restores the source alpha semantics afterwards, but run_gltfpack_lod in gltfpack_exec.rs passed whole materials through gltfpack without that restore, so a factor-only BLEND material left the function with no alphaMode.",
+  "prevention": "run_gltfpack_lod now calls restore_material_alpha_semantics on its output, the same guard the presets use. The production LOD path cannot hit the fault by construction: generate_lod_chain feeds gltfpack a synthetic geometry-only GLB and writes the level from the untouched source JSON, which lod_chain_reduces_a_small_asset_and_keeps_material_fidelity proves on a solid-alpha BLEND transmission material by comparing the whole material object. legacy_gltfpack_lod_keeps_blend_without_an_alpha_channel covers run_gltfpack_lod itself.",
+  "scope": "Searched product/crates for Command::new on the gltfpack binary: run_gltfpack_preset (guarded), run_gltfpack_lod (unguarded, fixed here) and run_gltfpack_simplifier in lod_chain.rs (materials never read from its output, so no restore applies). run_gltfpack_lod has no remaining caller in the workspace.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/gltfpack_exec.rs",
+    "product/crates/t2a-export/src/lod_chain.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/lod_chain.rs",
+    "command": "cargo test -p t2a-export --test lod_chain -- --test-threads=1",
+    "failure": "Before the restore call: legacy_gltfpack_lod_keeps_blend_without_an_alpha_channel failed with left Null right \"BLEND\"; the output material was {\"doubleSided\":true,\"name\":\"clear_glass\"} (exit 101).",
+    "success": "6 passed, 0 failed (exit 0); the legacy output and both chain levels keep alphaMode BLEND.",
+    "mutation": "Deleting the restore_material_alpha_semantics call from run_gltfpack_lod makes legacy_gltfpack_lod_keeps_blend_without_an_alpha_channel fail with left Null right \"BLEND\" (exit 101, 5 of 6 then passing). Restored: all pass.",
+    "sha256": "79728400597b5385dc8c1eaa3324f2e6b98594857c3f3344c45768f744d1f045"
+  }
+}

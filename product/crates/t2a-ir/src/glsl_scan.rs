@@ -79,7 +79,7 @@ pub fn build_unbakeable_diagnostic(
         UnbakeableTermKind::TimeVarying => (
             "T2A_UNBAKEABLE_TIME_VARYING",
             ShaderDiagnosticSeverity::Warning,
-            "Time-varying animation term detected; static asset conversion freezes shader and scene state at freezeTimeSec.",
+            "Time-varying shading is baked at freezeTimeSec. Geometry animation is sampled separately for supported scenes.",
             "Set ConversionOptions.freezeTimeSec to the desired hero frame or export animated shaders as engine-native materials.",
         ),
         UnbakeableTermKind::CustomShaderUnlit => (

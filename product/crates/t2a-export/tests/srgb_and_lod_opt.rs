@@ -41,6 +41,7 @@ fn build_gltfpack_lod_args_matches_engine_preset_flags() {
             "0.020",
             "-slb",
             "-sv",
+            "-kv",
             "-kn",
             "-km",
             "-ke"

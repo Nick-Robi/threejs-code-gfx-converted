@@ -1,0 +1,24 @@
+{
+  "root_cause": "patchCustomShaderMaterial placed the virtual bake camera exactly on the surface normal, so a shader computing dot(N, viewDir) got 1 plus or minus float32 rounding. Where the rounding went above 1, pow(1.0 - dot, p) with a non-integer p took a negative base, which is undefined in GLSL and returned NaN, and the texel was written black. In the 04 base colour texture 10.4 percent of covered texels were isolated black speckles (rings around mesh vertices, stripes on the pedestal), which darkened every view of the candidate.",
+  "prevention": "The base bake now uses viewProbeVector() from view_rim_fit.mjs, which tilts the view to N.V = VIEW_RIM_BASE_NV = 0.99999: fifty times the float32 rounding error below 1, and small enough that a Fresnel term contributes at most 1e-5^power to the base. The fit subtracts the same offset through probeFalloff, so recovered rim parameters are unchanged. bake_webgl2.mjs, bake_webgl2_shaders.mjs and view_rim_probe.mjs all take the base direction from that one function.",
+  "scope": "Searched product/sandbox-js/src for every substituted or synthesised view vector in a bake: the virtCamFrag and virtCamVert expressions in bake_webgl2_shaders.mjs and the probe uniform defaults in bake_webgl2.mjs and view_rim_probe.mjs. One root instance (the on-normal default), fixed at all three call sites. bake_webgpu.mjs uses a real fixed camera and has no on-normal substitution.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/view_rim_fit.mjs",
+    "product/sandbox-js/src/view_rim_probe.mjs",
+    "product/sandbox-js/src/bake_webgl2.mjs",
+    "product/sandbox-js/src/bake_webgl2_shaders.mjs",
+    "product/sandbox-js/tests/view_rim.test.mjs",
+    "product/assets/sandbox/runtime.min.js"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/view_rim.test.mjs",
+    "command": "node --test product/sandbox-js/tests/view_rim.test.mjs",
+    "failure": "With the rim already reconstructed, 04 still failed all 14 views on albedo dE00 (mean 4.82, p95 15.22); mat_000_unlit.png held 23.1 percent pure black texels and 10.4 percent isolated dark texels, identical to the baseline bake.",
+    "success": "Exit 0 (13/13). After the fix the same texture holds 0.0 percent black and 0.04 percent isolated dark texels, and 04 passes all 14 views (dE00 mean 0.617, p95 2.452).",
+    "mutation": "Setting VIEW_RIM_BASE_NV back to 1 failed the float32 facing-view test: the simulated shader arithmetic then yields N.V above 1 for some normals. Reverting restored a full pass.",
+    "sha256": "4d43ac8823f96a132154bfaf21ef09512227e0b2980e1d1b4b39a1cee555cf99"
+  }
+}

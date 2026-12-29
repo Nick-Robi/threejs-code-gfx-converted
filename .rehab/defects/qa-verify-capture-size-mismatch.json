@@ -1,0 +1,27 @@
+{
+  "root_cause": "Parity was measured at a 512 px capture, the convert default, and nothing tied a verify run's capture size to the size of the reference views it compares with. verify-glb took its size from qa-framing.json or from --capture-res without checking the reference images, so a differing size was only discovered after the whole candidate capture as 'dimension mismatch across passes' for each view, and the production matrix did not state a capture size at all. At 512 px, features of about 0.74 px alias at one sample per pixel, which is why fixtures 09 and 12 failed ortho-bottom on unmodified geometry (measured by geom-pod).",
+  "prevention": "t2a_qa::require_reference_capture_size reads the size of the first reference view and verify_glb_with_profile calls it before any capture, so a differing size fails immediately with both sizes and the reference directory in the message. product/fixtures/production_manifest.json records captureRes 1024; scripts/production_matrix.py refuses a manifest without a valid captureRes and passes --capture-res to convert and to every verify step, so the size is part of each step stamp and a changed size makes the step stale. The summary records captureRes and reports any export or verify stamp that was captured at another size. No threshold changed.",
+  "scope": "Checked both capture paths: convert (commands.rs passes --capture-res into the pipeline, which scales FLIP pixels-per-degree with it) and verify-glb (verify_glb.rs scales the same way), so a 1024 capture is measured consistently in both. Searched product/crates for other callers that compare against a reference directory: verify_glb_against_reference (MCP) goes through the same function and gets the same check.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-qa/src/reference_size.rs",
+    "product/crates/t2a-qa/src/lib.rs",
+    "product/crates/t2a-qa/tests/reference_size.rs",
+    "product/crates/t2a-runtime/src/verify_glb.rs",
+    "product/crates/t2a-runtime/src/verify_glb_tests.rs",
+    "product/fixtures/production_manifest.json",
+    "scripts/production_matrix.py",
+    "scripts/production_matrix_report.py",
+    "scripts/test_production_matrix.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-qa/tests/reference_size.rs",
+    "command": "cargo test -p t2a-qa --test reference_size -- --test-threads=1 && cargo test -p t2a-runtime --lib verify_glb -- --test-threads=1",
+    "failure": "Before the change the matrix convert and verify commands carried no --capture-res, so every report under out/production was measured at 512 px, and a verify run at another size only failed after the full 14-view capture with one 'dimension mismatch across passes' line per view.",
+    "success": "reference_size: 3 passed; t2a-runtime verify_glb: 2 passed; matrix tests: Ran 17, OK. Real verify-glb with --capture-res 1024 against a 512 px reference exits 1 before capturing with 'capture size 1024x1024 does not match the 512x512 reference views'. Real matrix run on fixtures 01 and 02: all 40 steps reran because the stamped commands changed, qa-framing.json records 1024x1024, every verify stamp carries --capture-res 1024, and canonical, six presets and both LODs of 02 report 0 failed views at 1024 px.",
+    "mutation": "Each fault fails its test and was reverted (file digests compared before and after): discarding the result of require_reference_capture_size in verify_glb.rs fails a_capture_size_that_differs_from_the_reference_is_rejected_before_capturing; comparing width only fails a_differing_capture_size_names_both_sizes_and_the_reference_directory; dropping --capture-res from the matrix verify command fails the plan test and four others; ignoring a stale capture stamp fails test_any_failed_view_report_audit_or_export_fails_the_matrix.",
+    "sha256": "6af3130f6919c1ac25ff6140b778b9a056abfd5b4fc91d1423defd7edf975e38"
+  }
+}

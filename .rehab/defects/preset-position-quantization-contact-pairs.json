@@ -1,0 +1,19 @@
+{
+  "root_cause": "The Unity and Web presets let gltfpack snap positions to its default 14-bit grid (0.16 mm on a 2.6 unit asset). The canonical meshes contain thin layers resting less than 1 mm above another surface whose facing triangles are almost antiparallel (dot -0.9982, 0.77 to 0.96 mm apart on asset 10). Grid snapping rotates the face normals of millimetre-sized triangles enough to cross the Blender audit's 0.999 antiparallel gate, so the audit reported back-to-back pairs (09: 9, 10: 1) that the canonical does not have. A finer grid does not help: '-vp 16' produced 14 and 2 pairs and '-vpf' still snaps to the grid.",
+  "prevention": "Unity and Web presets now pass '-noq' like Godot, UE5, Roblox and R3F, so every gltfpack preset keeps canonical positions, normals and UVs bit-exact, and validate_gltfpack_args requires '-noq' for all six gltfpack targets. tests/preset_lossless_color_and_positions.rs asserts '-noq' and the absence of '-vp'/'-vt' for every target and checks on real gltfpack output that Unity positions equal the canonical set bit-for-bit and that Unity and Web keep float POSITION accessors with unchanged bounds and no KHR_mesh_quantization.",
+  "scope": "Audited 14-bit, 16-bit, float-grid and unquantized variants of the 09 and 10 unity and web GLBs with product/workers/blender/asset_audit.py and probed the flagged mesh pairs with out/_swarm/export-presets/pair_probe.py; only unquantized output reproduces the canonical's 0 warnings. Searched build_gltfpack_args and build_gltfpack_lod_args for quantization flags: Unity and Web were the only quantized presets (LOD args already use -noq). product/crates/t2a-ir/src/profiles.rs still declares requires_unquantized_positions false for Web and tests/export_pipeline.rs pins '-vt 16'; both were reported to the lead.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-export/src/gltfpack.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/preset_lossless_color_and_positions.rs",
+    "command": "cargo test -p t2a-export --test preset_lossless_color_and_positions -- --test-threads=1",
+    "failure": "every_gltfpack_preset_disables_quantization and unity_and_web_presets_keep_canonical_positions_bit_exact FAILED (2 passed; 2 failed, exit 101) once Unity and Web were back on '-vt 16' quantized output.",
+    "success": "test result: ok. 4 passed; 0 failed; Blender audit of the regenerated 09 and 10 unity and web GLBs reports pass true with 0 errors and 0 warnings.",
+    "mutation": "Replaced '-noq' with '-vt 16' in the Unity and Web argument lists and dropped both targets from the '-noq' validation, ran the command and observed exit 101 with the two position tests failing, restored the file byte-for-byte and reran to 4 passed. Evidence in out/_swarm/export-presets/mutation-job3.log.",
+    "sha256": "f2976ef8573bd19e72a730d4b4be444c65f4e037d95be87540d5ce5ca27dd020"
+  }
+}

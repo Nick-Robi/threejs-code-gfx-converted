@@ -1,4 +1,5 @@
 import { THREE } from "./vendor_refs.mjs";
+import { viewProbeVector } from "./view_rim_fit.mjs";
 
 const VERT_HEADER = `
 attribute vec2 aBakeUv;
@@ -205,7 +206,15 @@ function insertAfterVersion(src, header) {
   return m ? m[1] + header + src.slice(m[1].length) : header + src;
 }
 
-function patchCustomShaderMaterial(cloned, orig, scaleBiasUniform) {
+const VIEW_PROBE_GLSL = `
+uniform vec3 uT2aViewProbe;
+vec3 t2aProbeView(vec3 n) {
+  vec3 t = normalize(cross(abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), n));
+  return n * uT2aViewProbe.x + (t * cos(uT2aViewProbe.z) + cross(n, t) * sin(uT2aViewProbe.z)) * uT2aViewProbe.y;
+}
+`;
+
+function patchCustomShaderMaterial(cloned, orig, scaleBiasUniform, viewProbeUniform) {
   const isGlsl3 = orig.isRawShaderMaterial === true && cloned.glslVersion === THREE.GLSL3;
   const attrDecl = (isGlsl3 ? "in vec2 aBakeUv;\n" : "attribute vec2 aBakeUv;\n") + "uniform vec4 uT2aUvScaleBias;\n";
   let vs = cloned.vertexShader;
@@ -218,11 +227,14 @@ function patchCustomShaderMaterial(cloned, orig, scaleBiasUniform) {
   if (usesCamPos) {
     const vOut = isGlsl3 ? "out vec3 vT2aBakeWorldPos;\nout vec3 vT2aBakeWorldNormal;\n" : "varying vec3 vT2aBakeWorldPos;\nvarying vec3 vT2aBakeWorldNormal;\n";
     const fIn = isGlsl3 ? "in vec3 vT2aBakeWorldPos;\nin vec3 vT2aBakeWorldNormal;\n" : "varying vec3 vT2aBakeWorldPos;\nvarying vec3 vT2aBakeWorldNormal;\n";
-    vs = insertAfterVersion(vs, vOut);
-    fs = insertAfterVersion(fs, fIn);
+    // WHY(invariant): `uT2aViewProbe` defaults to `viewProbeVector()`, a camera on the normal, so the base bake holds no rim.
+    vs = insertAfterVersion(vs, vOut + VIEW_PROBE_GLSL);
+    fs = insertAfterVersion(fs, fIn + VIEW_PROBE_GLSL);
+    cloned.uniforms.uT2aViewProbe = viewProbeUniform;
+    cloned.userData.t2aViewProbeSteerable = true;
     extraVert = `vT2aBakeWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;\nvT2aBakeWorldNormal = mat3(modelMatrix) * normal;`;
-    const virtCamFrag = "(vT2aBakeWorldPos + (length(vT2aBakeWorldNormal) > 1e-5 ? normalize(vT2aBakeWorldNormal) : vec3(0.0, 0.0, 1.0)) * 3.0)";
-    const virtCamVert = "((modelMatrix * vec4(position, 1.0)).xyz + normalize(mat3(modelMatrix) * normal + vec3(0.0, 0.0, 1e-5)) * 3.0)";
+    const virtCamFrag = "(vT2aBakeWorldPos + t2aProbeView(length(vT2aBakeWorldNormal) > 1e-5 ? normalize(vT2aBakeWorldNormal) : vec3(0.0, 0.0, 1.0)) * 3.0)";
+    const virtCamVert = "((modelMatrix * vec4(position, 1.0)).xyz + t2aProbeView(normalize(mat3(modelMatrix) * normal + vec3(0.0, 0.0, 1e-5))) * 3.0)";
     fs = fs.replace(/\bcameraPosition\b/g, virtCamFrag);
     vs = vs.replace(/\bcameraPosition\b/g, virtCamVert);
   }
@@ -274,14 +286,14 @@ vec4 t2aCovVal = vec4(1.0, 1.0, 1.0, 1.0);
 ${outBlock}`;
 }
 
-export function createPatchedBakeMaterial(orig, cat, useMrt, chanUniform, scaleBiasUniform = { value: new THREE.Vector4(2, 2, -1, -1) }) {
+export function createPatchedBakeMaterial(orig, cat, useMrt, chanUniform, scaleBiasUniform = { value: new THREE.Vector4(2, 2, -1, -1) }, viewProbeUniform = { value: new THREE.Vector3().fromArray(viewProbeVector()) }) {
   const mat = orig.clone();
   const origObc = orig.onBeforeCompile;
   const cacheKey = orig.customProgramCacheKey?.() ?? orig.type;
   mat.side = THREE.DoubleSide; mat.depthTest = false; mat.depthWrite = false;
   mat.transparent = false; mat.blending = THREE.NoBlending; mat.alphaTest = 0;
   if (cat === "custom-shader") {
-    patchCustomShaderMaterial(mat, orig, scaleBiasUniform);
+    patchCustomShaderMaterial(mat, orig, scaleBiasUniform, viewProbeUniform);
     return mat;
   }
   mat.customProgramCacheKey = () => `t2a-uvbake-${cat}-${useMrt ? "mrt5" : "mp"}-${cacheKey}`;

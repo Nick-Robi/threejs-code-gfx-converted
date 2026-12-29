@@ -20,6 +20,7 @@ fn condition_single_part_welds_non_indexed_smooth_soup_preserving_creases_and_uv
         0.0, 0.5, 1.0, 0.5, 1.0, 1.0,
     ];
     let part = RawScenePart {
+        vertex_class_b64: None,
         id: "weld_seam_test".to_string(),
         name: "weld_seam_test".to_string(),
         source_node_id: "node_weld".to_string(),
@@ -71,6 +72,7 @@ fn overlapping_overhang_chart_splits_to_zero_2d_uv_overlap() {
         0.0, 0.96, 0.28, 0.0, 0.96, 0.28, 0.0, 0.96, 0.28,
     ];
     let raw = RawScenePart {
+        vertex_class_b64: None,
         id: "overhang".to_string(),
         name: "overhang".to_string(),
         source_node_id: "node_overhang".to_string(),

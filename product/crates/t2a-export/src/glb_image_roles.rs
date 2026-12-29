@@ -134,6 +134,15 @@ fn tri_area_3d(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> f64 {
     0.5 * (cx * cx + cy * cy + cz * cz).sqrt()
 }
 
+pub(crate) fn mesh_primitives(root: &Value) -> impl Iterator<Item = &Value> {
+    root.get("meshes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|mesh| mesh.get("primitives").and_then(Value::as_array))
+        .flatten()
+}
+
 fn compute_material_area_shares(root: &Value, old_bin: &[u8]) -> Vec<f64> {
     let mat_count = root
         .get("materials")
@@ -144,66 +153,54 @@ fn compute_material_area_shares(root: &Value, old_bin: &[u8]) -> Vec<f64> {
     }
     let mut areas = vec![0.0f64; mat_count];
     let mut total_area = 0.0f64;
-    let meshes = root
-        .get("meshes")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    for mesh in meshes {
-        let prims = mesh
-            .get("primitives")
-            .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        for prim in prims {
-            let Some(mat_idx) = prim
-                .get("material")
-                .and_then(Value::as_u64)
-                .map(|m| m as usize)
-                .filter(|&m| m < mat_count)
-            else {
+    for prim in mesh_primitives(root) {
+        let Some(mat_idx) = prim
+            .get("material")
+            .and_then(Value::as_u64)
+            .map(|m| m as usize)
+            .filter(|&m| m < mat_count)
+        else {
+            continue;
+        };
+        let Some(pos_acc) = prim
+            .get("attributes")
+            .and_then(|a| a.get("POSITION"))
+            .and_then(Value::as_u64)
+            .map(|v| v as usize)
+        else {
+            continue;
+        };
+        let Some(positions) = read_accessor_positions(root, old_bin, pos_acc) else {
+            continue;
+        };
+        let prim_area = if let Some(idx_acc) = prim
+            .get("indices")
+            .and_then(Value::as_u64)
+            .map(|v| v as usize)
+        {
+            let Some(indices) = read_accessor_indices(root, old_bin, idx_acc) else {
                 continue;
             };
-            let Some(pos_acc) = prim
-                .get("attributes")
-                .and_then(|a| a.get("POSITION"))
-                .and_then(Value::as_u64)
-                .map(|v| v as usize)
-            else {
-                continue;
-            };
-            let Some(positions) = read_accessor_positions(root, old_bin, pos_acc) else {
-                continue;
-            };
-            let prim_area = if let Some(idx_acc) = prim
-                .get("indices")
-                .and_then(Value::as_u64)
-                .map(|v| v as usize)
-            {
-                let Some(indices) = read_accessor_indices(root, old_bin, idx_acc) else {
-                    continue;
-                };
-                let mut sum = 0.0f64;
-                for tri in indices.as_chunks::<3>().0 {
-                    if let (Some(&a), Some(&b), Some(&c)) = (
-                        positions.get(tri[0]),
-                        positions.get(tri[1]),
-                        positions.get(tri[2]),
-                    ) {
-                        sum += tri_area_3d(a, b, c);
-                    }
+            let mut sum = 0.0f64;
+            for tri in indices.as_chunks::<3>().0 {
+                if let (Some(&a), Some(&b), Some(&c)) = (
+                    positions.get(tri[0]),
+                    positions.get(tri[1]),
+                    positions.get(tri[2]),
+                ) {
+                    sum += tri_area_3d(a, b, c);
                 }
-                sum
-            } else {
-                let mut sum = 0.0f64;
-                for tri in positions.as_chunks::<3>().0 {
-                    sum += tri_area_3d(tri[0], tri[1], tri[2]);
-                }
-                sum
-            };
-            areas[mat_idx] += prim_area;
-            total_area += prim_area;
-        }
+            }
+            sum
+        } else {
+            let mut sum = 0.0f64;
+            for tri in positions.as_chunks::<3>().0 {
+                sum += tri_area_3d(tri[0], tri[1], tri[2]);
+            }
+            sum
+        };
+        areas[mat_idx] += prim_area;
+        total_area += prim_area;
     }
     if total_area <= 1.0e-12 {
         return vec![1.0; mat_count];

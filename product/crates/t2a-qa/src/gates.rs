@@ -1,6 +1,6 @@
 use t2a_types::{
-    ParityAggregateMetrics, ParityCameraViewKind, ParityThresholds, ParityViewMetrics, T2aError,
-    T2aResult,
+    ParityAggregateMetrics, ParityCameraViewKind, ParityFailedView, ParityThresholds,
+    ParityViewCheck, ParityViewFailure, ParityViewMetrics, T2aError, T2aResult,
 };
 
 use crate::contact_sheet::view_kind_label;
@@ -43,37 +43,82 @@ fn valid_metrics(v: &ParityViewMetrics) -> bool {
         && (0.0..=180.0).contains(&v.world_normal_error_p95_deg)
 }
 
-fn failed_view_metrics(
-    v: &ParityViewMetrics,
-    t: &ParityThresholds,
-) -> impl Iterator<Item = &'static str> {
+pub fn view_failures(v: &ParityViewMetrics, t: &ParityThresholds) -> Vec<ParityViewFailure> {
+    use ParityViewCheck as Check;
+    let below = |check, value: f64, limit: f64| (check, value, limit, value < limit);
+    let at_least = |check, value: f64, limit: f64| (check, value, limit, value >= limit);
     [
-        ("FLIP mean", v.flip_mean < t.flip_mean_max),
-        ("silhouette IoU", v.silhouette_iou >= t.silhouette_iou_min),
-        (
-            "albedo dE00 mean",
-            v.albedo_delta_e00_mean < t.albedo_delta_e00_mean_max,
+        below(Check::FlipMean, v.flip_mean, t.flip_mean_max),
+        at_least(Check::SilhouetteIou, v.silhouette_iou, t.silhouette_iou_min),
+        below(
+            Check::AlbedoDeltaE00Mean,
+            v.albedo_delta_e00_mean,
+            t.albedo_delta_e00_mean_max,
         ),
-        (
-            "albedo dE00 p95",
-            v.albedo_delta_e00_p95 < t.albedo_delta_e00_p95_max,
+        below(
+            Check::AlbedoDeltaE00P95,
+            v.albedo_delta_e00_p95,
+            t.albedo_delta_e00_p95_max,
         ),
-        ("SSIM", v.ssim >= t.ssim_min),
-        (
-            "world normal error mean",
-            v.world_normal_error_mean_deg < t.world_normal_error_mean_deg_max,
+        at_least(Check::Ssim, v.ssim, t.ssim_min),
+        below(
+            Check::WorldNormalErrorMean,
+            v.world_normal_error_mean_deg,
+            t.world_normal_error_mean_deg_max,
         ),
-        (
-            "world normal error p95",
-            v.world_normal_error_p95_deg < t.world_normal_error_p95_deg_max,
+        below(
+            Check::WorldNormalErrorP95,
+            v.world_normal_error_p95_deg,
+            t.world_normal_error_p95_deg_max,
         ),
     ]
     .into_iter()
-    .filter_map(|(name, passed)| (!passed).then_some(name))
+    .filter(|&(_, _, _, passed)| !passed)
+    .map(|(check, value, limit, _)| ParityViewFailure {
+        check,
+        value,
+        limit,
+    })
+    .collect()
 }
 
 pub fn view_passes_thresholds(v: &ParityViewMetrics, t: &ParityThresholds) -> bool {
-    valid_thresholds(t) && valid_metrics(v) && failed_view_metrics(v, t).next().is_none()
+    valid_thresholds(t) && valid_metrics(v) && view_failures(v, t).is_empty()
+}
+
+pub fn describe_failed_view(failed: &ParityFailedView) -> String {
+    let parts: Vec<String> = failed
+        .failures
+        .iter()
+        .map(|f| format!("{} {:.4} (limit {:.4})", f.check.label(), f.value, f.limit))
+        .collect();
+    format!("{} failed {}", camera_id(failed.view), parts.join(", "))
+}
+
+fn failed_views(t: &ParityThresholds, views: &[ViewGateSummary<'_>]) -> Vec<ParityFailedView> {
+    views
+        .iter()
+        .filter_map(|e| {
+            let mut failures = view_failures(e.metrics, t);
+            if e.green_check.inverted_green_detected {
+                failures.push(ParityViewFailure {
+                    check: ParityViewCheck::NormalGreenChannel,
+                    value: e.green_check.mean_deg,
+                    limit: e.green_check.mean_deg_flipped,
+                });
+            }
+            (!failures.is_empty()).then_some(ParityFailedView {
+                view: e.metrics.view,
+                failures,
+            })
+        })
+        .collect()
+}
+
+pub(crate) struct GateOutcome {
+    pub aggregate: ParityAggregateMetrics,
+    pub failed_views: Vec<ParityFailedView>,
+    pub reasons: Vec<String>,
 }
 
 fn validate_views(views: &[ViewGateSummary<'_>]) -> T2aResult<()> {
@@ -178,7 +223,7 @@ fn aggregate_metrics(views: &[ViewGateSummary<'_>]) -> T2aResult<ParityAggregate
 pub(crate) fn evaluate_gates(
     t: &ParityThresholds,
     views: &[ViewGateSummary<'_>],
-) -> T2aResult<(ParityAggregateMetrics, Vec<String>)> {
+) -> T2aResult<GateOutcome> {
     if !valid_thresholds(t) {
         return Err(T2aError::Qa(
             "invalid or non-finite parity thresholds".to_string(),
@@ -229,26 +274,11 @@ pub(crate) fn evaluate_gates(
         ));
     }
 
-    for e in views {
-        let failed: Vec<_> = failed_view_metrics(e.metrics, t).collect();
-        if !failed.is_empty() {
-            reasons.push(format!(
-                "{} failed {}",
-                camera_id(e.metrics.view),
-                failed.join(", ")
-            ));
-        }
-    }
-    let flipped_views: Vec<String> = views
-        .iter()
-        .filter(|e| e.green_check.inverted_green_detected)
-        .map(|e| camera_id(e.metrics.view))
-        .collect();
-    if !flipped_views.is_empty() {
-        reasons.push(format!(
-            "inverted DirectX -Y green normal channel detected on views: {}",
-            flipped_views.join(", ")
-        ));
-    }
-    Ok((agg, reasons))
+    let failed_views = failed_views(t, views);
+    reasons.extend(failed_views.iter().map(describe_failed_view));
+    Ok(GateOutcome {
+        aggregate: agg,
+        failed_views,
+        reasons,
+    })
 }

@@ -14,6 +14,7 @@ pub struct VertexWeldBuffers<'a> {
     pub bake_local_normals: Option<&'a [f32]>,
     pub skin_joints: Option<&'a [u16]>,
     pub skin_weights: Option<&'a [f32]>,
+    pub vertex_classes: Option<&'a [u32]>,
 }
 
 pub struct WeldedVertexBuffers {
@@ -26,6 +27,7 @@ pub struct WeldedVertexBuffers {
     pub bake_local_normals: Option<Vec<f32>>,
     pub skin_joints: Option<Vec<u16>>,
     pub skin_weights: Option<Vec<f32>>,
+    pub vertex_remap: Vec<u32>,
     pub collapsed_vertices: usize,
 }
 
@@ -74,6 +76,9 @@ struct WeldParams {
 }
 
 fn vertices_match(bufs: &VertexWeldBuffers<'_>, a: usize, b: usize, p: &WeldParams) -> bool {
+    if bufs.vertex_classes.is_some_and(|c| c[a] != c[b]) {
+        return false;
+    }
     let pa = &bufs.positions[a * 3..a * 3 + 3];
     let pb = &bufs.positions[b * 3..b * 3 + 3];
     let dx = pa[0] - pb[0];
@@ -194,6 +199,7 @@ pub fn weld_identical_part_vertices(bufs: &VertexWeldBuffers<'_>) -> WeldedVerte
             bake_local_normals: bufs.bake_local_normals.map(|s| s.to_vec()),
             skin_joints: bufs.skin_joints.map(|s| s.to_vec()),
             skin_weights: bufs.skin_weights.map(|s| s.to_vec()),
+            vertex_remap: (0..vcount as u32).collect(),
             collapsed_vertices: 0,
         };
     }
@@ -331,6 +337,7 @@ pub fn weld_identical_part_vertices(bufs: &VertexWeldBuffers<'_>) -> WeldedVerte
         skin_weights: bufs
             .skin_weights
             .map(|s| remap_vec_attribute(s, weight_stride, &remap)),
+        vertex_remap: remap,
         collapsed_vertices: vcount.saturating_sub(out_vcount),
     }
 }

@@ -1,7 +1,9 @@
 import { RoomEnvironment, THREE, THREE_WEBGPU } from "./vendor_refs.mjs";
 import { fromBase64, realSetTimeout } from "./clock.mjs";
 import { createWebGpuBakeHandle } from "./bake_webgpu.mjs";
+import { createWebGlMaskTarget, encodeCoverageMaskToPng, renderWebGlCoverageMask } from "./capture_webgl_mask.mjs";
 import { loadGlbForRenderer } from "./glb_stream_loader.mjs";
+import { assertNoGpuErrors, GpuValidationError, guardGpuDevice } from "./gpu_guard.mjs";
 import { boostTexturesForBake } from "./material_meta.mjs";
 import {
   VIEW_SPECS,
@@ -19,6 +21,8 @@ import {
 
 export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCapture = false) {
   const w = opts.width || 512, h = opts.height || 512;
+  const device = isWebGpu ? renderer.backend?.device : null;
+  guardGpuDevice(device);
   const passes = opts.passes || ["lit", "alpha", "albedo", "normal"];
   const bgHex = typeof opts.backgroundHex === "number" ? opts.backgroundHex : 0x20242c;
   const harness = globalThis.__T2A_HARNESS__;
@@ -104,14 +108,15 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
   const outCtx = outCanvas.getContext("2d");
   const glScratch = isWebGpu ? null : new Uint8Array(w * h * 4);
   const glScratch2 = !isWebGpu && albedoSsaa2 ? new Uint8Array(w * 2 * h * 2 * 4) : null;
+  const maskRt = !isWebGpu && passes.includes("alpha") ? createWebGlMaskTarget(w, h) : null;
+  const maskRt2 = glScratch2 ? createWebGlMaskTarget(w * 2, h * 2) : null, maskScratch2 = glScratch2 ? new Uint8Array(glScratch2.length) : null;
   const hasGlAlpha = !isWebGpu && !!renderer.getContext()?.getContextAttributes()?.alpha;
 
   try {
     for (const pass of passes) {
       const useSsaa2 = pass === "albedo" && albedoSsaa2;
       const rw = useSsaa2 ? w * 2 : w, rh = useSsaa2 ? h * 2 : h;
-      const matCache = new Map();
-      const mapMat = (m) => {
+      const makeMapMat = (pass, matCache = new Map()) => (m) => {
         if (!m) return m;
         if (matCache.has(m)) return matCache.get(m);
         if (pass === "lit") {
@@ -149,10 +154,14 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
         if (diag !== m) createdMats.push(diag);
         return diag;
       };
-      for (const mesh of meshes) {
-        const orig = origMats.get(mesh);
-        mesh.material = Array.isArray(orig) ? orig.map(mapMat) : mapMat(orig);
-      }
+      const applyMats = (mapMat) => {
+        for (const mesh of meshes) {
+          const orig = origMats.get(mesh);
+          mesh.material = Array.isArray(orig) ? orig.map(mapMat) : mapMat(orig);
+        }
+      };
+      const passMats = makeMapMat(pass), coverageMats = maskRt2 && useSsaa2 ? makeMapMat("alpha") : null;
+      applyMats(passMats);
       if (pass === "lit") {
         scene.environment = envRt.texture;
         if (isWebGpu && floatRt && !hasTransmission) { scene.background = null; renderer.setClearColor(0, 0); }
@@ -181,11 +190,17 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
           dataUrl = useSsaa2 && albedoRt
             ? encodeFloatFrameSsaa2ToPng(outCanvas, outCtx, pixels, w, h, flipY)
             : encodeFloatFrameToPng(outCanvas, outCtx, pixels, w, h, pass, bgHex, flipY, hasTransmission);
+        } else if (pass === "alpha") {
+          dataUrl = encodeCoverageMaskToPng(outCanvas, outCtx, renderWebGlCoverageMask(renderer, scene, cam, maskRt, glScratch, "alpha pass"), w, h);
+        } else if (coverageMats) {
+          applyMats(coverageMats);
+          const coverage = renderWebGlCoverageMask(renderer, scene, cam, maskRt2, maskScratch2, "albedo SSAA");
+          applyMats(passMats);
+          renderer.render(scene, cam);
+          dataUrl = readWebGlCanvasSsaa2ToPng(renderer, outCanvas, outCtx, glScratch2, w, h, hasGlAlpha, coverage);
         } else {
           renderer.setRenderTarget(null); renderer.render(scene, cam);
-          dataUrl = useSsaa2 && glScratch2
-            ? readWebGlCanvasSsaa2ToPng(renderer, outCanvas, outCtx, glScratch2, w, h, hasGlAlpha)
-            : readWebGlCanvasToPng(renderer, outCanvas, outCtx, glScratch, w, h);
+          dataUrl = readWebGlCanvasToPng(renderer, outCanvas, outCtx, glScratch, w, h);
         }
         frames.push({ fileName: spec.fileName, view: spec.view, dataUrl });
       }
@@ -196,7 +211,7 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
     for (const restore of restoreAniso) restore();
     for (const [m, orig] of origMats.entries()) m.material = orig;
     for (const m of createdMats) if (m && typeof m.dispose === "function") m.dispose();
-    floatRt?.dispose(); albedoRt?.dispose(); renderer.setRenderTarget(null);
+    floatRt?.dispose(); albedoRt?.dispose(); maskRt?.dispose(); maskRt2?.dispose(); renderer.setRenderTarget(null);
     scene.environment = prevEnv; scene.background = prevBg; scene.fog = prevFog;
     renderer.toneMapping = prevTm; renderer.toneMappingExposure = prevExp; renderer.outputColorSpace = prevCs;
     renderer.setClearColor(prevClear, prevAlpha); renderer.setPixelRatio(prevDpr);
@@ -204,6 +219,7 @@ export async function renderSceneViews(scene, renderer, isWebGpu, opts, isGlbCap
     for (const [o, vis] of savedVis.entries()) o.visible = vis;
     envRt.dispose(); pmrem.dispose(); roomEnv.dispose();
   }
+  await assertNoGpuErrors(device, isGlbCapture ? "the GLB views" : "the reference views");
   return {
     width: w, height: h,
     assetBounds: { min: [bounds.min.x, bounds.min.y, bounds.min.z], max: [bounds.max.x, bounds.max.y, bounds.max.z] },
@@ -242,7 +258,8 @@ export async function captureLiveViews(opts = {}) {
   if (!h || !h.scene || !h.renderer) throw new Error("No live sandbox scene or renderer available for 14-view capture.");
   if (h.isWebGpu) {
     try { return await renderSceneViews(h.scene, h.renderer, true, opts, false); }
-    catch {
+    catch (error) {
+      if (error instanceof GpuValidationError) throw error;
       const r = await h.createHostWebGpuRenderer(opts.width || 512, opts.height || 512);
       h.renderer = r;
       return renderSceneViews(h.scene, r, !!r.isWebGPURenderer, opts, false);
@@ -261,7 +278,8 @@ export async function captureGlbViews(url, opts = {}) {
         loaded = await loadGlbForRenderer(url, h.renderer, { maxTotalTextureBytes: 4_000_000_000 });
         const scene = new THREE.Scene(); scene.add(loaded.gltf.scene);
         return await renderSceneViews(scene, h.renderer, true, opts, true);
-      } catch {
+      } catch (error) {
+        if (error instanceof GpuValidationError) throw error;
         // WHY(compat): Fall through from `renderSceneViews` to fresh WebGPU device or WebGL2 if live renderer cannot render GLB.
       } finally { loaded?.disposeTextures(); }
     }
@@ -277,7 +295,8 @@ export async function captureGlbViews(url, opts = {}) {
         loaded?.disposeTextures();
         handle.renderer.dispose();
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof GpuValidationError) throw error;
       // WHY(compat): Fall back to `captureWebGlWithRecovery` WebGL2 capture if WebGPU device creation fails on this host.
     } finally { canvas.remove(); }
   }

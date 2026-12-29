@@ -1,12 +1,13 @@
 use std::fs;
 
 use anyhow::{Context, Result};
+use serde_json::{json, Value};
+use t2a_export::{qualifies_for_lods, LOD_MIN_SOURCE_TRIANGLES};
 use t2a_ir::collect_imported_local_files;
 use t2a_runtime::{
     probe_environment, render_corpus_suite_summary, render_glb_showcase, render_gold_suite_markdown,
-    run_conversion_pipeline, run_corpus_suite, run_gold_suite, verify_glb_against_reference,
-    ColabBatchScriptRequest, ColabOffloadAdapter, CorpusSuiteOptions, GoldSuiteOptions,
-    PipelineRunRequest, VerifyGlbRequest,
+    run_conversion_pipeline, run_corpus_suite, run_gold_suite, ColabBatchScriptRequest,
+    ColabOffloadAdapter, CorpusSuiteOptions, GoldSuiteOptions, PipelineRunRequest,
 };
 use t2a_server::{serve, ServerConfig};
 use t2a_types::{ConversionOptions, JobEvent};
@@ -15,8 +16,18 @@ use tokio::sync::broadcast;
 use crate::args::{
     parse_clay_mode, parse_fixture_list, parse_resolution, parse_ssaa, parse_targets,
     resolve_convert_bake_ao, resolve_corpus_bake_ao, ConvertArgs, CorpusSuiteArgs,
-    EmitColabBatchArgs, GoldSuiteArgs, ProbeArgs, RenderGlbArgs, ServeArgs, VerifyGlbArgs,
+    EmitColabBatchArgs, GoldSuiteArgs, ProbeArgs, RenderGlbArgs, ServeArgs,
 };
+use crate::verify_cmd::{failed_views_json, parity_gate_error};
+
+pub const CONVERT_SUMMARY_FILE: &str = "convert-summary.json";
+
+pub fn with_lod_requirement(mut summary: Value, total_triangles: u32) -> Value {
+    summary["lodsRequired"] = json!(qualifies_for_lods(total_triangles));
+    summary["lodTriangleCount"] = json!(total_triangles);
+    summary["lodMinSourceTriangles"] = json!(LOD_MIN_SOURCE_TRIANGLES);
+    summary
+}
 
 pub async fn run_convert(args: ConvertArgs) -> Result<()> {
     let source_code = fs::read_to_string(&args.input)
@@ -52,8 +63,13 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
         }
     });
 
+    let strict = args.strict;
+    let subject = format!("convert {}", args.input.display());
+    let report_path = args.out.join("parity-report.json");
+    let summary_path = args.out.join(CONVERT_SUMMARY_FILE);
     let mut req = PipelineRunRequest::new("cli-convert", source_code, entry_file, options, args.out);
     req.extra_files = extra_files;
+    req.local_assets = args.assets;
     req.enable_blender = !args.no_blender;
     let cap_dim = args.capture_res.clamp(256, 2048);
     req.capture_width = cap_dim;
@@ -63,8 +79,12 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
     let res = run_conversion_pipeline(req, Some(tx)).await;
     let _ = progress_task.await;
     let output = res?;
+    let failed_views = match &output.parity_report {
+        Some(_) => Some(failed_views_json(&report_path)?),
+        None => None,
+    };
 
-    let summary = serde_json::json!({
+    let summary = json!({
         "assetId": output.asset_ir.asset_id,
         "assetName": output.asset_ir.name,
         "rendererMode": output.asset_ir.renderer_mode,
@@ -74,6 +94,8 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
         "bundleZip": output.zip_path,
         "bundleZipSha256": output.zip_sha256,
         "parityPassed": output.parity_report.as_ref().map(|p| p.passed),
+        "failedViews": failed_views,
+        "failedReasons": output.parity_report.as_ref().map(|p| &p.failed_reasons),
         "flipMean": output.parity_report.as_ref().map(|p| p.aggregate.flip_mean),
         "silhouetteIoUMin": output.parity_report.as_ref().map(|p| p.aggregate.silhouette_iou_min),
         "worldNormalMeanDeg": output.parity_report.as_ref().map(|p| p.aggregate.world_normal_error_mean_deg),
@@ -81,7 +103,20 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
         "warnings": output.warnings,
         "durationMs": output.duration_ms,
     });
-    println!("{}", serde_json::to_string_pretty(&summary)?);
+    let summary = with_lod_requirement(summary, output.asset_ir.clay_mesh.total_triangles);
+    let summary_text = serde_json::to_string_pretty(&summary)?;
+    fs::write(&summary_path, &summary_text)
+        .with_context(|| format!("failed to write '{}'", summary_path.display()))?;
+    println!("{summary_text}");
+    if strict {
+        if let Some(message) = output
+            .parity_report
+            .as_ref()
+            .and_then(|p| parity_gate_error(&subject, p.passed, &p.failed_reasons))
+        {
+            anyhow::bail!(message);
+        }
+    }
     Ok(())
 }
 
@@ -177,50 +212,6 @@ pub async fn run_render_glb(args: RenderGlbArgs) -> Result<()> {
     Ok(())
 }
 
-pub async fn run_verify_glb(args: VerifyGlbArgs) -> Result<()> {
-    let targets = parse_targets(&args.target)?;
-    let target = targets[0];
-    let strict = args.strict;
-    let res = verify_glb_against_reference(VerifyGlbRequest {
-        input_glb: args.input,
-        ref_dir: args.ref_dir,
-        out_dir: args.out,
-        target,
-        framing_json: args.framing_json,
-        capture_res: args.capture_res,
-    })
-    .await?;
-    let flip_p95 = res
-        .report
-        .views
-        .iter()
-        .map(|v| v.flip_p95)
-        .fold(0.0_f64, f64::max);
-    let summary = serde_json::json!({
-        "passed": res.report.passed,
-        "target": res.report.target,
-        "flipMean": res.report.aggregate.flip_mean,
-        "flipP95": flip_p95,
-        "silhouetteIoUMin": res.report.aggregate.silhouette_iou_min,
-        "worldNormalMeanDeg": res.report.aggregate.world_normal_error_mean_deg,
-        "worldNormalP95Deg": res.report.aggregate.world_normal_error_p95_deg,
-        "albedoDeltaE00Mean": res.report.aggregate.albedo_delta_e00_mean,
-        "albedoDeltaE00P95": res.report.aggregate.albedo_delta_e00_p95,
-        "failedViews": res.failed_views,
-        "reportPath": res.report_path,
-        "contactSheetPath": res.contact_sheet_path,
-    });
-    println!("{}", serde_json::to_string_pretty(&summary)?);
-    if strict && !res.report.passed {
-        anyhow::bail!(
-            "verify-glb failed strict parity for {:?}: {:?}",
-            res.report.target,
-            res.report.failed_reasons
-        );
-    }
-    Ok(())
-}
-
 pub async fn run_serve(args: ServeArgs) -> Result<()> {
     let cfg = ServerConfig {
         host: args.host,
@@ -249,4 +240,25 @@ pub fn run_emit_colab_batch(args: EmitColabBatchArgs) -> Result<()> {
     println!("  Python     : {}", py.display());
     println!("  Command    : {}", out.command);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_convert_summary_states_whether_lods_are_required_and_on_what_count() {
+        let below = with_lod_requirement(json!({"assetName": "turret"}), LOD_MIN_SOURCE_TRIANGLES - 1);
+        assert_eq!(below["lodsRequired"], json!(false));
+        assert_eq!(below["lodTriangleCount"], json!(LOD_MIN_SOURCE_TRIANGLES - 1));
+        assert_eq!(below["assetName"], json!("turret"));
+        let at = with_lod_requirement(json!({}), LOD_MIN_SOURCE_TRIANGLES);
+        assert_eq!(at["lodsRequired"], json!(true));
+        assert_eq!(at["lodTriangleCount"], json!(LOD_MIN_SOURCE_TRIANGLES));
+        assert_eq!(at["lodMinSourceTriangles"], json!(LOD_MIN_SOURCE_TRIANGLES));
+        for count in [0, 1, LOD_MIN_SOURCE_TRIANGLES / 2, LOD_MIN_SOURCE_TRIANGLES * 40] {
+            let summary = with_lod_requirement(json!({}), count);
+            assert_eq!(summary["lodsRequired"], json!(qualifies_for_lods(count)), "{count}");
+        }
+    }
 }

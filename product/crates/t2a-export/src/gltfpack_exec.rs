@@ -15,6 +15,19 @@ use crate::preset_material_guard::restore_material_alpha_semantics;
 
 static STAGE_COUNTER: AtomicU64 = AtomicU64::new(1);
 
+pub(crate) fn find_in_path(exe_names: &[&str]) -> Option<PathBuf> {
+    let path_var = env::var_os("PATH")?;
+    for dir in env::split_paths(&path_var) {
+        for name in exe_names {
+            let cand = dir.join(name);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
 struct TempStageGuard {
     dir: PathBuf,
 }
@@ -24,7 +37,7 @@ impl TempStageGuard {
         let seq = STAGE_COUNTER.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
         let dir = env::temp_dir().join(format!("t2a_gp_{pid}_{seq}"));
-        fs::create_dir_all(&dir)?;
+        fs::create_dir(&dir)?;
         Ok(Self { dir })
     }
 }
@@ -58,12 +71,25 @@ fn move_or_copy_file(src: &Path, dst: &Path) -> T2aResult<()> {
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent)?;
     }
-    // WHY(platform): Windows rename fails across volumes or existing targets; copy+remove stays atomic-safe across drives.
+    // WHY(platform): Windows cannot rename across volumes. Publish a complete sibling on the destination volume.
     if fs::rename(src, dst).is_err() {
-        fs::copy(src, dst)?;
+        copy_to_destination(fs::File::open(src)?, dst)?;
         let _ = fs::remove_file(src);
     }
     Ok(())
+}
+
+fn copy_to_destination(mut src: impl std::io::Read, dst: &Path) -> std::io::Result<()> {
+    let seq = STAGE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let sibling = dst.with_file_name(format!(".t2a-{}-{seq}.tmp", std::process::id()));
+    let mut file = fs::File::create_new(&sibling)?;
+    let copied = std::io::copy(&mut src, &mut file).and_then(|_| file.sync_all());
+    drop(file);
+    let result = copied.and_then(|()| fs::rename(&sibling, dst));
+    if result.is_err() {
+        let _ = fs::remove_file(&sibling);
+    }
+    result
 }
 
 fn invoke_gltfpack(
@@ -165,6 +191,28 @@ pub fn run_gltfpack_preset(
         stdout,
         stderr,
     })
+}
+
+#[test]
+fn audit_interrupted_cross_volume_copy_keeps_destination() {
+    use std::io::{self, Read};
+
+    struct FailedRead;
+    impl Read for FailedRead {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("interrupted copy"))
+        }
+    }
+
+    let guard = TempStageGuard::create().unwrap();
+    let dst = guard.dir.join("sentinel.txt");
+    fs::write(&dst, b"previous").unwrap();
+    let interrupted = b"partial".as_slice().chain(FailedRead);
+    assert!(copy_to_destination(interrupted, &dst).is_err());
+    assert_eq!(fs::read(&dst).unwrap(), b"previous");
+    assert_eq!(fs::read_dir(&guard.dir).unwrap().count(), 1);
+    copy_to_destination(b"complete".as_slice(), &dst).unwrap();
+    assert_eq!(fs::read(&dst).unwrap(), b"complete");
 }
 
 pub fn run_gltfpack_lod(

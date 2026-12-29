@@ -1,0 +1,19 @@
+{
+  "root_cause": "The comparison entry checked only output nesting and accepted aliases as candidates.",
+  "prevention": "Reject equal or nested canonical capture paths before view evaluation. Sibling captures under a common output remain valid.",
+  "scope": "Traced three public directory entry points to validate_directories. The separate runtime pre-capture guard belongs to verify_glb.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-qa/src/runner.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-qa/tests/audit_qa.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-qa --test audit_qa",
+    "failure": "The alias reached missing-pass evaluation instead of the directory error.",
+    "success": "Four synthetic tests passed, including neighboring valid controls.",
+    "mutation": "Removing the overlap condition let the alias reach the missing-pass handler. Exit 101 in isolation. Restoring just that change returned exit 0.",
+    "sha256": "7c8d4df7bd4fa5cc4e14da8df4faf5f42e5157ba2bd7efa46ec7ff1fcead4c8f"
+  }
+}

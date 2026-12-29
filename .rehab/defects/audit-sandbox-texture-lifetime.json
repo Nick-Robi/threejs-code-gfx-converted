@@ -1,0 +1,19 @@
+{
+  "root_cause": "Texture tracking was inside the deferred branch and a failed upload skipped resource disposal.",
+  "prevention": "Collect owned material textures before upload, close each bitmap in finally and dispose all tracked textures on failure.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for texture lifetime. Count applies to glb_stream_loader.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/sandbox-js/src/glb_stream_loader.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_capture.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_capture.test.mjs",
+    "failure": "No embedded textures were released and the second bitmap remained open after a failed upload.",
+    "success": "Embedded and Basis textures each released once. Both streaming bitmaps closed and all three textures disposed on failure.",
+    "mutation": "The original deferred-only collection and unguarded upload in scratch failed both disposal tests.",
+    "sha256": "b7c014131442e37c9b12230b26abbd0b91fc0a424b6df9ab476f1cdfbf8cf444"
+  }
+}

@@ -9,6 +9,9 @@ pub enum DisplacementReadbackMethod {
     None,
     WebgpuStorageBuffer,
     Webgl2VertexIdRt,
+    CpuDisplacementMap,
+    WebgpuRenderTarget,
+    Mixed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -93,6 +96,7 @@ pub enum InstanceExpansionReason {
     CustomInstancedAttribute,
     WorldSpaceShader,
     EnginePresetRequiresUnpacked,
+    TransferRequiresUnpacked,
     BatchedMeshUnpack,
 }
 

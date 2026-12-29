@@ -92,8 +92,6 @@ export function downsampleAlbedoSsaa2(src, w, h, opts = {}) {
         out[di] = linToSrgbByte(r / cov);
         out[di + 1] = linToSrgbByte(g / cov);
         out[di + 2] = linToSrgbByte(b / cov);
-      } else {
-        out[di] = 0; out[di + 1] = 0; out[di + 2] = 0;
       }
       out[di + 3] = 255;
     }
@@ -195,25 +193,46 @@ export function computeAssetBounds(meshes, framingBounds) {
     );
     if (!b.isEmpty() && Number.isFinite(b.min.x) && Number.isFinite(b.max.x)) return b;
   }
-  const box = new THREE.Box3(), v = new THREE.Vector3(), im = new THREE.Matrix4(), wm = new THREE.Matrix4(), tmp = new THREE.Box3();
+  const box = new THREE.Box3(), v = new THREE.Vector3(), im = new THREE.Matrix4(), wm = new THREE.Matrix4();
   for (const m of meshes) {
-    const pos = m.geometry?.attributes?.position;
-    if (pos && m.isInstancedMesh && typeof m.count === "number") {
-      for (let i = 0; i < m.count; i += 1) {
-        m.getMatrixAt(i, im); wm.multiplyMatrices(m.matrixWorld, im);
-        for (let k = 0; k < pos.count; k += 1) {
-          v.fromBufferAttribute(pos, k).applyMatrix4(wm);
-          if (Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)) box.expandByPoint(v);
+    const geo = m.geometry;
+    if (!geo?.attributes?.position || m.isSprite) {
+      box.union(new THREE.Box3().setFromObject(m, true));
+      continue;
+    }
+    const pose = m.isInstancedMesh && m.morphTexture ? new THREE.Mesh(geo, m.material) : m;
+    const include = (matrix, start, count) => {
+      const end = Math.min(start + count, geo.index?.count ?? geo.attributes.position.count);
+      for (let k = Math.max(0, start); k < end; k++) {
+        const i = geo.index ? geo.index.getX(k) : k;
+        if (pose.getVertexPosition) pose.getVertexPosition(i, v);
+        else v.fromBufferAttribute(geo.attributes.position, i);
+        v.applyMatrix4(matrix);
+        if (Number.isFinite(v.x + v.y + v.z)) box.expandByPoint(v);
+      }
+    };
+    const n = m.isBatchedMesh ? m.maxInstanceCount : m.isInstancedMesh ? m.count : 1;
+    for (let i = 0; i < n; i++) {
+      if (m.isBatchedMesh) {
+        try { if (!m.getVisibleAt(i)) continue; } catch { continue; }
+        const { start, count } = m.getGeometryRangeAt(m.getGeometryIdAt(i));
+        m.getMatrixAt(i, im);
+        include(wm.multiplyMatrices(m.matrixWorld, im), start, count);
+        continue;
+      }
+      if (m.isInstancedMesh) {
+        m.getMatrixAt(i, im);
+        wm.multiplyMatrices(m.matrixWorld, im);
+        if (pose !== m) m.getMorphAt(i, pose);
+      } else wm.copy(m.matrixWorld);
+      const { start, count } = geo.drawRange;
+      if (Array.isArray(m.material)) {
+        for (const g of geo.groups) {
+          if (!m.material[g.materialIndex]?.visible) continue;
+          const first = Math.max(start, g.start);
+          include(wm, first, Math.min(start + count, g.start + g.count) - first);
         }
-      }
-    } else if (pos && !m.isBatchedMesh && !m.isSkinnedMesh) {
-      for (let k = 0; k < pos.count; k += 1) {
-        v.fromBufferAttribute(pos, k).applyMatrix4(m.matrixWorld);
-        if (Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)) box.expandByPoint(v);
-      }
-    } else {
-      tmp.setFromObject(m, true);
-      if (!tmp.isEmpty() && Number.isFinite(tmp.min.x)) box.union(tmp);
+      } else if (m.material?.visible !== false) include(wm, start, count);
     }
   }
   if (box.isEmpty()) { box.min.set(-0.5, 0, -0.5); box.max.set(0.5, 1, 0.5); }
@@ -256,16 +275,18 @@ export function findDenseMacroTarget(meshes, center, radius) {
   return new THREE.Vector3(s[0] / s[3], s[1] / s[3], s[2] / s[3]);
 }
 
-export function buildViewCamera(spec, center, radius, w, h) {
+export function buildViewCamera(spec, center, radius, w, h, fitWidth = true) {
   const dir = new THREE.Vector3(spec.direction[0], spec.direction[1], spec.direction[2]).normalize();
   const aspect = w / h;
   let cam;
   if (spec.projection === "orthographic") {
-    const half = radius * 1.15;
+    const half = radius * 1.15 / Math.min(1, aspect);
     cam = new THREE.OrthographicCamera(-half * aspect, half * aspect, half, -half, Math.max(0.001, radius * 0.05), Math.max(20, radius * 12));
     cam.position.copy(center).addScaledVector(dir, radius * 4);
   } else {
-    const fov = spec.fovDeg || 35, dist = (radius * 1.15) / Math.sin(((fov * Math.PI) / 180) * 0.5);
+    const fov = spec.fovDeg || 35, halfY = THREE.MathUtils.degToRad(fov / 2);
+    const halfFit = aspect < 1 && fitWidth ? Math.atan(Math.tan(halfY) * aspect) : halfY;
+    const dist = (radius * 1.15) / Math.sin(halfFit);
     cam = new THREE.PerspectiveCamera(fov, aspect, Math.max(0.005, dist - radius * 2.8), dist + radius * 4);
     cam.position.copy(center).addScaledVector(dir, dist);
   }
@@ -274,14 +295,18 @@ export function buildViewCamera(spec, center, radius, w, h) {
   return cam;
 }
 
-export function createWebGlDiagnosticMaterial(orig, pass) {
-  if (pass === "lit" || ((orig.isShaderMaterial || orig.isRawShaderMaterial) && pass === "albedo")) return orig;
-  const isNoNormalPrim = !!(
+function hasNoPrimitiveNormal(orig) {
+  return !!(
     orig.isLineBasicMaterial ||
     orig.isLineDashedMaterial ||
     orig.isPointsMaterial ||
     orig.userData?.three2assetPrimitiveProxy
   );
+}
+
+export function createWebGlDiagnosticMaterial(orig, pass) {
+  if (pass === "lit" || ((orig.isShaderMaterial || orig.isRawShaderMaterial) && pass === "albedo")) return orig;
+  const isNoNormalPrim = hasNoPrimitiveNormal(orig);
   const mat = orig.isShaderMaterial || orig.isRawShaderMaterial || (orig.isMeshBasicMaterial && pass === "normal" && !isNoNormalPrim)
     ? new THREE.MeshStandardMaterial({
         color: orig.color ? orig.color.clone() : new THREE.Color(0xffffff),
@@ -315,12 +340,7 @@ export function createWebGpuDiagnosticMaterial(orig, pass) {
     lit.iridescenceNode = strength;
     return lit;
   }
-  const isNoNormalPrim = !!(
-    orig.isLineBasicMaterial ||
-    orig.isLineDashedMaterial ||
-    orig.isPointsMaterial ||
-    orig.userData?.three2assetPrimitiveProxy
-  );
+  const isNoNormalPrim = hasNoPrimitiveNormal(orig);
   if (pass === "normal") {
     const m = new THREE_WEBGPU.NodeMaterial();
     m.lights = false; m.side = orig.side; m.alphaTest = orig.alphaTest || 0; m.transparent = false; m.depthWrite = true;

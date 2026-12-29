@@ -70,21 +70,6 @@ fn vs_main(inp: VsIn) -> VsOut {
     return out;
 }
 
-fn linear_to_srgb_ch(c: f32) -> f32 {
-    let x = clamp(c, 0.0, 1.0);
-    if (x <= 0.0031308) {
-        return x * 12.92;
-    }
-    return 1.055 * pow(x, 1.0 / 2.4) - 0.055;
-}
-
-fn maybe_encode_srgb(col: vec3<f32>) -> vec3<f32> {
-    if (scene.flags.y == 0u) {
-        return clamp(col, vec3<f32>(0.0), vec3<f32>(1.0));
-    }
-    return vec3<f32>(linear_to_srgb_ch(col.r), linear_to_srgb_ch(col.g), linear_to_srgb_ch(col.b));
-}
-
 struct HullVertex {
     @builtin(position) clip_pos: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -126,7 +111,7 @@ fn pbr_neutral_tone_mapping(color_in: vec3<f32>) -> vec3<f32> {
 }
 
 fn shade_mtoon_cel(
-    n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, metallic: f32,
+    n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, tex_vcol: vec3<f32>, metallic: f32,
     roughness: f32, ao: f32, emissive: vec3<f32>, rig: LightRig,
 ) -> vec3<f32> {
     let ndotl = dot(n, rig.key_dir);
@@ -135,7 +120,6 @@ fn shade_mtoon_cel(
     let band = smoothstep(-transition, transition, ndotl + mat.optical_params.z);
     let lit_col = albedo * (rig.key_rad * 0.42 + rig.sky_col * 0.35 + vec3<f32>(0.22));
     // WHY(spec): glTF VRMC_materials_mtoon shadeColorFactor modulates base texture and vertex color.
-    let tex_vcol = albedo / max(mat.base_color_factor.rgb, vec3<f32>(0.01));
     let shade = select(albedo * rig.shade_tint, mat.shade_toony.rgb * tex_vcol, mat.mat_flags.w != 0u);
     let shade_col = shade * (rig.fill_rad * 0.36 + rig.ground_col * 0.65 + vec3<f32>(0.28));
     var col = mix(shade_col, lit_col, band) * mix(0.68, 1.0, ao);
@@ -282,7 +266,7 @@ fn fs_main(inp: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0
     let emissive = emit_sample.rgb * mat.emissive_factor_strength.xyz * mat.emissive_factor_strength.w;
 
     if (shading_mode == 4u) {
-        let cel = shade_mtoon_cel(n, v, albedo, metallic, roughness, ao, emissive, rig);
+        let cel = shade_mtoon_cel(n, v, albedo, base_sample.rgb * inp.color.rgb, metallic, roughness, ao, emissive, rig);
         return vec4<f32>(maybe_encode_srgb(pbr_neutral_tone_mapping(cel * scene.overlay_params.w)), base_rgba.a);
     }
     let lit = shade_pbr(n, v, albedo, metallic, roughness, ao, mat.optical_params.x, emissive, rig, visibility);

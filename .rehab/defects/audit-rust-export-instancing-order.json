@@ -1,0 +1,19 @@
+{
+  "root_cause": "The instancing writer assigned accessor offsets in randomized hash iteration order.",
+  "prevention": "Iterate sibling instance groups in ascending mesh index order.",
+  "scope": "Reviewed candidate buckets, group membership, parent traversal, accessor and BIN appends. Only the public writer directly emitted unordered group indices.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/glb_instancing.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_export.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "repeated_mesh_groups_are_emitted_in_index_order failed. The first translation accessor did not belong to mesh zero.",
+    "success": "repeated_mesh_groups_are_emitted_in_index_order passed. Eight groups appear in ascending order and repeated conversions are byte-identical.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in repeated_mesh_groups_are_emitted_in_index_order. The first translation accessor did not belong to mesh zero. Restoring the corrected source passed.",
+    "sha256": "0b9a43162377f37290cc1fa34b18c016bafeb525b69ad8c10259f54932772319"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "root_cause": "Recursive enumeration followed file and directory links outside the selected job.",
+  "prevention": "Skip linked entries and Windows reparse points before descent. Check relative components for sidecar, GLB and image reads.",
+  "scope": "Checked Studio callers and sibling Rust paths for job_loader. Counts cover the affected production decisions. Synthetic state, isolated paths and offline handlers were used.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-studio/src/job_loader.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/audit_studio.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio",
+    "failure": "A junction exposed an outside file in the job listing. Exit 101.",
+    "success": "The junction and qa-work are skipped and the real nested preset retains its relative name and group. Exit 0.",
+    "mutation": "Following metadata across the synthetic junction failed outputs_skip_links_and_preserve_nested_presets in isolated single-fault runs (101). Each restored control passed (0). The unmodified candidate passed all 29 regressions.",
+    "sha256": "3f0f34bb9489ac08bc8ff6370531412c2038a9ea08915a306b0cf0b64839aef0"
+  }
+}

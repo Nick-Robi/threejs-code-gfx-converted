@@ -17,6 +17,15 @@ if str(REPO_ROOT) not in sys.path:
 from scripts import grading_rubric as gr
 
 
+def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(REPO_ROOT / "scripts/grading_rubric.py"), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def _base_report(**overrides: object) -> dict:
     rep: dict = {
         "schema_version": "1.0.0",
@@ -783,21 +792,7 @@ class GradingRubricLoopholeRegressionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "rep.json"
             p.write_text(json.dumps(rep), encoding="utf-8")
-            proc_bad = subprocess.run(
-                [
-                    sys.executable,
-                    str(REPO_ROOT / "scripts/grading_rubric.py"),
-                    "evaluate",
-                    str(p),
-                    "--pass-threshold",
-                    "8.5",
-                    "--expected-reviewer-model",
-                    "gpt-6.2-astra",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            proc_bad = _run_cli("evaluate", str(p), "--pass-threshold", "8.5", "--expected-reviewer-model", "gpt-6.2-astra")
             self.assertEqual(proc_bad.returncode, 1)
             self.assertEqual(json.loads(proc_bad.stdout)["verdict"], "REJECT")
 
@@ -884,12 +879,7 @@ class BlenderQaBridgeGoldenTests(unittest.TestCase):
 
 class GradingRubricCliTests(unittest.TestCase):
     def test_cli_anchors_scaffold_evaluate_and_audit_qa_json(self) -> None:
-        proc_anchors = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "scripts/grading_rubric.py"), "anchors", "--format", "json"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        proc_anchors = _run_cli("anchors", "--format", "json")
         self.assertEqual(proc_anchors.returncode, 0, proc_anchors.stderr)
         data = json.loads(proc_anchors.stdout)
         self.assertEqual(data["min_pass_threshold"], 8.5)
@@ -897,85 +887,30 @@ class GradingRubricCliTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             scaf_path = Path(tmp) / "scaffold.json"
-            proc_scaf = subprocess.run(
-                [
-                    sys.executable,
-                    str(REPO_ROOT / "scripts/grading_rubric.py"),
-                    "scaffold",
-                    "--domain",
-                    "web_app_ui",
-                    "--out",
-                    str(scaf_path),
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            proc_scaf = _run_cli("scaffold", "--domain", "web_app_ui", "--out", str(scaf_path))
             self.assertEqual(proc_scaf.returncode, 0, proc_scaf.stderr)
             scaf_data = json.loads(scaf_path.read_text(encoding="utf-8"))
             self.assertNotIn("pass_threshold", scaf_data)
 
-            proc_eval_scaf = subprocess.run(
-                [sys.executable, str(REPO_ROOT / "scripts/grading_rubric.py"), "evaluate", str(scaf_path)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            proc_eval_scaf = _run_cli("evaluate", str(scaf_path))
             self.assertEqual(proc_eval_scaf.returncode, 1)
             self.assertEqual(json.loads(proc_eval_scaf.stdout)["verdict"], "REJECT")
 
             valid_path = Path(tmp) / "valid_85.json"
             valid_path.write_text(json.dumps(_base_report(raw_score=8.5)), encoding="utf-8")
-            proc_eval_pass = subprocess.run(
-                [
-                    sys.executable,
-                    str(REPO_ROOT / "scripts/grading_rubric.py"),
-                    "evaluate",
-                    str(valid_path),
-                    "--pass-threshold",
-                    "8.5",
-                    "--require-cross-family",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            proc_eval_pass = _run_cli("evaluate", str(valid_path), "--pass-threshold", "8.5", "--require-cross-family")
             self.assertEqual(proc_eval_pass.returncode, 0, proc_eval_pass.stdout)
             self.assertEqual(json.loads(proc_eval_pass.stdout)["action"], "ACCEPT")
 
             s1_path = Path(tmp) / "s1.json"
             s1_path.write_text(json.dumps(GOLDEN_QA_SCENARIOS["S1_clean"]), encoding="utf-8")
-            proc_s1 = subprocess.run(
-                [
-                    sys.executable,
-                    str(REPO_ROOT / "scripts/grading_rubric.py"),
-                    "audit-qa-json",
-                    str(s1_path),
-                    "--domain",
-                    "stylized_3d_character",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            proc_s1 = _run_cli("audit-qa-json", str(s1_path), "--domain", "stylized_3d_character")
             self.assertEqual(proc_s1.returncode, 0, proc_s1.stdout)
             self.assertEqual(json.loads(proc_s1.stdout)["action"], "ACCEPT")
 
             s3_path = Path(tmp) / "s3.json"
             s3_path.write_text(json.dumps(GOLDEN_QA_SCENARIOS["S3_no_uv_flag"]), encoding="utf-8")
-            proc_s3 = subprocess.run(
-                [
-                    sys.executable,
-                    str(REPO_ROOT / "scripts/grading_rubric.py"),
-                    "audit-qa-json",
-                    str(s3_path),
-                    "--domain",
-                    "stylized_3d_character",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            proc_s3 = _run_cli("audit-qa-json", str(s3_path), "--domain", "stylized_3d_character")
             self.assertEqual(proc_s3.returncode, 1)
             s3_out = json.loads(proc_s3.stdout)
             self.assertEqual(s3_out["action"], "DISCARD")

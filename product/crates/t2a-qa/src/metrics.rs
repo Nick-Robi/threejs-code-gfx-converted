@@ -167,12 +167,12 @@ pub(crate) fn compute_albedo_delta_e00_with_samples(
 }
 
 #[inline]
-fn decode_normal_unit(rgb: [u8; 3]) -> Option<[f64; 3]> {
+fn decode_normal_unit(rgb: [u8; 3]) -> [f64; 3] {
     let nx = (f64::from(rgb[0]) / 255.0) * 2.0 - 1.0;
     let ny = (f64::from(rgb[1]) / 255.0) * 2.0 - 1.0;
     let nz = (f64::from(rgb[2]) / 255.0) * 2.0 - 1.0;
     let len = (nx * nx + ny * ny + nz * nz).sqrt();
-    (len >= 1e-6).then_some([nx / len, ny / len, nz / len])
+    [nx / len, ny / len, nz / len]
 }
 
 #[inline]
@@ -219,14 +219,10 @@ pub(crate) fn compute_world_normal_error_with_samples(
             let off = i * 3;
             let nr = decode_normal_unit([ref_raw[off], ref_raw[off + 1], ref_raw[off + 2]]);
             let nt = decode_normal_unit([test_raw[off], test_raw[off + 1], test_raw[off + 2]]);
-            match (nr, nt) {
-                (Some(a), Some(b)) => (
-                    normal_angle_deg(a, b),
-                    normal_angle_deg(a, [b[0], -b[1], b[2]]),
-                ),
-                (None, None) => (0.0, 0.0),
-                _ => (90.0, 90.0),
-            }
+            (
+                normal_angle_deg(nr, nt),
+                normal_angle_deg(nr, [nt[0], -nt[1], nt[2]]),
+            )
         })
         .collect();
 

@@ -1,0 +1,20 @@
+{
+  "root_cause": "The packager scanned a reused output tree and attributed stale QA, recipe and presets to a new asset.",
+  "prevention": "Package in a fresh UUID directory before publishing the current files and rebasing returned paths. Retire only hash-matched old QA and recipe records.",
+  "scope": "Traced CLI, job, flagship and suite entry points, bake and export destinations, manifest and ZIP scans and the Studio loader. One shared pipeline destination.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/pipeline.rs",
+    "product/crates/t2a-runtime/src/conversion_stage.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/src/audit_outputs.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib audit_",
+    "failure": "Bypassing previous-output retirement failed current_run_only because the previous parity report remained at the live path.",
+    "success": "Two synthetic runs with fewer outputs produced a one-file manifest and two-entry ZIP on rerun. Prior QA and recipe paths were retired and an unrelated canonical file survived.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Bypassing previous-output retirement failed current_run_only because the previous parity report remained at the live path. After reversal, Two synthetic runs with fewer outputs produced a one-file manifest and two-entry ZIP on rerun. Prior QA and recipe paths were retired and an unrelated canonical file survived.",
+    "sha256": "ec0a5ccadcb901c5f1dba1e8afdf77830e56c31e6f61244607bf49df937c859f"
+  }
+}

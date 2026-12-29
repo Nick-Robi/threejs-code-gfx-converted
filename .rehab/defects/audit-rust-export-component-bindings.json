@@ -1,0 +1,19 @@
+{
+  "root_cause": "Component sanitization could produce a name already bound by a generated import or helper.",
+  "prevention": "Reserve reachable module bindings and disambiguate collisions with the Asset suffix.",
+  "scope": "Checked the R3F serializer, loader name sanitization, property and type keys, embedded rim helpers, module imports and bundle writer.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/r3f_component.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_export.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "component_does_not_shadow_imports failed. React remained React and collided with the module import.",
+    "success": "component_does_not_shadow_imports passed. All five reserved examples are disambiguated and HeroRig is unchanged.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in component_does_not_shadow_imports. React remained React and collided with the module import. Restoring the corrected source passed.",
+    "sha256": "0b9a43162377f37290cc1fa34b18c016bafeb525b69ad8c10259f54932772319"
+  }
+}

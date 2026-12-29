@@ -1,10 +1,11 @@
 use egui::{
-    Align2, Area, Color32, CornerRadius, Frame, Id, Key, Margin, Order, Pos2, ScrollArea, Sense,
-    Stroke, TextEdit, Vec2, Window,
+    Align2, CornerRadius, Frame, Key, Margin, Order, Pos2, ScrollArea, Sense, Stroke, TextEdit,
+    Vec2, Window,
 };
 
 use crate::fonts::{text_body, text_medium, text_mono, text_mono_medium};
 use crate::icons::{draw_icon, IconKind};
+use crate::modals::render_scrim;
 use crate::presets::ScriptTemplateKind;
 use crate::state::StudioState;
 use crate::syntax::highlight_code_layout_job_with_palette;
@@ -12,23 +13,6 @@ use crate::theme::{
     badge_chip, hairline_divider, palette_for, primary_cta_button, secondary_icon_button,
     StudioPalette,
 };
-
-fn render_scrim(ctx: &egui::Context, id_salt: &str, p: &StudioPalette) {
-    let screen = ctx.content_rect();
-    let scrim = if p.is_dark {
-        Color32::from_rgba_unmultiplied(6, 7, 9, 172)
-    } else {
-        Color32::from_rgba_unmultiplied(11, 12, 14, 108)
-    };
-    Area::new(Id::NULL.with(id_salt))
-        .order(Order::Middle)
-        .fade_in(false)
-        .fixed_pos(screen.min)
-        .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(rect, CornerRadius::ZERO, scrim);
-        });
-}
 
 fn centered_modal_pos(ctx: &egui::Context, width: f32, half_h: f32) -> Pos2 {
     let screen = ctx.content_rect();

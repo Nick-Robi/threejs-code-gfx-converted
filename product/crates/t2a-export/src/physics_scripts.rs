@@ -67,7 +67,7 @@ namespace Three2Asset.Wardrobe {{
         [Serializable] public struct ZoneSlot {{ public string Slot; public string MeshName; public int LayerOrder; public bool Removable; }}
         public ZoneSlot[] slots = new ZoneSlot[] {{
 {rows}        }};
-        private static string NormalizePartName(string raw) {{ if (string.IsNullOrEmpty(raw)) return string.Empty; if (raw.StartsWith("T2A_Part_", StringComparison.OrdinalIgnoreCase)) return raw; var k = raw.Trim().ToLowerInvariant(); return k == "hair_style" || k == "hair" ? "T2A_Part_Hair" : "T2A_Part_" + char.ToUpperInvariant(k[0]) + k.Substring(1); }}
+        private static string NormalizePartName(string raw) {{ if (string.IsNullOrWhiteSpace(raw)) return string.Empty; if (raw.StartsWith("T2A_Part_", StringComparison.OrdinalIgnoreCase)) return raw; var k = raw.Trim().ToLowerInvariant(); return k == "hair_style" || k == "hair" ? "T2A_Part_Hair" : "T2A_Part_" + char.ToUpperInvariant(k[0]) + k.Substring(1); }}
         private List<Renderer> ResolveZoneRenderers(string zoneOrSlot, string slotKey, string meshName) {{
             var matched = new List<Renderer>(); var seen = new HashSet<Renderer>(); string[] cands = {{ NormalizePartName(zoneOrSlot), NormalizePartName(slotKey), NormalizePartName(meshName), meshName }};
             foreach (var t in GetComponentsInChildren<Transform>(true)) {{ bool hit = false; foreach (var c in cands) if (!string.IsNullOrEmpty(c) && string.Equals(t.name, c, StringComparison.OrdinalIgnoreCase)) {{ hit = true; break; }} if (hit) foreach (var r in t.GetComponentsInChildren<Renderer>(true)) if (seen.Add(r)) matched.Add(r); }}
@@ -76,7 +76,13 @@ namespace Three2Asset.Wardrobe {{
         }}
         public bool SetSlotVisible(string slot, bool visible) {{
             string slotKey = slot, meshName = slot;
-            foreach (var z in slots) {{ if (!string.Equals(z.Slot, slot, StringComparison.OrdinalIgnoreCase) && !string.Equals(z.MeshName, slot, StringComparison.OrdinalIgnoreCase)) continue; if (!visible && !z.Removable) return false; slotKey = z.Slot; meshName = z.MeshName; break; }}
+            var key = NormalizePartName(slot);
+            foreach (var z in slots) {{
+                if (!string.Equals(NormalizePartName(z.Slot), key, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(NormalizePartName(z.MeshName), key, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!visible && !z.Removable) return false;
+                slotKey = z.Slot; meshName = z.MeshName;
+            }}
             var renderers = ResolveZoneRenderers(slot, slotKey, meshName); if (renderers.Count == 0) return false;
             foreach (var r in renderers) r.enabled = visible; return true;
         }}
@@ -144,13 +150,14 @@ func _toggle_descendant_meshes(node: Node, visible_state: bool) -> int:
 	if node is MeshInstance3D: (node as MeshInstance3D).visible = visible_state
 	for child in node.get_children(): count += _toggle_descendant_meshes(child, visible_state)
 	return count
-func _part_name(raw: String) -> String: return raw if raw.begins_with("T2A_Part_") else ("T2A_Part_Hair" if raw.to_lower() == "hair_style" else "T2A_Part_" + raw.capitalize())
+func _part_name(raw: String) -> String: return raw if raw.to_lower().begins_with("t2a_part_") else ("T2A_Part_Hair" if raw.to_lower() == "hair_style" else "T2A_Part_" + raw.capitalize())
 func set_wardrobe_zone_visible(zone_name: String, visible_state: bool) -> bool:
 	var slot_key := zone_name; var target_name := zone_name
+	var key := _part_name(zone_name).to_lower()
 	for z in _wardrobe.get("zones", []):
-		if str(z.get("slot", "")).to_lower() == zone_name.to_lower() or str(z.get("meshName", "")).to_lower() == zone_name.to_lower():
+		if _part_name(str(z.get("slot", ""))).to_lower() == key or _part_name(str(z.get("meshName", ""))).to_lower() == key:
 			if not visible_state and not bool(z.get("removable", true)): return false
-			slot_key = str(z.get("slot", zone_name)); target_name = str(z.get("meshName", zone_name)); break
+			slot_key = str(z.get("slot", zone_name)); target_name = str(z.get("meshName", zone_name))
 	for cand in [_part_name(zone_name), _part_name(slot_key), target_name, zone_name]:
 		var node := find_child(cand, true, false) as Node3D
 		if node != null:
@@ -181,6 +188,10 @@ def build_collision_elem(collider, scale_cm, ue):
         tail = [float(v) * scale_cm for v in collider.get("tail", [0.0, 0.0, 0.0])]
         elem = (getattr(ue, "KSphylElem", None) or getattr(ue, "SphylElem"))()
         elem.center = ue.Vector((off[0] + tail[0]) * 0.5, (off[1] + tail[1]) * 0.5, (off[2] + tail[2]) * 0.5); elem.radius = rad; elem.length = math.dist(off, tail); elem.name = collider["name"]
+        dx, dy, dz = (b - a for a, b in zip(off, tail))
+        pitch = -math.degrees(math.atan2(math.hypot(dx, dy), dz))
+        yaw = math.degrees(math.atan2(dy, dx))
+        elem.rotation = ue.Rotator(roll=0.0, pitch=pitch, yaw=yaw) if hasattr(ue, "Rotator") else (0.0, pitch, yaw)
         return ("sphyl", elem)
     elem = (getattr(ue, "KSphereElem", None) or getattr(ue, "SphereElem"))(); elem.center = ue.Vector(off[0], off[1], off[2]); elem.radius = rad; elem.name = collider["name"]
     return ("sphere", elem)
@@ -198,7 +209,10 @@ def apply_physics_to_assets(data, skeletal_mesh, physics_asset, ue):
                 body = ue.SkeletalBodySetup(); body.set_editor_property("bone_name", col["boneName"]); setups.append(body); by_bone[bkey] = body
             if body is None: continue
             agg = body.get_editor_property("agg_geom"); kind, elem = build_collision_elem(col, scale, ue)
-            (agg.sphyl_elems if kind == "sphyl" else agg.sphere_elems).append(elem); body.set_editor_property("agg_geom", agg); applied_colliders += 1
+            field = "sphyl_elems" if kind == "sphyl" else "sphere_elems"
+            shapes = [s for s in getattr(agg, field) if str(s.name) != str(elem.name)]
+            setattr(agg, field, shapes + [elem])
+            body.set_editor_property("agg_geom", agg); applied_colliders += 1
         physics_asset.set_editor_property("skeletal_body_setups", setups)
     applied_tags = 0
     if hasattr(ue.EditorAssetLibrary, "set_metadata_tag"):
@@ -351,9 +365,12 @@ export class TinyNedoClothRuntime {
   }
 }
 export function setWardrobeZoneVisible(rootObject3D, zone, visible) {
-  if (!rootObject3D || !zone) return 0; const zLow = String(zone).toLowerCase(), entry = T2A_WARDROBE_MANIFEST.zones.find((z) => z.slot.toLowerCase() === zLow || z.meshName.toLowerCase() === zLow);
-  if (entry && !visible && !entry.removable) return 0;
+  if (!rootObject3D || !zone) return 0;
   const toPart = (s) => { const k = String(s).toLowerCase(); return k.startsWith("t2a_part_") ? k : (k === "hair_style" ? "t2a_part_hair" : `t2a_part_${k}`); };
+  const zLow = String(zone).toLowerCase(), key = toPart(zLow);
+  const matches = T2A_WARDROBE_MANIFEST.zones.filter(z => toPart(z.slot) === key || toPart(z.meshName) === key);
+  if (!visible && matches.some(z => !z.removable)) return 0;
+  const entry = matches[0];
   const targets = new Set([toPart(zLow), zLow]); if (entry?.slot) targets.add(toPart(entry.slot)); if (entry?.meshName) targets.add(entry.meshName.toLowerCase());
   const toggled = new Set(); walkNodes(rootObject3D, (n) => { if (targets.has((n.name || "").toLowerCase())) { n.visible = Boolean(visible); walkNodes(n, (d) => { if (d.isMesh) { d.visible = Boolean(visible); toggled.add(d); } }); } });
   if (toggled.size === 0 && entry?.meshName) { const pfx = entry.meshName.toLowerCase(); walkNodes(rootObject3D, (n) => { if (n.isMesh && (n.name || "").toLowerCase().startsWith(pfx)) { n.visible = Boolean(visible); toggled.add(n); } }); }

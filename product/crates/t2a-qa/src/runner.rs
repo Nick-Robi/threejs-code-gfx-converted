@@ -94,7 +94,7 @@ pub fn evaluate_parity_document(
     let started = Instant::now();
     validate_directories(ref_dir, test_dir, out_dir)?;
 
-    if options.ppd <= 0.0 || !options.ppd.powi(2).is_normal() || options.ppd > f64::from(u32::MAX) {
+    if !crate::flip::valid_ppd(options.ppd) {
         return Err(T2aError::Qa(format!("invalid FLIP ppd={}", options.ppd)));
     }
     let evaluated = evaluate_views(ref_dir, test_dir, options.ppd)?;
@@ -234,6 +234,11 @@ fn validate_directories(ref_dir: &Path, test_dir: &Path, out_dir: &Path) -> T2aR
     }
     let ref_canon = fs::canonicalize(ref_dir)?;
     let test_canon = fs::canonicalize(test_dir)?;
+    if ref_canon.starts_with(&test_canon) || test_canon.starts_with(&ref_canon) {
+        return Err(T2aError::Qa(
+            "reference and candidate directories must be disjoint".to_string(),
+        ));
+    }
     let out_resolved = resolve_for_prefix_check(out_dir)?;
     if out_resolved.starts_with(&ref_canon) || out_resolved.starts_with(&test_canon) {
         return Err(T2aError::Qa(

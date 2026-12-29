@@ -1,0 +1,19 @@
+{
+  "root_cause": "Pose visibility indexed the original material array even when a manual scene used the viewport default material.",
+  "prevention": "Use an optional material lookup in pose visibility, preserving the face-to-body alias for known materials.",
+  "scope": "Checked GPU scene upload, scene pose deformation and Studio callback array indexing. One production visibility lookup was unchecked. The known-material test fixture remains unchanged.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-studio/src/wgpu_callback.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/wgpu_callback.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio_pose_allows_missing_materials",
+    "failure": "The empty material list panicked at index zero, exit 101.",
+    "success": "Missing and out-of-range indices yield no zone. Face and Hair map to Body and Hair respectively, exit 0.",
+    "mutation": "Reinstating direct material indexing reproduced an out-of-bounds panic with exit 101. Restoring get(index) passed, exit 0.",
+    "sha256": "7e5ea27ada4002c8dd8d2b917956c2ec9ae3c1537e8cd226afd51c610235bc23"
+  }
+}

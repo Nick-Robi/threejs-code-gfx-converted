@@ -41,9 +41,20 @@ function decomposeTrs(mat) {
   return { position: [p.x, p.y, p.z], rotation: [q.x, q.y, q.z, q.w], scale: [s.x, s.y, s.z] };
 }
 
-function mat4ToArray(mat) {
-  const e = mat.elements;
-  return [e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10], e[11], e[12], e[13], e[14], e[15]];
+function placementBounds(obj) {
+  if (obj.isInstancedMesh) {
+    obj.geometry.computeBoundingBox();
+    obj.computeBoundingBox();
+    return obj.boundingBox;
+  }
+  const bounds = new THREE.Box3(), part = new THREE.Box3(), matrix = new THREE.Matrix4();
+  for (let i = 0; i < obj.maxInstanceCount; i += 1) {
+    try { if (!obj.getVisibleAt(i)) continue; } catch { continue; }
+    if (!obj.getBoundingBoxAt(obj.getGeometryIdAt(i), part)) continue;
+    obj.getMatrixAt(i, matrix);
+    bounds.union(part.applyMatrix4(matrix));
+  }
+  return bounds;
 }
 
 function classifyNodeKind(obj) {
@@ -73,9 +84,14 @@ function collectRetainedSet(root, assetNodeIds, includeInvisible) {
   return keep;
 }
 
-function computePivotNormalization(retained, unitScale, normalizePivot) {
+function computePivotNormalization(retained, unitScale, normalizePivot, placements) {
   const boxes = [], tmp = new THREE.Box3();
   for (const obj of retained) {
+    if (placements.has(obj)) {
+      const bounds = boxToJson(tmp.copy(placements.get(obj)).applyMatrix4(obj.matrixWorld));
+      if (bounds) boxes.push(bounds);
+      continue;
+    }
     if (obj.isSkinnedMesh && obj.skeleton) {
       obj.skeleton.update();
       if (typeof obj.computeBoundingBox === "function") obj.computeBoundingBox();
@@ -160,7 +176,11 @@ export function extractSkeletonFromScene(scene, opts = {}) {
   sanitizeSceneGeometries(scene);
   const unitScale = opts.unitScale ?? 1, normalizePivot = opts.normalizePivot ?? true, includeInvisible = opts.includeInvisible ?? false;
   const retained = collectRetainedSet(scene, opts.assetNodeIds, includeInvisible);
-  const pivot = opts.pivotNormalization ?? computePivotNormalization(retained, unitScale, normalizePivot);
+  const placements = new Map();
+  for (const obj of retained) {
+    if (obj.isInstancedMesh || obj.isBatchedMesh) placements.set(obj, placementBounds(obj));
+  }
+  const pivot = opts.pivotNormalization ?? computePivotNormalization(retained, unitScale, normalizePivot, placements);
   const normMat = new THREE.Matrix4()
     .makeTranslation(pivot.translationOffset[0], pivot.translationOffset[1], pivot.translationOffset[2])
     .multiply(new THREE.Matrix4().makeScale(pivot.unitScale, pivot.unitScale, pivot.unitScale));
@@ -184,11 +204,23 @@ export function extractSkeletonFromScene(scene, opts = {}) {
     const det = obj.matrixWorld.determinant();
     let localBounds = null, worldBounds = null, primitiveSpineId = null;
     const meshIds = [];
-    if (obj.isMesh && obj.geometry) {
+    if (placements.has(obj)) {
+      meshIds.push(obj.uuid);
+      localBounds = boxToJson(placements.get(obj));
+      worldBounds = boxToJson(tmpBox.copy(placements.get(obj)).applyMatrix4(worldNormMat));
+    } else if (obj.isMesh && obj.geometry) {
       meshIds.push(obj.uuid); localBounds = computeLocalBounds(obj.geometry);
       obj.geometry.computeBoundingBox();
       if (obj.geometry.boundingBox) { tmpBox.copy(obj.geometry.boundingBox).applyMatrix4(worldNormMat); worldBounds = boxToJson(tmpBox); }
-      const spine = extractPrimitiveSpine(obj.geometry, id, `spine_${String(primitiveSpines.length).padStart(3, "0")}`, obj.matrixWorld, pivot);
+    }
+    if (obj.isMesh && obj.geometry && !obj.isBatchedMesh && (!obj.isInstancedMesh || obj.count === 1)) {
+      let spineWorld = obj.matrixWorld;
+      if (obj.isInstancedMesh) {
+        const instance = new THREE.Matrix4();
+        obj.getMatrixAt(0, instance);
+        spineWorld = obj.matrixWorld.clone().multiply(instance);
+      }
+      const spine = extractPrimitiveSpine(obj.geometry, id, `spine_${String(primitiveSpines.length).padStart(3, "0")}`, spineWorld, pivot);
       if (spine) {
         primitiveSpines.push(spine); primitiveSpineId = spine.id;
         if (opts.synthesizeSpineJoints !== false) curveSkeletonJoints.push(...spineToJoints(spine, null, obj.name || id, meshIds));
@@ -196,7 +228,7 @@ export function extractSkeletonFromScene(scene, opts = {}) {
     }
     nodes.push({
       id, name: obj.name || obj.type || id, parentId, childIds, nodeKind: classifyNodeKind(obj),
-      localTransform, worldTransform, worldMatrix: mat4ToArray(worldNormMat), localBounds, worldBounds,
+      localTransform, worldTransform, worldMatrix: worldNormMat.toArray(), localBounds, worldBounds,
       pivotOrigin: [...worldTransform.position], meshIds, primitiveSpineId, determinant: det, negativeScale: det < 0,
     });
   }

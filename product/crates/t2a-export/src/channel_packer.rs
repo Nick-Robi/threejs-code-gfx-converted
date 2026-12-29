@@ -267,6 +267,14 @@ pub fn pack_unity_textures(
     Ok(UnityPackedTextures { materials: manifest, postprocessor_script })
 }
 
+fn roblox_maps(ch: &DecodedMaterialChannels, cap: u32) -> [RgbaImage; 4] {
+    let normal = downscale_rgba_box_max_res(&ch.normal_gl, cap, true);
+    let color = crate::pixel_ops::resize_rgba_box_srgb(&ch.base_color, normal.width(), normal.height());
+    let rough = downscale_rgba_box_max_res(&extract_grayscale_channel(&ch.orm, 1), cap, false);
+    let metal = downscale_rgba_box_max_res(&extract_grayscale_channel(&ch.orm, 2), cap, false);
+    [color, normal, rough, metal]
+}
+
 pub fn pack_roblox_textures(
     materials: &[EncodedMaterialTextures],
     submeshes: &[ConditionedSubmeshData],
@@ -290,10 +298,7 @@ pub fn pack_roblox_textures(
         .par_iter()
         .map(|(encoded, name)| -> T2aResult<(String, RobloxMaterialPacked)> {
             let ch = decode_material_channels(encoded)?;
-            let color = downscale_rgba_box_max_res(&ch.base_color, cap, false);
-            let normal = downscale_rgba_box_max_res(&ch.normal_gl, cap, true);
-            let rough = downscale_rgba_box_max_res(&extract_grayscale_channel(&ch.orm, 1), cap, false);
-            let metal = downscale_rgba_box_max_res(&extract_grayscale_channel(&ch.orm, 2), cap, false);
+            let [color, normal, rough, metal] = roblox_maps(&ch, cap);
             let (c_f, n_f, r_f, m_f) = (
                 format!("{name}_ColorMap.png"),
                 format!("{name}_NormalMap.png"),
@@ -332,4 +337,22 @@ pub fn pack_roblox_textures(
         max_res: cap,
         uv_bounds,
     })
+}
+
+#[test]
+fn audit_roblox_color_preserves_linear_light() {
+    let striped = RgbaImage::from_fn(2, 1, |x, _| image::Rgba([(255 * x) as u8; 4]));
+    let channels = DecodedMaterialChannels {
+        base_color: striped.clone(),
+        normal_gl: solid_rgba(2, 1, [128, 128, 255, 255]),
+        orm: striped.clone(),
+        ao: striped.clone(),
+        emissive: None,
+    };
+    assert_eq!(roblox_maps(&channels, 2)[0], striped);
+    let [color, normal, rough, metal] = roblox_maps(&channels, 1);
+    assert_eq!(normal.get_pixel(0, 0).0, [128, 128, 255, 255]);
+    assert_eq!(rough.get_pixel(0, 0).0, [128, 128, 128, 255]);
+    assert_eq!(metal, rough);
+    assert_eq!(color.get_pixel(0, 0).0, [188, 188, 188, 128]);
 }

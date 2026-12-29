@@ -113,14 +113,7 @@ fn push_spine_ring(
 ) {
     let r = radius.max(0.003);
     let (n, b) = orthonormal_ring_frame(normal, binormal, tangent);
-    let segs = segments.max(8);
-    let mut prev = center + n * r;
-    for i in 1..=segs {
-        let theta = (i as f32 / segs as f32) * TAU;
-        let curr = center + (n * theta.cos() + b * theta.sin()) * r;
-        push_segment(out, prev, curr, SPINE_RING_COLOR);
-        prev = curr;
-    }
+    push_circle_ring(out, center, n, b, r, segments, SPINE_RING_COLOR);
 }
 
 pub fn build_skeleton_overlay_vertices(skeleton: &SkeletonIr) -> Vec<OverlayVertex> {

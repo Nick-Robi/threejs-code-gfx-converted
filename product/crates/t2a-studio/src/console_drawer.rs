@@ -26,7 +26,10 @@ fn draw_slim_progress_bar(ui: &mut Ui, p: &StudioPalette, frac: f32, fill_col: e
 
 pub fn show_console_drawer(ui: &mut Ui, state: &mut StudioState) {
     let p = palette_for(state.theme_grade);
-    let diag_count = state.analysis.as_ref().map_or(0, |a| a.diagnostics.len());
+    let diag_count = state.analysis.as_ref().map_or_else(
+        || if state.analysis_error.is_some() { "failed".to_owned() } else { "unavailable".to_owned() },
+        |a| a.diagnostics.len().to_string(),
+    );
     let cli_cmd = state
         .loaded_job
         .as_ref()
@@ -130,11 +133,15 @@ pub fn show_console_drawer(ui: &mut Ui, state: &mut StudioState) {
                 }
             }
             ConsoleDrawerTab::Diagnostics => {
-                let diags = state
-                    .analysis
-                    .as_ref()
-                    .map(|a| a.diagnostics.clone())
-                    .unwrap_or_default();
+                let Some(analysis) = &state.analysis else {
+                    if let Some(err) = &state.analysis_error {
+                        ui.label(text_body(format!("AST analysis failed: {err}"), 12.0, p.fail));
+                    } else {
+                        ui.label(text_body("AST analysis unavailable.", 12.0, p.ink_muted));
+                    }
+                    return;
+                };
+                let diags = &analysis.diagnostics;
                 if diags.is_empty() {
                     ui.label(text_medium("0 AST unbakeable diagnostics — full deterministic bake path.", 12.0, p.pass));
                 } else {
@@ -213,7 +220,7 @@ pub fn show_status_bar(ui: &mut Ui, state: &mut StudioState) {
         if total_w >= 1120.0 {
             vertical_hairline(ui, p, 14.0);
             let dirty_mark = if state.code_dirty { " ●" } else { "" };
-            let file_info = format!("{}{} · Ln {}", state.entry_file, dirty_mark, state.active_code_line + 1);
+            let file_info = format!("{}{} · Ln {}", state.active_document().0, dirty_mark, state.active_code_line + 1);
             ui.label(text_mono(file_info, 11.5, p.ink_muted));
         }
 
@@ -257,6 +264,7 @@ pub fn show_status_bar(ui: &mut Ui, state: &mut StudioState) {
                 let (qa_lbl, qa_col) = match job.parity_report.as_ref().map(|r| r.passed) {
                     Some(true) => ("14/14 PASS", p.pass),
                     Some(false) => ("PARITY FAIL", p.fail),
+                    None if job.sidecar_errors.contains_key("parity-report.json") => ("QA ERROR", p.fail),
                     None => ("NO QA", p.ink_muted),
                 };
                 if ui

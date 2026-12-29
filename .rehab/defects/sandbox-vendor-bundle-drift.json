@@ -1,0 +1,20 @@
+{
+  "root_cause": "The sandbox server imports the checked-in vendor.min.js. Existing vendor tests bundled vendor.mjs from source, so they passed even though the shipped registry lacked the production jsxDEV adapter and instancing loaders.",
+  "prevention": "The sandbox CI suite now imports the shipped executable in an isolated environment. It creates a keyed React element through jsxDEV and round-trips instanced geometry through both BufferGeometryLoader and ObjectLoader for three and three/webgpu, checking instance count and attribute divisor.",
+  "scope": "Searched the tracked tree for vendor.min.js, jsxDEV and the instancing loaders. Traced build.mjs through server_assets.rs and server.rs to one shipped vendor bundle. Both backend aliases share this file. The runtime and Basis assets were preserved.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/assets/sandbox/vendor.min.js",
+    "product/sandbox-js/tests/vendor_bundle.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/vendor_bundle.test.mjs",
+    "command": "node --test product/sandbox-js/tests/vendor_bundle.test.mjs",
+    "failure": "At 1f32204 all three checks failed with exit 1. jsxDEV was not a function. Both registries restored Infinity instances instead of four, and a separate probe measured a divisor of one instead of two.",
+    "success": "After copying only vendor.min.js from the isolated locked npm build, all three tests passed with exit 0 in normal and shared-process modes. Both loaders preserved four instances and a divisor of two.",
+    "mutation": "Using an in-memory Node module load hook, disabled jsxDEV, substituted the raw three ObjectLoader and substituted the raw three/webgpu BufferGeometryLoader in separate runs. Each exited 1 with only its corresponding test failing. Without the hook all three passed again, exit 0.",
+    "sha256": "1fe5c58cd18f0278b9571c61d9e82d3ab9cb7d9370dd9996f566020712241b69"
+  }
+}

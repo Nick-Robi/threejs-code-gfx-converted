@@ -1,16 +1,33 @@
 import { THREE } from "./vendor_refs.mjs";
 import { readFloatAttr, readU16Joints } from "./clock.mjs";
+import { prepareMeshChannels } from "./geometry_channels.mjs";
 
 export function bakeMorphTargetsInPlace(mesh, geo) {
+  prepareMeshChannels(geo);
   const influences = mesh.morphTargetInfluences;
   if (!Array.isArray(influences) || influences.length === 0) return false;
-  const posTargets = geo.morphAttributes?.position;
-  if (!Array.isArray(posTargets) || posTargets.length === 0) return false;
-  let anyActive = false;
-  for (let i = 0; i < Math.min(influences.length, posTargets.length); i += 1) {
-    if (Math.abs(influences[i] || 0) > 1e-6) { anyActive = true; break; }
+  const posTargets = geo.morphAttributes?.position ?? [];
+  const colors = geo.morphAttributes?.color ?? [];
+  const base = geo.getAttribute("color");
+  if (!influences.some(w => Math.abs(w) > 1e-6)) return false;
+  if (base && colors.length) {
+    const values = readFloatAttr(base);
+    const relative = geo.morphTargetsRelative;
+    for (let i = 0; i < base.count; i += 1) {
+      for (let c = 0; c < Math.min(3, base.itemSize); c += 1) {
+        const initial = base.getComponent(i, c);
+        let value = initial;
+        for (let t = 0; t < colors.length; t += 1) {
+          const weight = influences[t] || 0;
+          if (weight) value += weight * (colors[t].getComponent(i, c) - (relative ? 0 : initial));
+        }
+        values[i * base.itemSize + c] = value;
+      }
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(values, base.itemSize));
+    delete geo.morphAttributes.color;
   }
-  if (!anyActive) return false;
+  if (!posTargets.length) return !!(base && colors.length);
 
   const pos = geo.getAttribute("position"), norm = geo.getAttribute("normal");
   const normTargets = geo.morphAttributes?.normal, relative = geo.morphTargetsRelative !== false;
@@ -145,16 +162,26 @@ export function bakeSkinnedPoseAndExtractSkin(mesh, geo, uuidToNodeId) {
   return { boneNodeIds, inverseBindMatrices };
 }
 
+export const POINT_MARKER_LIMIT = 4096;
+
+export function selectedElements(geometry) {
+  const index = geometry.getIndex();
+  const total = index?.count ?? geometry.getAttribute("position")?.count ?? 0;
+  const { start, count } = geometry.drawRange;
+  const first = Math.max(0, start);
+  return {
+    count: Math.max(0, Math.min(total, start + count) - first),
+    at: i => index ? index.getX(first + i) : first + i,
+  };
+}
+
 export function buildLineRibbonGeometry(lineObj) {
   const pos = lineObj.geometry?.getAttribute("position");
   if (!pos || pos.count < 2) return null;
-  const idx = lineObj.geometry.getIndex(), n = idx ? idx.count : pos.count, pairs = [];
-  if (lineObj.isLineSegments) {
-    for (let i = 0; i + 1 < n; i += 2) pairs.push([idx ? idx.getX(i) : i, idx ? idx.getX(i + 1) : i + 1]);
-  } else {
-    for (let i = 0; i + 1 < n; i += 1) pairs.push([idx ? idx.getX(i) : i, idx ? idx.getX(i + 1) : i + 1]);
-    if (lineObj.isLineLoop && n > 2) pairs.push([idx ? idx.getX(n - 1) : n - 1, idx ? idx.getX(0) : 0]);
-  }
+  const { count: n, at } = selectedElements(lineObj.geometry);
+  const pairs = [], step = lineObj.isLineSegments ? 2 : 1;
+  for (let i = 0; i + 1 < n; i += step) pairs.push([at(i), at(i + 1)]);
+  if (lineObj.isLineLoop && n > 2) pairs.push([at(n - 1), at(0)]);
   if (pairs.length === 0) return null;
   lineObj.geometry.computeBoundingBox();
   const box = lineObj.geometry.boundingBox, diag = box ? box.min.distanceTo(box.max) : 1;
@@ -200,13 +227,17 @@ export function buildLineRibbonGeometry(lineObj) {
 export function buildPointsMarkerGeometry(pointsObj) {
   const pos = pointsObj.geometry?.getAttribute("position");
   if (!pos || pos.count === 0) return null;
-  const count = Math.min(pos.count, 4096);
+  const selected = selectedElements(pointsObj.geometry);
+  const count = Math.min(selected.count, POINT_MARKER_LIMIT);
+  if (!count) return null;
+  if (count < selected.count) console.warn("Point proxy truncated from " + selected.count + " to " + count + " markers.");
   const r = Math.max(0.0025, Math.min(0.03, Number(pointsObj.material?.size ?? 0.03) * 0.16));
   const colAttr = pointsObj.geometry.getAttribute("color");
   const ov = [[r, 0, 0], [-r, 0, 0], [0, r, 0], [0, -r, 0], [0, 0, r], [0, 0, -r]];
   const ot = [[0, 2, 4], [4, 2, 1], [1, 2, 5], [5, 2, 0], [4, 3, 0], [1, 3, 4], [5, 3, 1], [0, 3, 5]];
   const verts = [], cols = [], indices = [];
-  for (let i = 0; i < count; i += 1) {
+  for (let element = 0; element < count; element += 1) {
+    const i = selected.at(element);
     const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i), base = verts.length / 3;
     for (const v of ov) {
       verts.push(px + v[0], py + v[1], pz + v[2]);

@@ -1,0 +1,19 @@
+{
+  "root_cause": "An angle test against only the first incident face did not bound the separation between other faces.",
+  "prevention": "Check all pairs before reusing a smooth normal, with a sufficient half-angle cone shortcut for dense smooth fans. Exercise different orders, dense and uneven fans.",
+  "scope": "Searched for welded normal accumulation and crease thresholds in product crates. The conditioner calls one shared compute_crease_normals implementation.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-geom/src/mesh_math.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-geom/tests/audit_geometry.rs",
+    "command": "cargo test --offline -j 2 -p t2a-geom --test audit_geometry",
+    "failure": "A 40 degree crease merged faces at minus and plus 30 degrees when the center face came first. Exit 101.",
+    "success": "Both outer normals are distinct for all three orders and smooth at 70 degrees. An uneven dense smooth fan keeps its shared vertices.",
+    "mutation": "Reverting to first-face agreement failed the dense split assertion with exit 101. The original three-face test also failed independently before repair. Restoration passed all five tests.",
+    "sha256": "6eb60bd3757340ec5add7b7d7ee1bfc4f3655b0a1df7336f0a43f1b5801a7c16"
+  }
+}

@@ -169,39 +169,40 @@ impl ColabOffloadAdapter {
         );
 
         let python_script = format!(
-            "import argparse\n\
-             import json\n\
-             import os\n\
-             import subprocess\n\
-             import sys\n\
-             from pathlib import Path\n\
-             \n\
-             def main() -> int:\n\
-                 ap = argparse.ArgumentParser(prog='colab_batch_job.py')\n\
-                 ap.add_argument('--fixtures', default='{fixtures_csv}')\n\
-                 ap.add_argument('--res', type=int, default={res})\n\
-                 ap.add_argument('--ssaa', type=int, default={ssaa})\n\
-                 ap.add_argument('--bake-ao', action='store_true')\n\
-                 ap.add_argument('--out-dir', default='/content/work/{COLAB_PROJECT_NAME}/out')\n\
-                 args = ap.parse_args()\n\
-                 out_dir = Path(args.out_dir)\n\
-                 out_dir.mkdir(parents=True, exist_ok=True)\n\
-                 cmd = [\n\
-                     'three2asset', 'gold-suite',\n\
-                     '--out-dir', str(out_dir),\n\
-                     '--res', str(args.res),\n\
-                     '--ssaa', str(args.ssaa),\n\
-                     '--fixtures', args.fixtures,\n\
-                 ]\n\
-                 if args.bake_ao:\n\
-                     cmd.append('--bake-ao')\n\
-                 proc = subprocess.run(cmd, check=False)\n\
-                 summary = {{'project': '{COLAB_PROJECT_NAME}', 'exitCode': proc.returncode, 'outDir': str(out_dir)}}\n\
-                 (out_dir / 'colab-batch-summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')\n\
-                 return proc.returncode\n\
-             \n\
-             if __name__ == '__main__':\n\
-                 raise SystemExit(main())\n"
+            "import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog='colab_batch_job.py')
+    ap.add_argument('--fixtures', default='{fixtures_csv}')
+    ap.add_argument('--res', type=int, default={res})
+    ap.add_argument('--ssaa', type=int, default={ssaa})
+    ap.add_argument('--bake-ao', action='store_true')
+    ap.add_argument('--out-dir', default='/content/work/{COLAB_PROJECT_NAME}/out')
+    args = ap.parse_args()
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        'three2asset', 'gold-suite',
+        '--out-dir', str(out_dir),
+        '--res', str(args.res),
+        '--ssaa', str(args.ssaa),
+        '--fixtures', args.fixtures,
+    ]
+    if args.bake_ao:
+        cmd.append('--bake-ao')
+    proc = subprocess.run(cmd, check=False)
+    summary = {{'project': '{COLAB_PROJECT_NAME}', 'exitCode': proc.returncode, 'outDir': str(out_dir)}}
+    (out_dir / 'colab-batch-summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
+    return proc.returncode
+
+if __name__ == '__main__':
+    raise SystemExit(main())
+"
         );
 
         Ok(ColabBatchScriptOutput {

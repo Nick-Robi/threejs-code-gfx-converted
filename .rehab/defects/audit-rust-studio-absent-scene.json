@@ -1,0 +1,19 @@
+{
+  "root_cause": "The viewport scheduled a callback without a scene, allowing persistent GPU state to show the previous job.",
+  "prevention": "Schedule ViewportPaintCallback only when shared_scene is present. Keep non-GPU overlays independent.",
+  "scope": "Checked Studio callers and sibling Rust paths for viewport_pane. Counts cover the affected production decisions. Synthetic state, isolated paths and offline handlers were used.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-studio/src/viewport_pane.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/audit_studio.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio",
+    "failure": "Clearing the displayed scene still scheduled a draw. Exit 101.",
+    "success": "The synthetic egui frame contains one callback for a scene and zero after clearing it. Exit 0.",
+    "mutation": "Unconditionally scheduling the callback failed no_scene_skips_gpu_callback in isolated single-fault runs (101). Each restored control passed (0). The unmodified candidate passed all 29 regressions.",
+    "sha256": "3f0f34bb9489ac08bc8ff6370531412c2038a9ea08915a306b0cf0b64839aef0"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "root_cause": "The queue monitor sent an output path on every exit and the consumer treated an existing file as success.",
+  "prevention": "Require completed status in replayed and live events and a matching completed job with a readable GLB before declaring success.",
+  "scope": "Checked Studio callers and sibling Rust paths for backend, state_actions. Counts cover the affected production decisions. Synthetic state, isolated paths and offline handlers were used.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-studio/src/backend.rs",
+    "product/crates/t2a-studio/src/state_actions.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/audit_studio.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio",
+    "failure": "An earlier GLB changed QA Failed to Completed and loaded. Exit 101.",
+    "success": "Failure, cancellation, missing and malformed output stay distinct. Valid output loads for a matching completed job. Exit 0.",
+    "mutation": "Removing the completed-status check and separately mapping both stream terminal statuses to Completed failed completion_requires_success_and_readable_artifact, audit_studio_replayed_and_live_terminals in isolated single-fault runs (101). Each restored control passed (0). The unmodified candidate passed all 29 regressions.",
+    "sha256": "3f0f34bb9489ac08bc8ff6370531412c2038a9ea08915a306b0cf0b64839aef0"
+  }
+}

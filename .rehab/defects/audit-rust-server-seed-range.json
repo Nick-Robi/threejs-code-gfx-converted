@@ -1,0 +1,20 @@
+{
+  "root_cause": "Unchecked u64 to u32 casts silently wrapped character and material seeds.",
+  "prevention": "Use checked integer conversion and publish the u32 maximum on both seed fields.",
+  "scope": "Searched seed access in the MCP dispatchers and schema. Both truncating handlers share one parser with legacy customization.",
+  "found": 2,
+  "fixed": 2,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-server/src/mcp_stdio.rs",
+    "product/crates/t2a-server/src/mcp_protocol.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-server/tests/audit_mcp.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-server --lib --test audit_mcp --no-fail-fast",
+    "failure": "Restoring the two unchecked casts failed seed_bounds when 4294967296 was silently accepted.",
+    "success": "The handlers preserve 0 and u32::MAX and reject overflow, negative and fractional seeds. Both schema maxima agree.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring the two unchecked casts failed seed_bounds when 4294967296 was silently accepted. After reversal, The handlers preserve 0 and u32::MAX and reject overflow, negative and fractional seeds. Both schema maxima agree.",
+    "sha256": "90db66e4f95c3a5285ff749bb98df78a32cdf92269b3031361181b26f2924ece"
+  }
+}

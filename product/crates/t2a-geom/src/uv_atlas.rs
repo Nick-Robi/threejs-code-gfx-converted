@@ -267,12 +267,14 @@ pub fn unwrap_and_pack_dual_uv(parts: &[ConditionedPart], opts: &DualUvOptions) 
     let mut packed_charts_by_material = BTreeMap::new();
     let (mut total_charts, mut total_oob, mut total_overlaps) = (0u32, 0u32, 0usize);
     let (mut sum_fill, mut sum_tpu, mut group_count) = (0.0f64, 0.0f64, 0.0f64);
+    let mut has_grid_fallback = false;
     let mut effective_padding = opts.padding_px;
 
     for (mat_id, packed, sub_out) in group_results {
         total_charts += packed.rects.len() as u32;
         total_overlaps += packed.overlapping_pairs;
         sum_fill += f64::from(packed.fill_ratio);
+        has_grid_fallback |= packed.scale_px_per_unit == 0.0;
         sum_tpu += f64::from(packed.scale_px_per_unit);
         effective_padding = effective_padding.min(packed.effective_padding_px);
         group_count += 1.0;
@@ -300,7 +302,7 @@ pub fn unwrap_and_pack_dual_uv(parts: &[ConditionedPart], opts: &DualUvOptions) 
             preserved_source_uv_name: "uv".to_string(),
             atlas_width: opts.atlas_width,
             atlas_height: opts.atlas_height,
-            texels_per_unit: (sum_tpu / denom).max(1.0e-3) as f32,
+            texels_per_unit: if has_grid_fallback { 0.0 } else { (sum_tpu / denom).max(1.0e-3) as f32 },
             padding_px: effective_padding,
             chart_count: total_charts.max(1),
             fill_ratio: (sum_fill / denom).clamp(0.0, 1.0) as f32,

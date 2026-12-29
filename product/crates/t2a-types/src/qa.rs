@@ -186,13 +186,10 @@ impl ParityGateProfile {
 
 // WHY(invariant): `LOD1_THRESHOLDS` relaxes only silhouette IoU and normals of `ParityThresholds::for_mode`; decimation keeps UVs, so color limits stay.
 pub const LOD1_THRESHOLDS: ParityThresholds = ParityThresholds {
-    flip_mean_max: 0.05,
     silhouette_iou_min: 0.97,
-    albedo_delta_e00_mean_max: 1.5,
-    albedo_delta_e00_p95_max: 3.0,
-    ssim_min: 0.96,
     world_normal_error_mean_deg_max: 3.0,
     world_normal_error_p95_deg_max: 7.5,
+    ..ParityThresholds::for_mode(ParityComparisonMode::SameRenderer)
 };
 
 // WHY(invariant): `LOD2_THRESHOLDS` differs from `LOD1_THRESHOLDS` only in normal limits: 2x the full-detail limit where LOD1 allows 1.5x.

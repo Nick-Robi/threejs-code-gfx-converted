@@ -45,7 +45,10 @@ function topology(mesh) {
 
 function skin(mesh, skeleton) {
   assert.ok(mesh.isSkinnedMesh && mesh.skeleton === skeleton, mesh.name + " detached rig");
-  const { skinIndex, skinWeight } = mesh.geometry.attributes;
+  const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
+  for (const attr of [skinIndex, skinWeight]) {
+    assert.ok(attr?.itemSize === 4 && attr.count === position.count, mesh.name + " needs four influences per vertex");
+  }
   for (let i = 0; i < skinWeight.array.length; i += 4) {
     let sum = 0;
     for (let k = 0; k < 4; k++) {
@@ -321,3 +324,17 @@ compare({ category: "character", art_style: "realistic", preset: "realistic_atel
 compare({ category: "character", art_style: "anime", preset: "anime_shrine_maiden", height: 1.68, head_ratio: 6.55,
   seed: 2563425122, wardrobe: { hair_style: "long_flowing", headwear: "ribbon", top: "blazer", outerwear: "cape",
     bottom: "pleated_skirt", footwear: "sneakers", accessory: "none" } }, "anime_shrine_maiden/default");
+
+test("skin influence streams require a complete four-component row for every position", () => {
+  const scene = factories.character(THREE, { category: "character", seed: 12 }, false);
+  const mesh = scene.getObjectByName("Torso"), geometry = mesh.geometry;
+  for (const name of ["skinWeight", "skinIndex"]) {
+    const original = geometry.getAttribute(name);
+    for (const [size, count] of [[4, 0], [2, original.count]]) {
+      geometry.setAttribute(name, new THREE.BufferAttribute(new original.array.constructor(size * count), size));
+      assert.throws(() => skin(mesh, mesh.skeleton), /four influences/);
+    }
+    geometry.setAttribute(name, original);
+  }
+  skin(mesh, mesh.skeleton);
+});

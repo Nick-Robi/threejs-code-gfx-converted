@@ -24,22 +24,31 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-fn reveal_in_file_manager(path: &Path) {
+fn file_manager_command(path: &Path, reveal: bool) -> Command {
     #[cfg(target_os = "windows")]
     {
-        let _ = Command::new("explorer.exe")
-            .arg(format!("/select,{}", path.display()))
-            .spawn();
+        let mut command = Command::new("explorer.exe");
+        if reveal {
+            let mut selection = std::ffi::OsString::from("/select,");
+            selection.push(path);
+            command.arg(selection);
+        } else {
+            command.arg(path);
+        }
+        command
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = Command::new("open").arg("-R").arg(path).spawn();
+        let mut command = Command::new("open");
+        if reveal { command.arg("-R"); }
+        command.arg(path);
+        command
     }
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
-        if let Some(parent) = path.parent() {
-            let _ = Command::new("xdg-open").arg(parent).spawn();
-        }
+        let mut command = Command::new("xdg-open");
+        command.arg(if reveal { path.parent().unwrap_or(path) } else { path });
+        command
     }
 }
 
@@ -76,7 +85,7 @@ pub fn show_outputs_pane(ui: &mut Ui, state: &mut StudioState) {
         section_heading(ui, p, "Exported Artifacts & Presets");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if secondary_icon_button(ui, p, IconKind::FolderOpen, "Open Folder", false).clicked() {
-                reveal_in_file_manager(&job_dir);
+                let _ = file_manager_command(&job_dir, false).spawn();
             }
             if secondary_icon_button(ui, p, IconKind::Copy, "Copy Path", false).clicked() {
                 ui.ctx().copy_text(job_dir.display().to_string());
@@ -163,7 +172,7 @@ pub fn show_outputs_pane(ui: &mut Ui, state: &mut StudioState) {
                                 .on_hover_text(&entry.relative_path);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if ui.small_button(text_medium("Reveal", 11.5, p.accent)).clicked() {
-                                    reveal_in_file_manager(&entry.full_path);
+                                    let _ = file_manager_command(&entry.full_path, true).spawn();
                                 }
                                 if ui.small_button(text_medium("Copy", 11.5, p.ink_secondary)).clicked() {
                                     ui.ctx().copy_text(entry.full_path.display().to_string());
@@ -219,11 +228,18 @@ pub fn show_outputs_pane(ui: &mut Ui, state: &mut StudioState) {
     });
     ui.add_space(6.0);
 
+    for error in job.sidecar_errors.values() {
+        ui.label(text_body(error, 12.0, p.fail));
+    }
+    let unavailable = |file: &str| {
+        job.sidecar_errors.get(file).cloned()
+            .unwrap_or_else(|| format!("{file} not present in job directory."))
+    };
     let mut viewer_text = match state.selected_recipe_tab {
-        0 => recipe_json.unwrap_or_else(|| "recipe.json not present in job directory.".to_string()),
-        1 => manifest_json.unwrap_or_else(|| "manifest.json not present in job directory.".to_string()),
-        2 => ps1_text.unwrap_or_else(|| "reproduce.ps1 not present in job directory.".to_string()),
-        _ => sh_text.unwrap_or_else(|| "reproduce.sh not present in job directory.".to_string()),
+        0 => recipe_json.unwrap_or_else(|| unavailable("recipe.json")),
+        1 => manifest_json.unwrap_or_else(|| unavailable("manifest.json")),
+        2 => ps1_text.unwrap_or_else(|| unavailable("reproduce.ps1")),
+        _ => sh_text.unwrap_or_else(|| unavailable("reproduce.sh")),
     };
 
     Frame::NONE
@@ -250,4 +266,20 @@ pub fn show_outputs_pane(ui: &mut Ui, state: &mut StudioState) {
                     );
                 });
         });
+}
+
+#[test]
+fn audit_studio_open_folder_differs_from_reveal() {
+    let dir = Path::new("parent").join("job with spaces");
+    let file = dir.join("asset.glb");
+    let folder = file_manager_command(&dir, false);
+    assert_eq!(folder.get_args().collect::<Vec<_>>(), [dir.as_os_str()]);
+    let reveal = file_manager_command(&file, true);
+    let args: Vec<_> = reveal.get_args().collect();
+    #[cfg(target_os = "windows")]
+    assert_eq!(args[0].to_string_lossy(), format!("/select,{}", file.display()));
+    #[cfg(target_os = "macos")]
+    assert_eq!(args, [std::ffi::OsStr::new("-R"), file.as_os_str()]);
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    assert_eq!(args, [dir.as_os_str()]);
 }

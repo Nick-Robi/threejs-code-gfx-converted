@@ -33,7 +33,7 @@ pub fn allocate_unique_material_names<'a>(
         let base = sanitize_material_stem(raw);
         let mut candidate = base.clone();
         let mut suffix = 2u32;
-        while !seen.insert(candidate.clone()) {
+        while !seen.insert(candidate.to_ascii_lowercase()) {
             candidate = format!("{base}_{suffix}");
             suffix += 1;
         }

@@ -86,19 +86,17 @@ export async function loadGlbForRenderer(url, renderer, opts = {}) {
       ktx2Loader.dispose();
     }
   }
-  applyViewRimToScene(gltf.scene);
   const loadedTextures = new Set();
-  if (deferred.size > 0 && renderer && typeof renderer.initTexture === "function") {
-    const rawAniso = typeof renderer.getMaxAnisotropy === "function"
-      ? renderer.getMaxAnisotropy()
-      : typeof renderer.capabilities?.getMaxAnisotropy === "function"
-        ? renderer.capabilities.getMaxAnisotropy()
-        : 16;
-    const targetAniso = Math.min(16, Math.max(1, Math.floor(rawAniso || 1)));
+  function disposeTextures() {
+    for (const texture of loadedTextures) texture.dispose();
+    loadedTextures.clear();
+  }
+  try {
     const allTexBySource = new Map();
     gltf.scene.traverse((obj) => {
       const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
       for (const mat of mats) {
+        if (!mat) continue;
         for (const val of Object.values(mat)) {
           if (val && val.isTexture && val.source) {
             let set = allTexBySource.get(val.source);
@@ -109,55 +107,66 @@ export async function loadGlbForRenderer(url, renderer, opts = {}) {
         }
       }
     });
-    const uriBySource = new Map();
-    for (const { tex, uri } of deferred.values()) uriBySource.set(tex.source, uri);
-    // WHY(platform): Chromium Blink PartitionAlloc caps live SkBitmaps at ~4 GiB; upload and close one 8K ImageBitmap at a time.
-    for (const [source, uri] of uriBySource.entries()) {
-      const resp = await (realFetch || fetch)(uri);
-      if (!resp.ok) throw new Error(`Failed to stream GLB texture ${uri}: HTTP ${resp.status}`);
-      const blob = await resp.blob();
-      let bmp = await createImageBitmap(blob, {
-        imageOrientation: "none",
-        premultiplyAlpha: "none",
-        colorSpaceConversion: "none",
-      });
-      const capDim = computeSafeDecodeCapDim(
-        uriBySource.size,
-        bmp.width,
-        bmp.height,
-        opts.maxTotalTextureBytes || 0,
-      );
-      if (capDim > 0 && Math.max(bmp.width, bmp.height) > capDim) {
-        const scale = capDim / Math.max(bmp.width, bmp.height);
-        const resizeWidth = Math.max(1, Math.round(bmp.width * scale));
-        const resizeHeight = Math.max(1, Math.round(bmp.height * scale));
-        bmp.close();
-        bmp = await createImageBitmap(blob, {
+    applyViewRimToScene(gltf.scene);
+    if (deferred.size > 0 && renderer && typeof renderer.initTexture === "function") {
+      const rawAniso = typeof renderer.getMaxAnisotropy === "function"
+        ? renderer.getMaxAnisotropy()
+        : typeof renderer.capabilities?.getMaxAnisotropy === "function"
+          ? renderer.capabilities.getMaxAnisotropy()
+          : 16;
+      const targetAniso = Math.min(16, Math.max(1, Math.floor(rawAniso || 1)));
+      const uriBySource = new Map();
+      for (const { tex, uri } of deferred.values()) uriBySource.set(tex.source, uri);
+      // WHY(platform): Chromium Blink PartitionAlloc caps live SkBitmaps at ~4 GiB; upload and close one 8K ImageBitmap at a time.
+      for (const [source, uri] of uriBySource.entries()) {
+        const resp = await (realFetch || fetch)(uri);
+        if (!resp.ok) throw new Error(`Failed to stream GLB texture ${uri}: HTTP ${resp.status}`);
+        const blob = await resp.blob();
+        let bmp = await createImageBitmap(blob, {
           imageOrientation: "none",
           premultiplyAlpha: "none",
           colorSpaceConversion: "none",
-          resizeWidth,
-          resizeHeight,
-          resizeQuality: "high",
         });
+        try {
+          const capDim = computeSafeDecodeCapDim(
+            uriBySource.size,
+            bmp.width,
+            bmp.height,
+            opts.maxTotalTextureBytes || 0,
+          );
+          if (capDim > 0 && Math.max(bmp.width, bmp.height) > capDim) {
+            const scale = capDim / Math.max(bmp.width, bmp.height);
+            const resizeWidth = Math.max(1, Math.round(bmp.width * scale));
+            const resizeHeight = Math.max(1, Math.round(bmp.height * scale));
+            bmp.close();
+            bmp = null;
+            bmp = await createImageBitmap(blob, {
+              imageOrientation: "none",
+              premultiplyAlpha: "none",
+              colorSpaceConversion: "none",
+              resizeWidth,
+              resizeHeight,
+              resizeQuality: "high",
+            });
+          }
+          const bw = bmp.width, bh = bmp.height;
+          const group = allTexBySource.get(source) || new Set();
+          for (const t of group) {
+            if (t.generateMipmaps) t.anisotropy = targetAniso;
+            t.version += 1;
+          }
+          source.data = bmp;
+          source.needsUpdate = true;
+          for (const t of group) renderer.initTexture(t);
+          source.data = { width: bw, height: bh };
+        } finally {
+          bmp?.close();
+        }
       }
-      const bw = bmp.width, bh = bmp.height;
-      const group = allTexBySource.get(source) || new Set();
-      for (const t of group) {
-        if (t.generateMipmaps) t.anisotropy = targetAniso;
-        t.version += 1;
-      }
-      source.data = bmp;
-      source.needsUpdate = true;
-      for (const t of group) renderer.initTexture(t);
-      source.data = { width: bw, height: bh };
-      bmp.close();
     }
+    return { gltf, disposeTextures };
+  } catch (error) {
+    disposeTextures();
+    throw error;
   }
-  return {
-    gltf,
-    disposeTextures() {
-      for (const t of loadedTextures) t.dispose();
-    },
-  };
 }

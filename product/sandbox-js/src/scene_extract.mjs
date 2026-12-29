@@ -1,6 +1,7 @@
 import { THREE } from "./vendor_refs.mjs";
 import { isObjectVisible, sanitizeGeometryAttributes, sanitizeSceneGeometries } from "./clock.mjs";
 import { isWorldSpaceShader } from "./material_meta.mjs";
+import { prepareMeshChannels } from "./geometry_channels.mjs";
 import {
   bakeMorphTargetsInPlace,
   bakeSkinnedPoseAndExtractSkin,
@@ -140,15 +141,21 @@ function extractBatchedRange(mesh, geoId) {
     for (let i = 0; i < range.indexCount; i += 1) out[i] = (idx.getX(range.indexStart + i) - range.vertexStart) >>> 0;
     geo.setIndex(new THREE.BufferAttribute(out, 1));
   }
-  return geo;
+  return prepareMeshChannels(geo);
+}
+
+function instanceBuffer(attribute) {
+  if (attribute.isInstancedBufferAttribute) return attribute;
+  if (attribute.data?.isInstancedInterleavedBuffer) return attribute.data;
 }
 
 function expandInstancedAttributes(geo, idx) {
   const pos = geo.getAttribute("position"); if (!pos) return;
   for (const [name, attr] of Object.entries(geo.attributes)) {
-    if (attr instanceof THREE.InstancedBufferAttribute) {
+    const stream = instanceBuffer(attr);
+    if (stream) {
       const arr = new Float32Array(pos.count * attr.itemSize);
-      const source = Math.floor(idx / attr.meshPerAttribute);
+      const source = Math.floor(idx / stream.meshPerAttribute);
       for (let component = 0; component < attr.itemSize; component += 1) arr[component] = attr.getComponent(source, component);
       for (let offset = attr.itemSize; offset < arr.length; offset += attr.itemSize) arr.copyWithin(offset, 0, attr.itemSize);
       geo.setAttribute(name, new THREE.BufferAttribute(arr, attr.itemSize));
@@ -217,20 +224,26 @@ export function extractRawPartsFromScene(scene, opts = {}, uuidToNodeId = null) 
       const baseMat = Array.isArray(obj.material) ? obj.material[0] || new THREE.MeshStandardMaterial() : obj.material;
       const instReasons = [];
       if (obj.instanceColor !== null) instReasons.push("instance-color");
-      for (const a of Object.values(obj.geometry.attributes)) if (a instanceof THREE.InstancedBufferAttribute) { instReasons.push("custom-instanced-attribute"); break; }
+      if (Object.values(obj.geometry.attributes).some(instanceBuffer)) instReasons.push("custom-instanced-attribute");
       if (isWorldSpaceShader(baseMat)) instReasons.push("world-space-shader");
       if (opts.expandAllInstances || opts.targetRequiresUnpackedInstances) instReasons.push("engine-preset-requires-unpacked");
       if (opts.preserveInstancing && instReasons.length === 0) instReasons.push("transfer-requires-unpacked");
       if (instReasons.length === 0) instReasons.push("engine-preset-requires-unpacked");
       for (const r of instReasons) reasons.add(r);
       const hasInstColor = obj.instanceColor !== null;
+      const carrier = obj.morphTexture ? new THREE.Mesh(obj.geometry, obj.material) : null;
       for (let i = 0; i < obj.count; i += 1) {
         obj.getMatrixAt(i, tmpMat);
         const wm = new THREE.Matrix4().multiplyMatrices(obj.matrixWorld, tmpMat);
         const geo = obj.geometry.clone(); expandInstancedAttributes(geo, i);
-        if (hasInstColor) { obj.getColorAt(i, tmpColor); bakeVertexColorMultiply(geo, tmpColor, baseMat.vertexColors); }
+        if (carrier) {
+          obj.getMorphAt(i, carrier);
+          bakeMorphTargetsInPlace(carrier, geo);
+        } else prepareMeshChannels(geo);
+        if (hasInstColor) obj.getColorAt(i, tmpColor);
         for (const sp of splitMultiMaterialGeometry(geo, obj.material)) {
-          let partGeo = sp.geometry;
+          const partGeo = sp.geometry;
+          if (hasInstColor) bakeVertexColorMultiply(partGeo, tmpColor, sp.material.vertexColors);
           let partWm = wm;
           // WHY(spec): Three.js WebGPU InstancedMesh applies instanceMatrix before material.positionNode.
           if (sp.material?.isNodeMaterial && sp.material?.positionNode) {

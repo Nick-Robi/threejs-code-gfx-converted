@@ -276,10 +276,8 @@ fn title_from_id(id: &str) -> String {
         .filter(|s| !s.is_empty())
         .map(|part| {
             let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
-                None => String::new(),
-            }
+            let first = chars.next().expect("nonempty title component");
+            format!("{}{}", first.to_ascii_uppercase(), chars.as_str())
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -290,6 +288,18 @@ fn is_fixture_source_ext(path: &Path) -> bool {
         path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
         Some("js" | "mjs" | "jsx" | "ts" | "mts" | "tsx")
     )
+}
+
+fn fixture_paths(fixtures_dir: &Path) -> T2aResult<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(fixtures_dir)? {
+        let path = entry?.path();
+        if path.is_file() && is_fixture_source_ext(&path) {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+    Ok(paths)
 }
 
 pub fn load_fixture_by_id(id: &str, fixtures_dir: &Path) -> T2aResult<LoadedFixture> {
@@ -305,49 +315,48 @@ pub fn load_fixture_by_id(id: &str, fixtures_dir: &Path) -> T2aResult<LoadedFixt
             extra_files,
         });
     }
-    for entry in fs::read_dir(fixtures_dir)? {
-        let path = entry?.path();
-        if !path.is_file() || !is_fixture_source_ext(&path) {
-            continue;
-        }
+    for path in fixture_paths(fixtures_dir)? {
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
         if stem == id {
-            let file_name = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or(id)
-                .to_string();
-            let source = fs::read_to_string(&path)?;
-            let (entry_rel_path, extra_files) = collect_imported_local_files(&path, &source);
-            let mut analysis = analyze_code_capabilities(&source, &file_name)?;
-            for (extra_rel, extra_src) in &extra_files {
-                if let Ok(extra_an) = analyze_code_capabilities(extra_src, extra_rel) {
-                    if extra_an.features.has_web_gpu_tsl {
-                        analysis.features.has_web_gpu_tsl = true;
-                        analysis.renderer_mode = RendererMode::WebgpuTsl;
-                    }
-                }
-            }
-            let descriptor = GoldFixtureDescriptor {
-                id: stem.to_string(),
-                title: title_from_id(stem),
-                file_name,
-                expected_renderer_mode: analysis.renderer_mode,
-                expected_source_kind: analysis.source_kind,
-                expects_canvas_wrap: analysis.needs_canvas_wrap,
-                expected_unbakeable_terms: analysis.unbakeable_terms,
-                description: format!("Dynamic fixture loaded from {}", path.display()),
-            };
-            return Ok(LoadedFixture {
-                descriptor,
-                file_path: path,
-                source,
-                entry_rel_path,
-                extra_files,
-            });
+            return load_dynamic_fixture(id, path);
         }
     }
     Err(T2aError::NotFound(format!("fixture not found: {id}")))
+}
+
+fn load_dynamic_fixture(id: &str, path: PathBuf) -> T2aResult<LoadedFixture> {
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(id)
+        .to_string();
+    let source = fs::read_to_string(&path)?;
+    let (entry_rel_path, extra_files) = collect_imported_local_files(&path, &source);
+    let mut analysis = analyze_code_capabilities(&source, &file_name)?;
+    for (extra_rel, extra_src) in &extra_files {
+        if let Ok(extra_an) = analyze_code_capabilities(extra_src, extra_rel) {
+            if extra_an.features.has_web_gpu_tsl {
+                analysis.renderer_mode = RendererMode::WebgpuTsl;
+            }
+        }
+    }
+    let descriptor = GoldFixtureDescriptor {
+        id: id.to_string(),
+        title: title_from_id(id),
+        file_name,
+        expected_renderer_mode: analysis.renderer_mode,
+        expected_source_kind: analysis.source_kind,
+        expects_canvas_wrap: analysis.needs_canvas_wrap,
+        expected_unbakeable_terms: analysis.unbakeable_terms,
+        description: format!("Dynamic fixture loaded from {}", path.display()),
+    };
+    Ok(LoadedFixture {
+        descriptor,
+        file_path: path,
+        source,
+        entry_rel_path,
+        extra_files,
+    })
 }
 
 pub fn discover_fixtures_in(fixtures_dir: &Path) -> T2aResult<Vec<LoadedFixture>> {
@@ -355,11 +364,11 @@ pub fn discover_fixtures_in(fixtures_dir: &Path) -> T2aResult<Vec<LoadedFixture>
     let mut seen = BTreeSet::new();
 
     for desc in gold_fixtures() {
+        seen.insert(desc.id.clone());
         let file_path = fixtures_dir.join(&desc.file_name);
         if file_path.is_file() {
             let source = fs::read_to_string(&file_path)?;
             let (entry_rel_path, extra_files) = collect_imported_local_files(&file_path, &source);
-            seen.insert(desc.id.clone());
             loaded.push(LoadedFixture {
                 descriptor: desc,
                 file_path,
@@ -370,22 +379,13 @@ pub fn discover_fixtures_in(fixtures_dir: &Path) -> T2aResult<Vec<LoadedFixture>
         }
     }
 
-    let mut extra_paths = Vec::new();
-    for entry in fs::read_dir(fixtures_dir)? {
-        let path = entry?.path();
-        if path.is_file() && is_fixture_source_ext(&path) {
-            extra_paths.push(path);
-        }
-    }
-    extra_paths.sort();
-
-    for path in extra_paths {
+    for path in fixture_paths(fixtures_dir)? {
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
         if stem.is_empty() || seen.contains(stem) {
             continue;
         }
         seen.insert(stem.to_string());
-        if let Ok(item) = load_fixture_by_id(stem, fixtures_dir) {
+        if let Ok(item) = load_dynamic_fixture(stem, path.clone()) {
             loaded.push(item);
         }
     }

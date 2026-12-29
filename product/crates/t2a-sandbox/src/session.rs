@@ -132,6 +132,81 @@ fn merge_unique_strings(target: &mut Vec<String>, extra: Vec<String>) {
     }
 }
 
+struct LaunchModules {
+    transpile: TranspileResult,
+    entry_rel: String,
+    user_files: HashMap<String, String>,
+    renderer_mode: RendererMode,
+}
+
+fn prepare_modules(
+    source_code: &str,
+    file_name: &str,
+    opts: &SandboxLaunchOptions,
+) -> T2aResult<LaunchModules> {
+    let transpile = transpile_to_browser_esm(
+        source_code,
+        &TranspileOptions {
+            entry_file: file_name.to_string(),
+            allow_unpinned_imports: opts.allow_unpinned_imports,
+        },
+    )?;
+    let mut uses_webgpu_tsl = transpile.analysis.features.has_web_gpu_tsl;
+    let mut user_files: HashMap<String, String> = HashMap::new();
+    let entry_rel = if opts.extra_files.is_empty() {
+        "module.js".to_string()
+    } else {
+        sanitize_user_rel_path(file_name).unwrap_or_else(|| "module.js".to_string())
+    };
+    user_files.insert("module.js".to_string(), transpile.code.clone());
+    user_files.insert(entry_rel.clone(), transpile.code.clone());
+    for (rel_path, extra_src) in &opts.extra_files {
+        let Some(clean_rel) = sanitize_user_rel_path(rel_path) else {
+            continue;
+        };
+        if clean_rel == entry_rel {
+            return Err(T2aError::Validation(format!(
+                "extra module '{rel_path}' conflicts with entry '{entry_rel}'"
+            )));
+        }
+        let extra_tx = transpile_to_browser_esm(
+            extra_src,
+            &TranspileOptions {
+                entry_file: clean_rel.clone(),
+                allow_unpinned_imports: opts.allow_unpinned_imports,
+            },
+        )?;
+        uses_webgpu_tsl |= extra_tx.analysis.features.has_web_gpu_tsl;
+        user_files.insert(clean_rel, extra_tx.code);
+    }
+
+    let renderer_mode = if uses_webgpu_tsl {
+        RendererMode::WebgpuTsl
+    } else {
+        opts.renderer_mode
+            .unwrap_or(transpile.analysis.renderer_mode)
+    };
+    Ok(LaunchModules {
+        transpile,
+        entry_rel,
+        user_files,
+        renderer_mode,
+    })
+}
+
+#[derive(Default)]
+struct BakeState {
+    upload_prefix: Option<String>,
+    material_ids: Vec<String>,
+}
+
+impl BakeState {
+    fn invalidate(&mut self) -> Option<String> {
+        self.material_ids.clear();
+        self.upload_prefix.take()
+    }
+}
+
 pub struct SandboxSession {
     page: SandboxPage,
     transpile: TranspileResult,
@@ -139,8 +214,7 @@ pub struct SandboxSession {
     pub gpu_adapter: HostGpuProbeResult,
     pub console_errors: Vec<String>,
     pub blocked_requests: Vec<BlockedRequestRecord>,
-    bake_upload_prefix: Option<String>,
-    bake_material_ids: Vec<String>,
+    bake: BakeState,
     default_timeout_ms: u64,
 }
 
@@ -150,47 +224,12 @@ impl SandboxSession {
         file_name: &str,
         opts: &SandboxLaunchOptions,
     ) -> T2aResult<Self> {
-        let transpile = transpile_to_browser_esm(
-            source_code,
-            &TranspileOptions {
-                entry_file: file_name.to_string(),
-                allow_unpinned_imports: opts.allow_unpinned_imports,
-            },
-        )?;
-        let mut uses_webgpu_tsl = transpile.analysis.features.has_web_gpu_tsl;
-        let mut user_files: HashMap<String, String> = HashMap::new();
-        let entry_rel = if opts.extra_files.is_empty() {
-            "module.js".to_string()
-        } else {
-            sanitize_user_rel_path(file_name).unwrap_or_else(|| "module.js".to_string())
-        };
-        user_files.insert("module.js".to_string(), transpile.code.clone());
-        user_files.insert(entry_rel.clone(), transpile.code.clone());
-        for (rel_path, extra_src) in &opts.extra_files {
-            let Some(clean_rel) = sanitize_user_rel_path(rel_path) else {
-                continue;
-            };
-            let extra_tx = transpile_to_browser_esm(
-                extra_src,
-                &TranspileOptions {
-                    entry_file: clean_rel.clone(),
-                    allow_unpinned_imports: opts.allow_unpinned_imports,
-                },
-            )?;
-            uses_webgpu_tsl |= extra_tx.analysis.features.has_web_gpu_tsl;
-            user_files.insert(clean_rel, extra_tx.code);
-        }
-
-        let default_mode = if uses_webgpu_tsl {
-            RendererMode::WebgpuTsl
-        } else {
-            transpile.analysis.renderer_mode
-        };
-        let renderer_mode = if uses_webgpu_tsl {
-            RendererMode::WebgpuTsl
-        } else {
-            opts.renderer_mode.unwrap_or(default_mode)
-        };
+        let LaunchModules {
+            transpile,
+            entry_rel,
+            user_files,
+            renderer_mode,
+        } = prepare_modules(source_code, file_name, opts)?;
         let page = SandboxPage::boot(opts.width, opts.height, opts.timeout_ms, user_files).await?;
         if let Some(dir) = &opts.local_assets {
             if let Err(err) = page.server.set_local_root(dir) {
@@ -204,7 +243,7 @@ impl SandboxSession {
             height: opts.height,
             renderer_mode,
             entry_shape: transpile.entry_shape,
-            uses_webgpu_tsl: uses_webgpu_tsl || renderer_mode == RendererMode::WebgpuTsl,
+            uses_webgpu_tsl: renderer_mode == RendererMode::WebgpuTsl,
             freeze_time_sec: opts.freeze_time_sec,
             freeze_frame_index: opts.freeze_frame_index,
             seed: opts.seed,
@@ -265,8 +304,7 @@ impl SandboxSession {
             gpu_adapter: mounted.gpu_adapter,
             console_errors: mounted.console_errors,
             blocked_requests: blocked,
-            bake_upload_prefix: None,
-            bake_material_ids: Vec::new(),
+            bake: BakeState::default(),
             default_timeout_ms: opts.timeout_ms.max(30_000),
         })
     }
@@ -276,7 +314,7 @@ impl SandboxSession {
     }
 
     pub fn bake_material_ids(&self) -> &[String] {
-        &self.bake_material_ids
+        &self.bake.material_ids
     }
 
     pub fn live_console_errors(&self) -> Vec<String> {
@@ -307,7 +345,10 @@ impl SandboxSession {
         capture_glb_on_page(&self.page, glb_bytes, out_dir, opts).await
     }
 
-    pub async fn extract_raw_scene(&self, opts: &ExtractSceneOptions) -> T2aResult<RawSceneExtract> {
+    pub async fn extract_raw_scene(
+        &self,
+        opts: &ExtractSceneOptions,
+    ) -> T2aResult<RawSceneExtract> {
         let opts_json = serde_json::to_string(opts)?;
         let expr = format!("globalThis.__T2A_RUST_BRIDGE__.extractRawScene({opts_json})");
         self.page
@@ -320,13 +361,13 @@ impl SandboxSession {
         &mut self,
         payload: &PrepareBakeGroupsPayload,
     ) -> T2aResult<usize> {
-        if let Some(prev) = self.bake_upload_prefix.take() {
+        if let Some(prev) = self.bake.invalidate() {
             self.page.server.clear_uploads_with_prefix(&prev);
         }
         let (batch_token, resp) =
             prepare_bake_groups_on_page(&self.page, payload, self.default_timeout_ms).await?;
-        self.bake_upload_prefix = Some(batch_token);
-        self.bake_material_ids = resp.material_ids;
+        self.bake.upload_prefix = Some(batch_token);
+        self.bake.material_ids = resp.material_ids;
         Ok(resp.group_count)
     }
 
@@ -334,7 +375,7 @@ impl SandboxSession {
         &self,
         index: usize,
     ) -> T2aResult<(RawBakedAovMeta, RawBakedAovBuffers)> {
-        let prefix = self.bake_upload_prefix.as_deref().ok_or_else(|| {
+        let prefix = self.bake.upload_prefix.as_deref().ok_or_else(|| {
             T2aError::Sandbox(
                 "prepare_bake_groups must be called before bake_material_raw_aov".to_string(),
             )
@@ -343,10 +384,9 @@ impl SandboxSession {
     }
 
     pub async fn dispose_bake_groups(&mut self) -> T2aResult<()> {
-        if let Some(prev) = self.bake_upload_prefix.take() {
+        if let Some(prev) = self.bake.invalidate() {
             self.page.server.clear_uploads_with_prefix(&prev);
         }
-        self.bake_material_ids.clear();
         dispose_bake_groups_on_page(&self.page).await
     }
 
@@ -355,3 +395,6 @@ impl SandboxSession {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod audit_sandbox;

@@ -121,6 +121,14 @@ fn stat_pair(ui: &mut Ui, p: &StudioPalette, key: &str, val: &str, color: Color3
     .response
 }
 
+fn chart_label(job: &crate::LoadedJobArtifacts, mat: &crate::MaterialTextureSet) -> String {
+    if job.glb_scene.is_some() || mat.chart_count > 0 {
+        mat.chart_count.to_string()
+    } else {
+        "—".to_owned()
+    }
+}
+
 fn render_atlas_stats_hud(ui: &mut Ui, state: &StudioState, mat_idx: usize, p: &StudioPalette) {
     let Some(ref job) = state.loaded_job else {
         return;
@@ -133,16 +141,17 @@ fn render_atlas_stats_hud(ui: &mut Ui, state: &StudioState, mat_idx: usize, p: &
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             if let Some(m) = mat {
-                let per_mat = if m.chart_count > 0 { m.chart_count } else { dual_uv.map_or(0, |uv| uv.chart_count) };
-                let tip = dual_uv
-                    .map(|uv| format!("{per_mat} UV charts in '{}' ({} total across {} materials)", m.display_name, uv.chart_count, job.materials.len()))
-                    .unwrap_or_else(|| format!("{per_mat} UV charts in '{}'", m.display_name));
-                stat_pair(ui, p, "Charts", &format!("{per_mat}"), p.ink_primary).on_hover_text(tip);
+                let count = chart_label(job, m);
+                stat_pair(ui, p, "Charts", &count, p.ink_primary).on_hover_text(
+                    if count == "—" { "Per-material charts unavailable without a GLB".to_owned() }
+                    else { format!("{count} UV charts in '{}'", m.display_name) }
+                );
                 stat_pair(ui, p, "Tris", &format!("{}", m.triangle_count), p.ink_secondary);
             }
             if let Some(uv) = dual_uv {
+                stat_pair(ui, p, "Atlas total", &format!("{} charts", uv.chart_count), p.ink_primary);
                 stat_pair(ui, p, "Fill", &format!("{:.1}%", uv.fill_ratio * 100.0), p.pass);
-                stat_pair(ui, p, "Texels/m", &format!("{:.0}", uv.texels_per_unit), p.signal);
+                stat_pair(ui, p, "Texels/m", &density_label(uv.texels_per_unit), p.signal);
                 stat_pair(ui, p, "Pad", &format!("{} px", uv.padding_px), p.ink_primary);
                 let oob_col = if uv.out_of_bounds_uv_count == 0 { p.pass } else { p.warn };
                 stat_pair(ui, p, "OOB", &format!("{}", uv.out_of_bounds_uv_count), oob_col);
@@ -173,7 +182,7 @@ struct MaterialSummary {
     swatch: [u8; 4],
     maps: usize,
     tris: u32,
-    charts: u32,
+    charts: String,
 }
 
 pub fn show_uv_pane(ui: &mut Ui, state: &mut StudioState) {
@@ -190,7 +199,7 @@ pub fn show_uv_pane(ui: &mut Ui, state: &mut StudioState) {
                 swatch: m.swatch_rgba,
                 maps: m.populated_channel_count(),
                 tris: m.triangle_count,
-                charts: m.chart_count,
+                charts: chart_label(job, m),
             })
             .collect(),
         _ => {
@@ -357,4 +366,14 @@ pub fn show_uv_pane(ui: &mut Ui, state: &mut StudioState) {
     }
     painter.rect_stroke(img_rect, CornerRadius::same(3), Stroke::new(1.0, p.optical_outline), StrokeKind::Outside);
     painter.rect_stroke(outer_rect, CornerRadius::same(6), Stroke::new(1.0, p.image_outline), StrokeKind::Inside);
+}
+
+fn density_label(value: f32) -> String {
+    if value > 0.0 { format!("{value:.0}") } else { "—".to_owned() }
+}
+
+#[test]
+fn audit_studio_density_distinguishes_unmeasured_grids() {
+    assert_eq!(density_label(128.0), "128");
+    assert_eq!(density_label(0.0), "—");
 }

@@ -1,0 +1,19 @@
+{
+  "root_cause": "The closed method enum lacked variants for CPU maps, WebGPU render targets and heterogeneous readback.",
+  "prevention": "Extend the shared serde and schemars enum additively. Keep every legacy tag and reject unrecognized values.",
+  "scope": "Checked authored sandbox sources, Rust clay and transfer schemas, geometry propagation and all Rust method references. One common wire enum supplies both raw scenes and the IR.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-types/src/clay.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-types/tests/audit_displacement.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-types --test audit_displacement",
+    "failure": "The old deserializer rejected cpu-displacement-map as an unknown variant, exit 101.",
+    "success": "All three old and three new tags round-trip and appear in the generated schema. An unknown value remains invalid, exit 0.",
+    "mutation": "Reverting the enum in scratch reproduced the unknown cpu-displacement-map error and exit 101. Restoring the three variants passed with exit 0.",
+    "sha256": "02e6450206343b5cff30ae47761e3ff592eb9ca4f215d9d9a0657459e66ac1f1"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "root_cause": "Alpha-blended draws used source order even though the pipeline does not write depth.",
+  "prevention": "Stable-sort transparent primitives by camera depth using centers refreshed on vertex updates.",
+  "scope": "Checked viewport draw passes, camera position and target, Studio vertex updates and pose update tests. Depth ordering operates per primitive for separated surfaces.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-gpu/src/viewport.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-gpu/tests/audit_gpu.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-gpu --lib --test audit_gpu --no-fail-fast -- --test-threads=1",
+    "failure": "blended_layers_follow_view_and_pose failed. Submitting near red before far blue returned [77, 24, 128, 191] with the far color dominant.",
+    "success": "blended_layers_follow_view_and_pose passed. Swapped input order produces the same pixel. Reversing the camera and moving a layer swaps the dominant color.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in blended_layers_follow_view_and_pose. Submitting near red before far blue returned [77, 24, 128, 191] with the far color dominant. Restoring the corrected source passed.",
+    "sha256": "971b1fd024c8e395cb374e36233ea509ef8e3f878973e9a75b1be7a0fe1b13a2"
+  }
+}

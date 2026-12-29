@@ -21,7 +21,7 @@ pub fn is_watertight_manifold(submeshes: &[ConditionedSubmeshData]) -> bool {
     let total_v: usize = submeshes.iter().map(|s| s.positions.len() / 3).sum();
     let total_f: usize = submeshes.iter().map(|s| s.indices.len() / 3).sum();
     let mut weld_map: HashMap<(i64, i64, i64), u32> = HashMap::with_capacity(total_v);
-    let mut edges: Vec<(u32, u32, bool)> = Vec::with_capacity(total_f * 3);
+    let mut links: Vec<(u32, u32, u32)> = Vec::with_capacity(total_f * 3);
     let mut tri_count = 0usize;
 
     for sub in submeshes {
@@ -46,31 +46,32 @@ pub fn is_watertight_manifold(submeshes: &[ConditionedSubmeshData]) -> bool {
                 continue;
             }
             tri_count += 1;
-            for (u, v) in [(a, b), (b, c), (c, a)] {
-                if u < v {
-                    edges.push((u, v, true));
-                } else {
-                    edges.push((v, u, false));
-                }
-            }
+            links.extend([(a, b, c), (b, c, a), (c, a, b)]);
         }
     }
 
-    if tri_count < 4 || edges.is_empty() {
+    if tri_count < 4 {
         return false;
     }
-    edges.sort_unstable_by_key(|&(u, v, _)| (u, v));
-    let mut i = 0;
-    while i < edges.len() {
-        let (u, v, _) = edges[i];
-        let mut j = i + 1;
-        while j < edges.len() && edges[j].0 == u && edges[j].1 == v {
-            j += 1;
+    links.sort_unstable_by_key(|&(center, _, _)| center);
+    let mut successor = vec![None; weld_map.len()];
+    for fan in links.chunk_by(|a, b| a.0 == b.0) {
+        for &(_, from, to) in fan {
+            if successor[from as usize].replace(to).is_some() {
+                return false;
+            }
         }
-        if j - i != 2 || edges[i].2 == edges[i + 1].2 {
+        let start = fan[0].1;
+        let mut current = start;
+        for _ in fan {
+            let Some(next) = successor[current as usize].take() else {
+                return false;
+            };
+            current = next;
+        }
+        if current != start {
             return false;
         }
-        i = j;
     }
     true
 }

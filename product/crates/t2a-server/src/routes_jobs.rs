@@ -184,9 +184,6 @@ async fn next_sse_event(mut st: SseStreamState) -> Option<(Result<Event, Infalli
                     }
                 }
                 st.rx = None;
-                if st.pending.is_empty() {
-                    return None;
-                }
             }
         }
     }
@@ -257,4 +254,20 @@ pub async fn fallback_route(OriginalUri(orig_uri): OriginalUri) -> ApiError {
         ));
     }
     ApiError::not_found(format!("route '{}' not found", orig_uri.path()))
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn audit_empty_closed_stream_ends() {
+    let (tx, rx) = broadcast::channel(1);
+    drop(tx);
+    let state = SseStreamState {
+        job_id: "closed".into(),
+        store: Arc::new(SqliteJobStore::open_in_memory().unwrap()),
+        pending: VecDeque::new(),
+        rx: Some(rx),
+        last_seq: 0,
+        finished: false,
+    };
+    assert!(next_sse_event(state).await.is_none());
 }

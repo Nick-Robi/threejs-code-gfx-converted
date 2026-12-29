@@ -1,0 +1,19 @@
+{
+  "root_cause": "Category and preset were checked independently before shared model dispatch.",
+  "prevention": "Reject known presets paired with a different category and allow custom identifiers.",
+  "scope": "Checked flagship/spec.rs and sibling implementations in t2a-ir, its public callers, embedded JavaScript and related Rust tests. The triggering decision has one implementation in this scope.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-ir/src/flagship/spec.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-ir/tests/audit_contracts.rs",
+    "command": "cargo test --offline -j 2 -p t2a-ir --test audit_contracts",
+    "failure": "The vehicle category accepted the ornate lantern preset. Exit 101.",
+    "success": "Lantern as prop passes, conflicting lantern and fighter pairs fail and a custom roadster is allowed. Exit 0.",
+    "mutation": "Restoring the previous independent validators failed known_presets_require_the_matching_category with exit 101. Restoring the source passed all 10 contract tests.",
+    "sha256": "96b16d04d8c851c11b1ad9bb9a9e1297de8687f7b7bafb3bfbeb193377c81506"
+  }
+}

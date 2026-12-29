@@ -1,5 +1,5 @@
 use egui::{
-    CornerRadius, Margin, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2,
+    CornerRadius, Margin, Pos2, Rect, ScrollArea, Sense, Stroke, TextEdit, Ui, Vec2,
 };
 use t2a_types::{JobStatus, RendererMode};
 
@@ -297,6 +297,14 @@ pub fn show_history_browser(ui: &mut Ui, state: &mut StudioState, backend: &Stud
     });
     ui.add_space(8.0);
 
+    if let Some(err) = &state.history_error {
+        ui.label(text_body(err, 12.0, p.fail));
+        if state.job_history.is_empty() { return; }
+        ui.label(text_body("Showing previously loaded jobs.", 12.0, p.ink_muted));
+    } else if backend.manager.is_none() {
+        ui.label(text_body("Job history is offline.", 12.0, p.ink_muted));
+        if state.job_history.is_empty() { return; }
+    }
     if state.job_history.is_empty() {
         card_frame(p).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -372,7 +380,6 @@ pub fn show_history_browser(ui: &mut Ui, state: &mut StudioState, backend: &Stud
                     }
                 });
         });
-    let _ = StrokeKind::Inside;
     if let Some(dir) = load_dir {
         state.load_job_from_dir(&dir);
     }

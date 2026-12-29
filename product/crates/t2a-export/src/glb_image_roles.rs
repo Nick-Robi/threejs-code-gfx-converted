@@ -242,12 +242,13 @@ fn collect_extension_textures(
     out: &mut BTreeMap<usize, ImageRoleMeta>,
 ) {
     if let Value::Object(map) = val {
-        if let Some(img_idx) = resolve_tex_image(textures, Some(val)) {
-            record_role(out, img_idx, ImageRole::Extra, area_share, false, false);
-        }
         for (k, v) in map {
             if k == "clearcoatNormalTexture" {
                 continue;
+            }
+            if let Some(img_idx) = resolve_tex_image(textures, Some(v)) {
+                let srgb = matches!(k.as_str(), "sheenColorTexture" | "specularColorTexture");
+                record_role(out, img_idx, ImageRole::Extra, area_share, false, srgb);
             }
             collect_extension_textures(textures, v, area_share, out);
         }

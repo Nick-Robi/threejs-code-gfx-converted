@@ -34,6 +34,7 @@ pub struct LoadedJobArtifacts {
     pub asset_ir: Option<AssetIr>,
     pub parity_report: Option<ParityReport>,
     pub manifest: Option<ExportBundleManifest>,
+    pub sidecar_errors: BTreeMap<String, String>,
     pub recipe: Option<HeadlessRecipe>,
     pub recipe_json_text: Option<String>,
     pub reproduce_ps1_text: Option<String>,
@@ -63,8 +64,60 @@ pub fn load_png_as_color_image(path: &Path) -> Option<ColorImage> {
     ))
 }
 
-fn read_json_optional<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+fn linked(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 { return true; }
+    }
+    metadata.file_type().is_symlink()
+}
+
+fn local_file(root: &Path, relative: &str) -> std::io::Result<PathBuf> {
+    use std::io::{Error, ErrorKind};
+    use std::path::Component;
+    let mut path = root.to_owned();
+    for part in Path::new(relative).components() {
+        match part {
+            Component::Normal(name) => path.push(name),
+            Component::CurDir => continue,
+            _ => return Err(Error::new(ErrorKind::InvalidInput, "expected a job-relative path")),
+        }
+        if linked(&fs::symlink_metadata(&path)?) {
+            return Err(Error::new(ErrorKind::InvalidInput, "linked job path"));
+        }
+    }
+    Ok(path)
+}
+
+struct Sidecars<'a> {
+    root: &'a Path,
+    errors: BTreeMap<String, String>,
+}
+
+impl Sidecars<'_> {
+    fn text(&mut self, name: &str) -> Option<String> {
+        match local_file(self.root, name).and_then(fs::read_to_string) {
+            Ok(text) => Some(text),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(err) => {
+                self.errors.insert(name.into(), format!("{name} unreadable: {err}"));
+                None
+            }
+        }
+    }
+
+    fn parse<T: serde::de::DeserializeOwned>(&mut self, name: &str, text: &str) -> Option<T> {
+        serde_json::from_str(text).map_err(|err| {
+            self.errors.insert(name.into(), format!("{name} invalid JSON or schema: {err}"));
+        }).ok()
+    }
+
+    fn json<T: serde::de::DeserializeOwned>(&mut self, name: &str) -> Option<T> {
+        let text = self.text(name)?;
+        self.parse(name, &text)
+    }
 }
 
 fn collect_output_files(root: &Path, dir: &Path, out: &mut Vec<OutputFileRecord>) {
@@ -74,12 +127,14 @@ fn collect_output_files(root: &Path, dir: &Path, out: &mut Vec<OutputFileRecord>
     let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
     paths.sort();
     for path in paths {
-        if path.is_dir() {
+        let Ok(metadata) = fs::symlink_metadata(&path) else { continue };
+        if linked(&metadata) { continue; }
+        if metadata.is_dir() {
             if path.file_name().and_then(|s| s.to_str()) == Some("qa-work") {
                 continue;
             }
             collect_output_files(root, &path, out);
-        } else if path.is_file() {
+        } else if metadata.is_file() {
             let rel = path
                 .strip_prefix(root)
                 .unwrap_or(&path)
@@ -96,7 +151,7 @@ fn collect_output_files(root: &Path, dir: &Path, out: &mut Vec<OutputFileRecord>
             } else {
                 "Bundle & Recipe"
             };
-            let byte_size = fs::metadata(&path).map_or(0, |m| m.len());
+            let byte_size = metadata.len();
             out.push(OutputFileRecord {
                 group: group.to_string(),
                 relative_path: rel,
@@ -152,7 +207,7 @@ fn build_material_sets(
                     _ => None,
                 };
                 if let Some(ch_tab) = tab {
-                    if let Some(tex) = load_png_as_cpu_texture(&job_dir.join(&desc.uri)) {
+                    if let Some(tex) = local_file(job_dir, &desc.uri).ok().and_then(|path| load_png_as_cpu_texture(&path)) {
                         channels.insert(ch_tab, tex);
                     }
                 }
@@ -222,9 +277,11 @@ pub fn load_job_directory(job_dir: &Path) -> Result<LoadedJobArtifacts> {
         .and_then(|s| s.to_str())
         .unwrap_or("job")
         .to_string();
-    let canonical_glb_path = {
-        let p = job_dir.join("canonical").join("asset.glb");
-        p.is_file().then_some(p)
+    let canonical_glb_path = match local_file(job_dir, "canonical/asset.glb") {
+        Ok(path) if path.is_file() => Some(path),
+        Ok(_) => None,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => return Err(err).context("cannot read canonical GLB"),
     };
     let glb_scene = match &canonical_glb_path {
         Some(p) => Some(
@@ -233,42 +290,37 @@ pub fn load_job_directory(job_dir: &Path) -> Result<LoadedJobArtifacts> {
         ),
         None => None,
     };
-    let asset_ir: Option<AssetIr> = read_json_optional(&job_dir.join("canonical").join("asset-ir.json"));
-    let skeleton_ir: Option<SkeletonIr> =
-        read_json_optional(&job_dir.join("canonical").join("skeleton-ir.json"))
-            .or_else(|| asset_ir.as_ref().map(|ir| ir.skeleton.clone()));
-    let parity_report: Option<ParityReport> = read_json_optional(&job_dir.join("parity-report.json"));
-    let manifest: Option<ExportBundleManifest> = read_json_optional(&job_dir.join("manifest.json"));
-    let recipe_json_text = fs::read_to_string(job_dir.join("recipe.json")).ok();
-    let recipe: Option<HeadlessRecipe> = recipe_json_text
-        .as_deref()
-        .and_then(|raw| serde_json::from_str(raw).ok())
+    let mut sidecars = Sidecars { root: job_dir, errors: BTreeMap::new() };
+    let asset_ir: Option<AssetIr> = sidecars.json("canonical/asset-ir.json");
+    let skeleton_ir = sidecars.json("canonical/skeleton-ir.json")
+        .or_else(|| asset_ir.as_ref().map(|ir| ir.skeleton.clone()));
+    let parity_report = sidecars.json("parity-report.json");
+    let manifest = sidecars.json("manifest.json");
+    let recipe_json_text = sidecars.text("recipe.json");
+    let recipe = recipe_json_text.as_deref()
+        .and_then(|raw| sidecars.parse("recipe.json", raw))
         .or_else(|| asset_ir.as_ref().map(|ir| ir.recipe.clone()));
-    let reproduce_ps1_text = fs::read_to_string(job_dir.join("reproduce.ps1")).ok();
-    let reproduce_sh_text = fs::read_to_string(job_dir.join("reproduce.sh")).ok();
+    let reproduce_ps1_text = sidecars.text("reproduce.ps1");
+    let reproduce_sh_text = sidecars.text("reproduce.sh");
+    let optional_file = |name: &str| local_file(job_dir, name).ok().filter(|p| p.is_file());
 
     let (mut ref_views, mut candidate_views, mut heatmap_views) =
         (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
     for view in ParityCameraViewKind::ALL {
         let idx = view.index();
         let file = view.file_name();
-        let r_path = job_dir.join("qa-work").join("ref").join("lit").join(&file);
-        if r_path.is_file() {
-            ref_views.insert(idx, r_path);
+        if let Some(path) = optional_file(&format!("qa-work/ref/lit/{file}")) {
+            ref_views.insert(idx, path);
         }
-        let c_path = job_dir.join("qa-work").join("candidate").join("lit").join(&file);
-        if c_path.is_file() {
-            candidate_views.insert(idx, c_path);
+        if let Some(path) = optional_file(&format!("qa-work/candidate/lit/{file}")) {
+            candidate_views.insert(idx, path);
         }
-        let h_path = job_dir.join("heatmaps").join(format!("view_{idx:02}_flip_magma.png"));
-        if h_path.is_file() {
-            heatmap_views.insert(idx, h_path);
+        if let Some(path) = optional_file(&format!("heatmaps/view_{idx:02}_flip_magma.png")) {
+            heatmap_views.insert(idx, path);
         }
     }
-    let contact_sheet_path = {
-        let p = job_dir.join("qa-contact-sheet.png");
-        p.is_file().then_some(p)
-    };
+    let contact_sheet_path = optional_file("qa-contact-sheet.png");
+
     let materials = build_material_sets(job_dir, asset_ir.as_ref(), glb_scene.as_ref());
     let mut output_files = Vec::new();
     collect_output_files(job_dir, job_dir, &mut output_files);
@@ -292,6 +344,7 @@ pub fn load_job_directory(job_dir: &Path) -> Result<LoadedJobArtifacts> {
         asset_ir,
         parity_report,
         manifest,
+        sidecar_errors: sidecars.errors,
         recipe,
         recipe_json_text,
         reproduce_ps1_text,

@@ -178,7 +178,6 @@ pub fn engine_target_profile(target: EngineTarget) -> EngineTargetProfile {
             base.formats = s_vec(&[".tsx", ".glb"]);
             base.max_texture_resolution = TextureResolution::Res2048;
             base.supports_meshopt = true;
-            base.requires_unquantized_positions = true;
             // WHY(compat): Drei useGLTF ships without KTX2Loader; `gltfpack_args` `-noq` preserves exact named mesh nodes without -tc/-tl.
             base.gltfpack_args = s_vec(&["-cc", "-noq", "-kn", "-km", "-ke"]);
             base

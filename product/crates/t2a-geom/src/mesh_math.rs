@@ -275,17 +275,20 @@ pub fn compute_crease_normals(
             continue;
         }
         let first_n = face_normals[faces[0] as usize];
-        let mut all_smooth = true;
         let mut avg = GVec3::ZERO;
         for &f_idx in faces {
-            let fn_i = face_normals[f_idx as usize];
-            if fn_i.dot(first_n) < cos_thresh {
-                all_smooth = false;
-            }
-            avg += fn_i * face_areas[f_idx as usize].max(MIN_TRIANGLE_AREA);
+            avg += face_normals[f_idx as usize] * face_areas[f_idx as usize].max(MIN_TRIANGLE_AREA);
         }
-        if all_smooth || faces.len() == 1 {
-            let n = avg.normalize_or_zero();
+        let n = avg.normalize_or_zero();
+        let tight_cone = faces.len() > 48 && faces.iter().all(|&f| {
+            face_normals[f as usize].dot(n) >= ((1.0 + cos_thresh) * 0.5).sqrt()
+        });
+        let all_smooth = tight_cone || faces.iter().enumerate().all(|(i, &f)| {
+            faces[..i].iter().all(|&g| {
+                face_normals[f as usize].dot(face_normals[g as usize]) >= cos_thresh
+            })
+        });
+        if all_smooth {
             weld_smooth_normal[w] = Some(if n.length_squared() > 1.0e-12 { n } else { first_n });
         }
     }

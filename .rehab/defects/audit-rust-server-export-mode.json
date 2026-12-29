@@ -1,0 +1,20 @@
+{
+  "root_cause": "Flagship selection preceded source dispatch and could replace supplied code with a default character.",
+  "prevention": "Reject mixed source and design or VRM requests before dispatch. Preserve standalone source and prompt requests.",
+  "scope": "Checked tools/call, translate export, parse_spec_arg and both request builders in the server.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-server/src/mcp_stdio.rs",
+    "product/crates/t2a-server/src/mcp_protocol.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-server/tests/audit_mcp.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-server --lib --test audit_mcp --no-fail-fast",
+    "failure": "Restoring the original dispatch made source_is_never_replaced fail because sourceCode plus exportVrm and outDir returned a default design.",
+    "success": "Dry runs for source and prompt succeeded, while each conflicting combination returned a sourceCode error.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring the original dispatch made source_is_never_replaced fail because sourceCode plus exportVrm and outDir returned a default design. After reversal, Dry runs for source and prompt succeeded, while each conflicting combination returned a sourceCode error.",
+    "sha256": "90db66e4f95c3a5285ff749bb98df78a32cdf92269b3031361181b26f2924ece"
+  }
+}

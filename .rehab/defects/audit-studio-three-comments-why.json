@@ -1,0 +1,19 @@
+{
+  "root_cause": "The two WHY matchers omitted five standards and six targets listed in the Three2Asset comment policy. The platform matcher also validates measured performance claims.",
+  "prevention": "Extend both shared matchers with bounded names. Exercise each policy example alone, measured and unmeasured targets, near matches, wrong categories and existing exclusions through checkSource. The Python discovery suite invokes the Node tests in both governance jobs.",
+  "scope": "Searched authored scripts and product source for equivalent matchers and diagnostics. One classifier owns two affected expressions, used by whole-file lint and added WHY lines. No other authored implementation was found.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "scripts/comment_rules.ts"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_audit_three_comments.mjs",
+    "command": "node --test scripts/test_audit_three_comments.mjs",
+    "failure": "Before the change two tests failed. The CLI rejected 17 of 26 valid lines as no-unanchored-why, including MikkTSpace, Blender 5.2 and 9 ms on UE5.",
+    "success": "All six tests pass. The CLI accepts all 26 valid lines and rejects all three malformed controls. Synthetic staged and HEAD additions preserve exactly the three invalid diagnostics.",
+    "mutation": "Restoring each original expression separately failed its matching test. Changing the Blender version separator to a wildcard admitted Blender 5x2 and failed the negative control. Each exact restoration passed all six tests.",
+    "sha256": "c776593e158792e4c81994ecf70f14396398fe1ca7f117de2cae9be9c1db143e"
+  }
+}

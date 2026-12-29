@@ -2,17 +2,16 @@ import argparse
 import json
 import math
 import os
-import re
 import struct
 import sys
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
+from gltf_material_matching import _assignment_losses, _entry, base_material_name, match_materials
 from gltf_texture_rebind import TextureCopier, read_glb, texture_max_dim, write_glb
 
 GLB_MAGIC = 0x46546C67
-BLENDER_DUP_SUFFIX = re.compile(r"\.\d{3}$")
 CORE_DEFAULTS = {
     ("doubleSided",): False,
     ("alphaMode",): "OPAQUE",
@@ -75,10 +74,6 @@ def write_glb_json(path, doc):
         fh.write(struct.pack("<III", GLB_MAGIC, 2, 20 + len(body) + len(tail)) + struct.pack("<I4s", len(body), b"JSON") + body + tail)
 
 
-def base_material_name(name):
-    return BLENDER_DUP_SUFFIX.sub("", name or "")
-
-
 def _get(node, path):
     for key in path:
         if not isinstance(node, dict) or key not in node:
@@ -87,22 +82,38 @@ def _get(node, path):
     return node
 
 
+def _valid_sources(doc, texture):
+    sources = [texture["source"]] if "source" in texture else []
+    extensions = texture.get("extensions", {})
+    if not isinstance(extensions, dict):
+        return False
+    for name in ("KHR_texture_basisu", "EXT_texture_webp", "EXT_texture_avif", "MSFT_texture_dds"):
+        if name in extensions:
+            sources.append(_get(extensions, (name, "source")))
+    return bool(sources) and all(_entry(doc, "images", idx) is not None for idx in sources)
+
+
 def _texture_signature(doc, info, out, path):
-    bound = isinstance(info, dict) and isinstance(info.get("index"), int)
-    out[path + ("#bound",)] = bound
-    if not bound:
+    out[path + ("#bound",)] = False
+    if info is None:
         return
+    tex = _entry(doc, "textures", _get(info, ("index",)))
+    smp = _entry(doc, "samplers", tex["sampler"]) if tex and "sampler" in tex else {}
+    xform = _get(info, ("extensions", "KHR_texture_transform"))
+    xform = {} if xform is None else xform
+    if tex is None or not _valid_sources(doc, tex) or smp is None or not isinstance(xform, dict):
+        out[path + ("#invalid",)] = True
+        return
+    coord = xform.get("texCoord", info.get("texCoord", 0))
+    if type(coord) is not int or coord < 0:
+        out[path + ("#invalid",)] = True
+        return
+    out[path + ("#bound",)] = True
     for key, default in TEXTURE_SCALARS.items():
         if TEXTURE_SCALAR_SLOTS[key] is None or path[-1].endswith(TEXTURE_SCALAR_SLOTS[key]):
-            out[path + (key,)] = info.get(key, default)
-    textures = doc.get("textures") or []
-    tex = textures[info["index"]] if info["index"] < len(textures) else {}
-    samplers = doc.get("samplers") or []
-    smp_idx = tex.get("sampler")
-    smp = samplers[smp_idx] if isinstance(smp_idx, int) and smp_idx < len(samplers) else {}
+            out[path + (key,)] = coord if key == "texCoord" else info.get(key, default)
     for key, default in SAMPLER_DEFAULTS.items():
         out[path + ("#sampler", key)] = smp.get(key, default)
-    xform = _get(info, ("extensions", "KHR_texture_transform")) or {}
     for key, default in TRANSFORM_DEFAULTS.items():
         out[path + ("#transform", key)] = xform.get(key, default)
 
@@ -163,25 +174,6 @@ def _json_safe(val):
     return val
 
 
-def match_materials(source_doc, candidate_doc):
-    src = source_doc.get("materials") or []
-    cand = candidate_doc.get("materials") or []
-    by_name = {}
-    for idx, mat in enumerate(cand):
-        by_name.setdefault(mat.get("name", ""), idx)
-    by_base = {}
-    for idx, mat in enumerate(cand):
-        by_base.setdefault(base_material_name(mat.get("name", "")), idx)
-    pairs = []
-    for s_idx, mat in enumerate(src):
-        name = mat.get("name", "")
-        c_idx = by_name.get(name)
-        if c_idx is None:
-            c_idx = by_base.get(base_material_name(name))
-        pairs.append((s_idx, c_idx))
-    return pairs
-
-
 def used_material_indices(doc):
     return {
         pr["material"] for mesh in doc.get("meshes") or () for pr in mesh.get("primitives") or ()
@@ -193,12 +185,13 @@ def diff_materials(source_doc, candidate_doc):
     losses = []
     src_mats, cand_mats = source_doc.get("materials") or [], candidate_doc.get("materials") or []
     used = used_material_indices(source_doc)
-    for s_idx, c_idx in match_materials(source_doc, candidate_doc):
+    pairs = dict(match_materials(source_doc, candidate_doc))
+    for s_idx, c_idx in pairs.items():
         s_mat = src_mats[s_idx]
         name = s_mat.get("name", f"#{s_idx}")
         if c_idx is None:
             if s_idx in used:
-                losses.append({"material": name, "property": "#material", "source": "present", "candidate": "missing"})
+                losses.append({"material": name, "property": "#material", "source": "present", "candidate": "missing or ambiguous"})
             continue
         c_mat = cand_mats[c_idx]
         if c_mat.get("name", "") != s_mat.get("name", ""):
@@ -209,11 +202,13 @@ def diff_materials(source_doc, candidate_doc):
             s_val, c_val = s_sig.get(path), c_sig.get(path)
             if path[-1] != "#bound" and any(path[: len(slot)] == slot for slot in unbound):
                 continue
-            if not _values_equal(s_val, c_val):
+            if path[-1] == "#invalid" or not _values_equal(s_val, c_val):
                 losses.append({
                     "material": name, "property": PATH_SEP.join(path),
                     "source": _json_safe(s_val), "candidate": _json_safe(c_val),
                 })
+    if not any(loss["property"] == "#material" for loss in losses):
+        losses.extend(_assignment_losses(source_doc, candidate_doc, pairs))
     return losses
 
 
@@ -255,7 +250,13 @@ def restore_material_properties(source_doc, candidate_doc):
             slot_bound = path[:-1] + ("#bound",)
             if (slot_bound in s_sig or slot_bound in c_sig) and c_sig.get(slot_bound) is not True:
                 continue
-            if path == UNLIT:
+            if path[-1] == "texCoord" and slot_bound in s_sig and path in s_sig:
+                xform = _get(c_mat, path[:-1] + ("extensions", "KHR_texture_transform"))
+                if isinstance(xform, dict) and "texCoord" in xform:
+                    xform["texCoord"] = s_sig[path]
+                else:
+                    _set_path(c_mat, path, s_sig[path])
+            elif path == UNLIT:
                 if s_sig[path]:
                     _set_path(c_mat, path, {})
                 else:
@@ -355,7 +356,7 @@ def main(argv=None):
     if args.out:
         with open(args.out, "w", encoding="utf-8") as fh:
             json.dump({"losses": total, "files": report}, fh, indent=2)
-    return 1 if total else 0
+    return 1 if total or not report else 0
 
 
 if __name__ == "__main__":

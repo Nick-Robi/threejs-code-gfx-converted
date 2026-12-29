@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use t2a_types::{EngineTarget, T2aError, T2aResult};
 
 pub use crate::glb_lod_prune::prune_degenerate_lod_triangles;
+use crate::gltfpack_exec::find_in_path;
 pub use crate::gltfpack_exec::{run_gltfpack_lod, run_gltfpack_preset};
 
 pub const WINDOWS_LONG_PATH_THRESHOLD: usize = 180;
@@ -37,19 +38,6 @@ pub struct GltfpackRunResult {
     pub exit_code: i32,
     pub stdout: String,
     pub stderr: String,
-}
-
-fn find_in_path(exe_names: &[&str]) -> Option<PathBuf> {
-    let path_var = env::var_os("PATH")?;
-    for dir in env::split_paths(&path_var) {
-        for name in exe_names {
-            let candidate = dir.join(name);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
 }
 
 pub fn discover_gltfpack(explicit: Option<&Path>) -> Option<PathBuf> {

@@ -1,0 +1,19 @@
+{
+  "root_cause": "The emergency grid always reported half occupancy and unit scale even when its rectangles had unequal metric dimensions.",
+  "prevention": "Sum the emitted normalized rectangle areas and use zero to indicate that the fallback lacks a common scale.",
+  "scope": "Searched packer results, skyline call sites and UV metadata. One fallback constructor supplied both constants. The separate unassigned aggregate display applies its own positive floor.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-geom/src/uv_pack.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-geom/tests/audit_geometry.rs",
+    "command": "cargo test --offline -j 2 -p t2a-geom --test audit_geometry",
+    "failure": "Packing 257 inputs in 16 by 16 forced a grid with about 0.76533 fill but reported 0.5. Exit 101.",
+    "success": "Reported occupancy matched the emitted area to 1e-6, no pairs overlapped, and only the nonuniform grid reported zero scale.",
+    "mutation": "Restoring the fixed metadata failed fallback_reports_actual_uv_fill_and_no_uniform_scale with exit 101. Restoration passed all five tests.",
+    "sha256": "6eb60bd3757340ec5add7b7d7ee1bfc4f3655b0a1df7336f0a43f1b5801a7c16"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "root_cause": "Line and point proxy geometry and snapshot counts used whole attribute counts regardless of the chosen draw stream.",
+  "prevention": "Use selected index and draw ranges in both consumers. Cap point markers after selection and warn on truncation.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for proxy draw selection. Count applies to scene_primitives.mjs, snapshot.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 4,
+  "fixed": 4,
+  "paths": [
+    "product/sandbox-js/src/scene_primitives.mjs",
+    "product/sandbox-js/src/snapshot.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "failure": "A two-vertex range produced 48 indices instead of 24. Indexed repeated points emitted only four markers.",
+    "success": "Line, loop, point color, empty range, cap and snapshot tests passed.",
+    "mutation": "Restoring the original full-stream consumers failed the range, budget and selected-loop snapshot tests.",
+    "sha256": "b01a9100d039cc47aa6439513bf6be3f6d514ae828efabf11faafc63328ffb3c"
+  }
+}

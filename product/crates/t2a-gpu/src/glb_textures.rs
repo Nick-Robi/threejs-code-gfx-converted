@@ -20,7 +20,6 @@ pub fn image_data_to_rgba8(img: &ImageData) -> CpuTexture {
                 dst[0] = src[0];
                 dst[1] = src[1];
                 dst[2] = src[2];
-                dst[3] = 255;
             }
         }
         GltfFormat::R8G8 => {
@@ -28,7 +27,6 @@ pub fn image_data_to_rgba8(img: &ImageData) -> CpuTexture {
                 dst[0] = src[0];
                 dst[1] = src[1];
                 dst[2] = 0;
-                dst[3] = 255;
             }
         }
         GltfFormat::R8 => {
@@ -36,7 +34,6 @@ pub fn image_data_to_rgba8(img: &ImageData) -> CpuTexture {
                 dst[0] = src;
                 dst[1] = src;
                 dst[2] = src;
-                dst[3] = 255;
             }
         }
         GltfFormat::R16G16B16A16 => {
@@ -52,7 +49,6 @@ pub fn image_data_to_rgba8(img: &ImageData) -> CpuTexture {
                 dst[0] = src[1];
                 dst[1] = src[3];
                 dst[2] = src[5];
-                dst[3] = 255;
             }
         }
         GltfFormat::R16G16 => {
@@ -60,7 +56,6 @@ pub fn image_data_to_rgba8(img: &ImageData) -> CpuTexture {
                 dst[0] = src[1];
                 dst[1] = src[3];
                 dst[2] = 0;
-                dst[3] = 255;
             }
         }
         GltfFormat::R16 => {
@@ -68,7 +63,6 @@ pub fn image_data_to_rgba8(img: &ImageData) -> CpuTexture {
                 dst[0] = src[1];
                 dst[1] = src[1];
                 dst[2] = src[1];
-                dst[3] = 255;
             }
         }
         GltfFormat::R32G32B32FLOAT => {
@@ -77,7 +71,6 @@ pub fn image_data_to_rgba8(img: &ImageData) -> CpuTexture {
                 dst[0] = (src[0].clamp(0.0, 1.0) * 255.0).round() as u8;
                 dst[1] = (src[1].clamp(0.0, 1.0) * 255.0).round() as u8;
                 dst[2] = (src[2].clamp(0.0, 1.0) * 255.0).round() as u8;
-                dst[3] = 255;
             }
         }
         GltfFormat::R32G32B32A32FLOAT => {

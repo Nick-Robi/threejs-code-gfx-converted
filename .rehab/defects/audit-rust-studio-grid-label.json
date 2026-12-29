@@ -1,0 +1,19 @@
+{
+  "root_cause": "The density HUD rounded every atlas scale to a number, including the fallback scale sentinel.",
+  "prevention": "Render a dash for unavailable scale and preserve the numeric display for measured density.",
+  "scope": "Checked all uses of the atlas density field in product crates. One display consumed measured density. The settings controls use the distinct requested density.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-studio/src/uv_pane.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/uv_pane.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio_density_distinguishes_unmeasured_grids",
+    "failure": "The fallback displayed zero measured texels per meter instead of unavailable. Exit 101.",
+    "success": "An atlas with 128 texels per meter retains its label. An unavailable scale displays a dash. Exit 0.",
+    "mutation": "Reinstating the unconditional numeric label failed the zero-scale assertion with exit 101. Restoring the conditional label passed, exit 0.",
+    "sha256": "079f26bbe6570b2ff1fd9945435ed6438748d08ca659ba00c0b97887baa2dbaa"
+  }
+}

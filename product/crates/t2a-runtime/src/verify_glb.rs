@@ -261,6 +261,33 @@ pub fn adjust_framing_bounds_for_target(
     Some(b)
 }
 
+fn require_disjoint_capture(reference: &Path, candidate: &Path) -> T2aResult<()> {
+    let reference = fs::canonicalize(reference)?;
+    let mut ancestor = candidate;
+    let absolute = loop {
+        match fs::canonicalize(ancestor) {
+            Ok(path) => break path,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                ancestor = ancestor.parent().ok_or(err)?;
+                if ancestor.as_os_str().is_empty() { break fs::canonicalize(".")?; }
+            }
+            Err(err) => return Err(err.into()),
+        }
+    };
+    let mut resolved = absolute;
+    for part in candidate.strip_prefix(ancestor).map_err(|e| T2aError::Qa(e.to_string()))?.components() {
+        match part {
+            std::path::Component::Normal(name) => resolved.push(name),
+            std::path::Component::CurDir => {}
+            _ => return Err(T2aError::Qa("invalid candidate directory".into())),
+        }
+    }
+    if resolved.starts_with(&reference) || reference.starts_with(&resolved) {
+        return Err(T2aError::Qa("reference and candidate capture directories must be disjoint".into()));
+    }
+    Ok(())
+}
+
 pub async fn verify_glb_against_reference(req: VerifyGlbRequest) -> T2aResult<VerifyGlbResult> {
     verify_glb_with_profile(req, ParityGateProfile::SameRenderer).await
 }
@@ -282,6 +309,8 @@ pub async fn verify_glb_with_profile(
         )));
     }
 
+    let cand_dir = req.out_dir.join("candidate");
+    require_disjoint_capture(&req.ref_dir, &cand_dir)?;
     let framing = load_framing_spec(&req)?;
     let cap_w = req
         .capture_res
@@ -294,7 +323,6 @@ pub async fn verify_glb_with_profile(
     require_reference_capture_size(&req.ref_dir, cap_w, cap_h)?;
 
     fs::create_dir_all(&req.out_dir)?;
-    let cand_dir = req.out_dir.join("candidate");
     let cand_opts = CaptureViewsOptions {
         width: cap_w,
         height: cap_h,

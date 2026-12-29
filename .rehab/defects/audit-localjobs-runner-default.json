@@ -1,0 +1,20 @@
+{
+  "root_cause": "The runner generator encoded the bundled mesh as an argparse default. The solver could not distinguish the bundle from an explicit Base64 payload and selected it before the requested GLB.",
+  "prevention": "Keep the bundle in one replaceable assignment. Populate an omitted Base64 option from that bundle only when no GLB was requested. Exercise source selection and repeat emission through real CLI code and synthetic two-mesh data.",
+  "scope": "Searched scripts and product Python sources for garment packing, runner emission, argument defaults and solver calls. One maintained generator produces both affected pass5 snapshots. Existing generated files remain read-only and receive no retroactive runtime change.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "scripts/colab_nedo_and_turnaround_sweep.py",
+    "scripts/test_colab_nedo_runner.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_colab_nedo_runner.py",
+    "command": "python -IB -m unittest discover -s scripts -p test_colab_nedo_runner.py -v",
+    "failure": "Before repair both filter names selected bundled slacksL despite an explicit request for slacksR. An unmatched filter failed to raise. The second-generation default also masked an explicit slacksL input.",
+    "success": "Four CLI tests passed on CPU using synthetic GLBs. The default selects the bundled mesh, input and either filter select the requested mesh, explicit Base64 retains priority, an explicit empty payload can select the grid, and three generations preserve the replacement and round trip exactly.",
+    "mutation": "Five isolated substitutions failed on automatic bundle priority, overriding explicit Base64, treating empty as omitted, re-emitting only from an empty template and ignoring pack filters. Each targeted test passed after reversing only that substitution.",
+    "sha256": "87dc7b5f712b0ddf502020fb1f533424887714e0f2718233117d1188abc0a3a2"
+  }
+}

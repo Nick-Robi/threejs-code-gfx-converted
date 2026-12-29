@@ -112,7 +112,14 @@ impl Brief {
             HATS,
             &[("cat ears", "catears"), ("bow", "ribbon")],
         );
-        self.select(
+        let mut tops = self.0.clone();
+        for negation in ["no", "without", "without a"] {
+            for item in ["jacket", "tech jacket", "off shoulder jacket"] {
+                tops = tops.replace(&format!(" {negation} {item} "), " ");
+            }
+        }
+        let no_jacket = tops != self.0;
+        Brief(tops).select(
             &mut w.top,
             TOPS,
             &[
@@ -149,7 +156,7 @@ impl Brief {
         if self.has("bareheaded|no hat|without a hat|no headwear|no beret") {
             w.headwear = "none".into();
         }
-        if self.has("no jacket|no outerwear|no coat|without a jacket") {
+        if no_jacket || self.has("no outerwear|no coat") {
             w.outerwear = "none".into();
         }
         if self.has("no accessories|no accessory|no pouch") {

@@ -1,0 +1,19 @@
+{
+  "root_cause": "Manual scenes could contain geometry with no material slots. Index clamping still selected absent slot zero.",
+  "prevention": "Upload one default material when a populated scene has none.",
+  "scope": "Checked public scene construction, GLB default insertion, scene upload and opaque, outline and blend consumers. All three read the same uploaded slots.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-gpu/src/viewport.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-gpu/tests/audit_gpu.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-gpu --lib --test audit_gpu --no-fail-fast -- --test-threads=1",
+    "failure": "manual_scene_uses_default_material failed. The first shading pass indexed element zero of an empty vector.",
+    "success": "manual_scene_uses_default_material passed. A triangle with material index 42 renders identically with omitted and explicit default materials.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in manual_scene_uses_default_material. The first shading pass indexed element zero of an empty vector. Restoring the corrected source passed.",
+    "sha256": "971b1fd024c8e395cb374e36233ea509ef8e3f878973e9a75b1be7a0fe1b13a2"
+  }
+}

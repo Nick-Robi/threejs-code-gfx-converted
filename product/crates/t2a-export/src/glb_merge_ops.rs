@@ -313,12 +313,10 @@ pub(crate) fn prune_scene<'a>(
     let mut kept_ids: HashSet<&str> = HashSet::with_capacity(skeleton.nodes.len());
     for id in seed_ids {
         let mut cur = Some(id);
-        let mut steps = 0usize;
         while let Some(nid) = cur {
-            if !kept_ids.insert(nid) || steps > skeleton.nodes.len() {
+            if !kept_ids.insert(nid) {
                 break;
             }
-            steps += 1;
             cur = parent_by_id.get(nid).copied().flatten();
         }
     }

@@ -34,7 +34,7 @@ def view(name: str, **overrides: float) -> dict:
 
 
 def report(*views: dict, passed: bool | None = None, **extra: object) -> dict:
-    rows = list(views) or [view("ortho-front"), view("persp-000")]
+    rows = list(views) or [view(camera) for camera in sorted(pr.CAMERAS)]
     ok = all(not pr.failed_views({"thresholds": LIMITS, "views": [v]}) for v in rows) if passed is None else passed
     return {"passed": ok, "thresholds": LIMITS, "views": rows, **extra}
 

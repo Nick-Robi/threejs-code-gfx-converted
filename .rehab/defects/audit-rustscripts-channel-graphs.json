@@ -1,0 +1,20 @@
+{
+  "root_cause": "Texture graph traversal ignored channel selectors and intermediate factors and read default constants on two linked inputs.",
+  "prevention": "Carry channel and factors through supported separators and multiplies, disable modified-image passthrough, and reject ambiguous graphs that require baking.",
+  "scope": "Traced the graph helper into scalar, RGBA, ORM and PNG extraction and checked nested arithmetic.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/workers/blender/channel_packer.py",
+    "product/workers/blender/channel_graph.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_audit_blender.py",
+    "command": "python -IB -m unittest discover -s scripts -p test_audit_blender.py -v",
+    "failure": "A green separator yielded the full original RGB triplet.",
+    "success": "Synthetic operator, material, geometry and graph tests passed with no engine process.",
+    "mutation": "Dropping the selector either in tracing or in RGBA extraction restored the mixed-color output. Isolated exit 1, exact restoration exit 0.",
+    "sha256": "5456237a6de05ba9579b00d5dd099567e8ce6820f0b1e875f08f4b76d814a009"
+  }
+}

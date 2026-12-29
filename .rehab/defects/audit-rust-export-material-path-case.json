@@ -1,0 +1,19 @@
+{
+  "root_cause": "The shared native material allocator used case-sensitive uniqueness for filenames consumed on case-insensitive filesystems.",
+  "prevention": "Reserve sanitized ASCII stems case-insensitively before canonical naming and all three native packers, preserving display case and suffix order.",
+  "scope": "Traced the single allocator through canonical GLB materials and Unity, UE5 and Roblox packing. The Blender preflight separately validates the resulting canonical names.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/engine_scripts.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_export.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "native_texture_stems_are_unique_on_case_insensitive_filesystems failed. Paint and paint and the already-suffixed PAINT_2 collided with prior spellings.",
+    "success": "native_texture_stems_are_unique_on_case_insensitive_filesystems passed. Duplicates, case variants, sanitized names and preexisting suffixes all produce distinct case-folded stems.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in native_texture_stems_are_unique_on_case_insensitive_filesystems. Paint and paint and the already-suffixed PAINT_2 collided with prior spellings. Restoring the corrected source passed.",
+    "sha256": "0b9a43162377f37290cc1fa34b18c016bafeb525b69ad8c10259f54932772319"
+  }
+}

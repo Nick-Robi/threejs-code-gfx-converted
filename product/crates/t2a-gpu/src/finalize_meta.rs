@@ -26,17 +26,6 @@ pub(crate) fn channel_suffix(kind: BakeChannelKind) -> &'static str {
     }
 }
 
-pub(crate) fn channel_uses_srgb_rgb(kind: BakeChannelKind) -> bool {
-    matches!(
-        kind,
-        BakeChannelKind::BaseColor
-            | BakeChannelKind::Unlit
-            | BakeChannelKind::Emissive
-            | BakeChannelKind::Sheen
-            | BakeChannelKind::Specular
-    )
-}
-
 pub(crate) fn extra_channel_force_opaque(kind: BakeChannelKind) -> bool {
     !matches!(kind, BakeChannelKind::Sheen | BakeChannelKind::Specular)
 }
@@ -50,7 +39,7 @@ pub(crate) fn make_descriptor(
     ssaa_factor: SsaaFactor,
     png_bytes: &[u8],
 ) -> TextureChannelDescriptor {
-    let color_space = if channel_uses_srgb_rgb(channel) {
+    let color_space = if channel.uses_srgb_rgb() {
         ColorSpace::Srgb
     } else {
         ColorSpace::Linear
@@ -143,5 +132,20 @@ pub fn build_material_bake_ir(
         bake_duration_ms,
         ao_duration_ms,
         jfa_duration_ms,
+    }
+}
+
+#[test]
+fn audit_descriptor_transfer_and_alpha_are_independent() {
+    use BakeChannelKind::*;
+    for (space, channels) in [
+        (ColorSpace::Srgb, &[BaseColor, Emissive, Unlit, Specular, Sheen][..]),
+        (ColorSpace::Linear, &[Normal, Orm, Coverage, Transmission, Clearcoat, ClearcoatNormal, Iridescence, Anisotropy, Ao][..]),
+    ] {
+        for &channel in channels {
+            let desc = make_descriptor("material", "maps", channel, 1, 1, SsaaFactor::X1, &[1, 2, 3]);
+            assert_eq!(desc.color_space, space, "{channel:?}");
+            assert_eq!(extra_channel_force_opaque(channel), !matches!(channel, Sheen | Specular));
+        }
     }
 }

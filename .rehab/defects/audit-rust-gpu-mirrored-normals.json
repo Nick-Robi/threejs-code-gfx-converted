@@ -1,0 +1,19 @@
+{
+  "root_cause": "The importer swapped mirrored triangle indices before deriving local normals. Inverse transpose then preserved an inverted Z component.",
+  "prevention": "Generate absent normals in local winding, then repair reflected triangle order.",
+  "scope": "Checked GLB primitive import, inverse-transpose, tangent handedness and pose traversal. Only the single fallback normal generator consumed corrected indices.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-gpu/src/glb_loader.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-gpu/tests/audit_gpu.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-gpu --lib --test audit_gpu --no-fail-fast -- --test-threads=1",
+    "failure": "generated_normals_follow_world_winding failed. An X-reflected XY triangle without NORMAL had negative Z normals.",
+    "success": "generated_normals_follow_world_winding passed. Positive and mirrored winding produce positive Z with generated normals and the mirrored supplied normal is preserved.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in generated_normals_follow_world_winding. An X-reflected XY triangle without NORMAL had negative Z normals. Restoring the corrected source passed.",
+    "sha256": "971b1fd024c8e395cb374e36233ea509ef8e3f878973e9a75b1be7a0fe1b13a2"
+  }
+}

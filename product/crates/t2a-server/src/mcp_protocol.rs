@@ -113,6 +113,21 @@ pub struct McpPromptDefinition {
     pub arguments: Vec<McpPromptArgument>,
 }
 
+pub(crate) fn checked_seed(args: &Value) -> Result<Option<u32>, String> {
+    args.get("seed").map(|value| {
+        value.as_u64().and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| format!("seed must be an integer from 0 to {}", u32::MAX))
+    }).transpose()
+}
+
+
+pub(crate) fn checked_targets(args: &Value) -> Result<Option<Vec<t2a_types::EngineTarget>>, String> {
+    args.get("targets").map(|values| {
+        serde_json::from_value::<Vec<t2a_types::EngineTarget>>(values.clone())
+            .map_err(|e| format!("invalid export targets: {e}"))
+    }).transpose().map(|v| v.filter(|items| !items.is_empty()))
+}
+
 fn tool_def(name: &str, description: &str, input_schema: Value) -> McpToolDefinition {
     McpToolDefinition { name: name.into(), description: description.into(), input_schema }
 }
@@ -145,7 +160,7 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
                     "spec": { "type": "object" },
                     "preset": { "type": "string" },
                     "artStyle": { "type": "string", "enum": ["anime", "realistic", "stylized"] },
-                    "heightM": { "type": "number", "minimum": 1.3, "maximum": 2.3 },
+                    "heightM": { "type": "number", "description": "Flagship adjusts heights outside 1.45 to 2.10 m and reports the adjustment in summary.", "minimum": 1.3, "maximum": 2.3 },
                     "headRatio": { "type": "number", "minimum": 5.5, "maximum": 8.0 },
                     "build": { "type": "string", "enum": ["slim", "athletic", "regular", "broad"] },
                     "hairStyle": { "type": "string" },
@@ -166,7 +181,7 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
                     "outlineWidth": { "type": "number", "minimum": 0.0, "maximum": 0.008 },
                     "animeFaceNormals": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
                     "style": { "type": "string" },
-                    "seed": { "type": "integer", "minimum": 0 }
+                    "seed": { "type": "integer", "minimum": 0, "maximum": u32::MAX }
                 }
             }),
         ),
@@ -181,7 +196,7 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
                     "primaryColor": { "type": "string" },
                     "secondaryColor": { "type": "string" },
                     "accentColor": { "type": "string" },
-                    "seed": { "type": "integer", "minimum": 0, "default": 42 }
+                    "seed": { "type": "integer", "minimum": 0, "maximum": u32::MAX, "default": 42 }
                 }
             }),
         ),
@@ -217,9 +232,9 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
                     "spec": { "type": "object" },
                     "outDir": { "type": "string" },
                     "detailed": { "type": "boolean", "default": true },
-                    "targets": { "type": "array", "items": { "type": "string" } },
+                    "targets": { "type": "array", "items": { "type": "string", "enum": t2a_types::EngineTarget::ALL_TARGETS } },
                     "textureResolution": { "type": "integer", "enum": [512, 1024, 2048, 4096] },
-                    "exportVrm": { "type": "boolean", "default": true },
+                    "exportVrm": { "type": "boolean", "default": true, "description": "Flagship exports only. Omit or set false with sourceCode." },
                     "exportPhysicsPacks": { "type": "boolean", "default": true },
                     "exportRiggedGlb": { "type": "boolean", "default": true },
                     "runNedoDrape": { "type": "boolean", "default": true },
@@ -253,7 +268,7 @@ pub fn mcp_tool_definitions() -> Vec<McpToolDefinition> {
                     "inputGlb": { "type": "string" },
                     "refDir": { "type": "string" },
                     "outDir": { "type": "string" },
-                    "target": { "type": "string", "default": "canonical-glb" },
+                    "target": { "type": "string", "enum": t2a_types::EngineTarget::ALL_TARGETS, "default": "canonical-glb" },
                     "captureRes": { "type": "integer", "minimum": 256, "maximum": 2048 }
                 }
             }),

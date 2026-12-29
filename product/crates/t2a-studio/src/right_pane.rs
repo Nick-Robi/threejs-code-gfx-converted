@@ -44,6 +44,10 @@ fn render_asset_summary_card(ui: &mut Ui, state: &mut StudioState, p: &StudioPal
     let (badge_lbl, bg, fg, border) = match parity_state {
         Some(true) => ("14/14 PASS", p.pass_bg, p.pass, p.pass_border),
         Some(false) => ("PARITY FAIL", p.fail_bg, p.fail, p.fail_border),
+        None if state.loaded_job.as_ref().is_some_and(|j| j.sidecar_errors.contains_key("parity-report.json")) =>
+            ("QA ERROR", p.fail_bg, p.fail, p.fail_border),
+        None if state.loaded_job.as_ref().is_some_and(|j| j.glb_scene.is_some()) =>
+            ("BAKED · NO QA", p.bg_recessed, p.ink_muted, p.border_subtle),
         None => ("UNBAKED", p.bg_recessed, p.ink_muted, p.border_subtle),
     };
 
@@ -69,6 +73,22 @@ fn render_asset_summary_card(ui: &mut Ui, state: &mut StudioState, p: &StudioPal
             }
         });
     });
+}
+
+pub(crate) fn render_target_chips(ui: &mut Ui, state: &mut StudioState, p: &StudioPalette) {
+    for (target, label) in EXPORT_TARGET_PRESETS {
+        let enabled = state.options.targets.contains(&target);
+        if ink_toggle_chip(ui, p, label, enabled).clicked() {
+            if enabled {
+                state.options.targets.retain(|&t| t != target);
+            } else {
+                state.options.targets.push(target);
+            }
+            if !state.options.targets.contains(&EngineTarget::CanonicalGlb) {
+                state.options.targets.insert(0, EngineTarget::CanonicalGlb);
+            }
+        }
+    }
 }
 
 fn render_conversion_controls(ui: &mut Ui, state: &mut StudioState, p: &StudioPalette) {
@@ -175,19 +195,7 @@ fn render_conversion_controls(ui: &mut Ui, state: &mut StudioState, p: &StudioPa
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
-        for (target, label) in EXPORT_TARGET_PRESETS {
-            let enabled = state.options.targets.contains(&target);
-            if ink_toggle_chip(ui, p, label, enabled).clicked() {
-                if enabled {
-                    state.options.targets.retain(|&t| t != target);
-                } else {
-                    state.options.targets.push(target);
-                }
-                if !state.options.targets.contains(&EngineTarget::CanonicalGlb) {
-                    state.options.targets.insert(0, EngineTarget::CanonicalGlb);
-                }
-            }
-        }
+        render_target_chips(ui, state, p);
     });
 
     ui.add_space(10.0);
@@ -200,6 +208,10 @@ fn render_conversion_controls(ui: &mut Ui, state: &mut StudioState, p: &StudioPa
 
 fn render_qa_inspector(ui: &mut Ui, state: &mut StudioState, p: &StudioPalette) {
     let report = state.loaded_job.as_ref().and_then(|j| j.parity_report.clone());
+    if let Some(error) = state.loaded_job.as_ref().and_then(|j| j.sidecar_errors.get("parity-report.json")) {
+        ui.label(text_body(error, 12.0, p.fail));
+        return;
+    }
     render_parity_scorecard(ui, p, report.as_ref());
 
     if let Some(ref rep) = report {

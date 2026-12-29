@@ -23,7 +23,7 @@ pub struct TurnaroundMetadata {
 }
 impl Default for TurnaroundMetadata {
     fn default() -> Self {
-        Self { title: "Three2Asset Calibrated Character".into(), height_cm: 168.0, head_ratio: 6.55, triangle_count: 11_420, bone_count: 54, degenerate_faces: 0, non_manifold_edges: 0 }
+        Self { title: "Three2Asset Calibrated Character".into(), height_cm: 168.0, head_ratio: 6.55, triangle_count: 11_420, bone_count: 54, degenerate_faces: u32::MAX, non_manifold_edges: u32::MAX }
     }
 }
 #[derive(Debug, Clone)]
@@ -202,10 +202,10 @@ pub fn compose_turnaround_sheet(views: &TurnaroundViews, cfg: &TurnaroundSheetCo
     draw_calibrated_row(&mut canvas, &bot_heading, ["FRONT", "LEFT", "RIGHT", "BACK"], bot_refs, bot_l, &bot_ticks);
     if is_char {
         let tile_y = body_y + SECTION_LABEL_H + VIEW_LABEL_H;
-        if let Some(skel) = &cfg.front_skeleton { draw_skeleton_overlay(&mut canvas, grid_x, tile_y, tile_w, body_h, skel); }
+        if let Some(skel) = &cfg.front_skeleton { draw_skeleton_overlay(&mut canvas, grid_x, tile_y, tile_w, body_h, skel, false); }
         if let Some(skel) = &cfg.side_skeleton {
-            draw_skeleton_overlay(&mut canvas, grid_x + tile_w + VIEW_GAP, tile_y, tile_w, body_h, skel);
-            draw_skeleton_overlay(&mut canvas, grid_x + 2 * (tile_w + VIEW_GAP), tile_y, tile_w, body_h, skel);
+            draw_skeleton_overlay(&mut canvas, grid_x + tile_w + VIEW_GAP, tile_y, tile_w, body_h, skel, false);
+            draw_skeleton_overlay(&mut canvas, grid_x + 2 * (tile_w + VIEW_GAP), tile_y, tile_w, body_h, skel, true);
         }
     }
     if swatch_h > 0 { draw_palette_strip(&mut canvas, &cfg.palette, OUTER_PAD, body_y + body_row_h + ROW_GAP, sheet_w - OUTER_PAD * 2); }
@@ -255,8 +255,12 @@ fn draw_header_bar(canvas: &mut RgbImage, m: &TurnaroundMetadata, sheet_w: u32) 
     fill_rect(canvas, 0, 0, sheet_w, HEADER_H, BG_HEADER);
     fill_rect(canvas, 0, (HEADER_H - 2) as i32, sheet_w, 2, BORDER);
     draw_text(canvas, OUTER_PAD as i32, 11, &m.title, TEXT_PRIMARY, 2);
-    let topo = format!("Topology: {} deg / {} non-manifold", m.degenerate_faces, m.non_manifold_edges);
-    let (badge_w, accent) = (measure_text_width(&topo, 1) + 20, if m.degenerate_faces == 0 && m.non_manifold_edges == 0 { STATUS_OK } else { STATUS_WARN });
+    let (topo, accent) = match (m.degenerate_faces, m.non_manifold_edges) {
+        (u32::MAX, u32::MAX) => ("Topology: unmeasured".to_owned(), TEXT_MUTED),
+        (deg, edges) => (format!("Topology: {deg} deg / {edges} non-manifold"),
+            if deg == 0 && edges == 0 { STATUS_OK } else { STATUS_WARN }),
+    };
+    let badge_w = measure_text_width(&topo, 1) + 20;
     let badge_x = sheet_w.saturating_sub(OUTER_PAD + badge_w);
     let raw_metrics = if m.bone_count > 0 { format!("Height: {:.1} cm  |  Head Ratio: {:.2}H  |  Tris: {}  |  Bones: {}", m.height_cm, m.head_ratio, m.triangle_count, m.bone_count) }
         else { format!("Category: {}  |  Tris: {}  |  Bones: 0  |  Zero-Blender", infer_asset_category(&m.title), m.triangle_count) };
@@ -333,7 +337,6 @@ fn draw_palette_strip(canvas: &mut RgbImage, palette: &[PaletteSwatch], x: u32, 
     draw_rect_outline(canvas, x as i32, y as i32, total_w, SWATCH_STRIP_H, 1, BORDER);
     draw_text(canvas, (x + 10) as i32, (y + 8) as i32, "CALIBRATED COLOR PALETTE", TEXT_MUTED, 1);
     let count = palette.len().min(10) as u32;
-    if count == 0 { return; }
     let slot_w = (total_w.saturating_sub(20 + 10 * count.saturating_sub(1))) / count;
     for (i, sw) in palette.iter().take(10).enumerate() {
         let sx = x + 10 + (i as u32) * (slot_w + 10);
@@ -344,8 +347,13 @@ fn draw_palette_strip(canvas: &mut RgbImage, palette: &[PaletteSwatch], x: u32, 
     }
 }
 
-fn draw_skeleton_overlay(canvas: &mut RgbImage, x: u32, y: u32, w: u32, h: u32, skel: &SkeletonOverlay2D) {
-    let to_px = |j: JointMarker2D| (x as i32 + (j.x_norm.clamp(0.0, 1.0) * (w.saturating_sub(1) as f32)).round() as i32, y as i32 + ((1.0 - j.y_norm.clamp(0.0, 1.0)) * (h.saturating_sub(1) as f32)).round() as i32);
+fn draw_skeleton_overlay(canvas: &mut RgbImage, x: u32, y: u32, w: u32, h: u32, skel: &SkeletonOverlay2D, mirror: bool) {
+    let to_px = |j: JointMarker2D| {
+        let span = w.saturating_sub(1) as i32;
+        let dx = (j.x_norm.clamp(0.0, 1.0) * span as f32).round() as i32;
+        let dy = ((1.0 - j.y_norm.clamp(0.0, 1.0)) * h.saturating_sub(1) as f32).round() as i32;
+        (x as i32 + if mirror { span - dx } else { dx }, y as i32 + dy)
+    };
     for &(a, b) in &skel.bones { if let (Some(&ja), Some(&jb)) = (skel.joints.get(a), skel.joints.get(b)) { let ((x0, y0), (x1, y1)) = (to_px(ja), to_px(jb)); draw_line(canvas, x0, y0, x1, y1, BONE_COLOR); } }
     for &j in &skel.joints { let (cx, cy) = to_px(j); draw_disk(canvas, cx, cy, 3, JOINT_RING); draw_disk(canvas, cx, cy, 2, JOINT_CORE); }
 }

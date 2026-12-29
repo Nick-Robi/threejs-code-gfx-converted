@@ -286,9 +286,6 @@ impl Gallery {
     async fn render(source: &str) -> Result<Self, String> {
         let dir = PreviewDirectory::create()?;
         let paths = preview(source, &dir.0).await?;
-        if paths.is_empty() {
-            return Err("The sandbox returned no views. Check the scene and try again.".into());
-        }
         let images = paths
             .iter()
             .map(|path| {

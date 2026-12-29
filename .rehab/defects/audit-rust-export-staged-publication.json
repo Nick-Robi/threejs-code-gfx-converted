@@ -1,0 +1,19 @@
+{
+  "root_cause": "The cross-volume copy fallback wrote directly into the last successful preset.",
+  "prevention": "Copy into an exclusively created sibling and synchronize before renaming over the destination.",
+  "scope": "Checked long-path staging and the single rename fallback. Injected partial reads using disposable text files and no external packer.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/gltfpack_exec.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/src/gltfpack_exec.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "audit_interrupted_cross_volume_copy_keeps_destination failed. An injected read failure left partial bytes in the existing destination.",
+    "success": "audit_interrupted_cross_volume_copy_keeps_destination passed. An interrupted stream keeps previous bytes and leaves no sibling. A complete stream replaces the sentinel.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in audit_interrupted_cross_volume_copy_keeps_destination. An injected read failure left partial bytes in the existing destination. Restoring the corrected source passed.",
+    "sha256": "5bf77b1fdb584ae3939126607ab81cac5124bfa127a9decf6311a631911f384f"
+  }
+}

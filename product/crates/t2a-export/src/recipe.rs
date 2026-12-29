@@ -93,6 +93,9 @@ fn format_cli_args(entry_file: &str, opts: &ConversionOptions) -> Vec<String> {
     if opts.surface_motion {
         args.push("--surface-motion".to_string());
     }
+    if opts.generate_lods {
+        args.push("--lods".to_string());
+    }
     args
 }
 
@@ -121,6 +124,7 @@ fn powershell_quote(arg: &str) -> String {
 pub fn build_cli_command(entry_file: &str, opts: &ConversionOptions) -> String {
     let mut parts = vec!["three2asset".to_string()];
     parts.extend(format_cli_args(entry_file, opts).into_iter().map(|a| posix_quote(&a)));
+    parts.push("--out-dir ./out".to_string());
     parts.join(" ")
 }
 
@@ -195,7 +199,7 @@ pub fn render_reproduce_ps1(recipe: &HeadlessRecipe) -> String {
         .skip(2)
         .map(|a| powershell_quote(a))
         .collect();
-    let entry_q = powershell_quote(&recipe.entry_file);
+    let entry_q = format!("'{}'", recipe.entry_file.replace('\'', "''"));
     format!(
         "param(\n    [string]$InputFile = {entry_q},\n    [string]$OutDir = './out'\n)\n$ErrorActionPreference = 'Stop'\n$env:T2A_SEED = '{}'\n$env:T2A_FREEZE_TIME_SEC = '{}'\n$env:T2A_RECIPE_HASH = '{}'\n& three2asset convert $InputFile --out-dir $OutDir {}\nif ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}\n",
         recipe.seed,

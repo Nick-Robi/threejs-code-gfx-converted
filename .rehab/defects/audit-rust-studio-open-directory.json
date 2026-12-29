@@ -1,0 +1,19 @@
+{
+  "root_cause": "Opening a job folder always used the reveal-file command.",
+  "prevention": "Build separate platform arguments for directory opening and artifact reveal.",
+  "scope": "Checked Studio callers and sibling Rust paths for outputs_pane. Counts cover the affected production decisions. Synthetic state, isolated paths and offline handlers were used.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-studio/src/outputs_pane.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/outputs_pane.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio",
+    "failure": "The directory command contained the Windows selection switch. Exit 101.",
+    "success": "The command builder passes the spaced job directory directly and uses selection only for the file. No application was launched. Exit 0.",
+    "mutation": "Forcing reveal mode for directory arguments failed audit_studio_open_folder_differs_from_reveal in isolated single-fault runs (101). Each restored control passed (0). The unmodified candidate passed all 29 regressions.",
+    "sha256": "0ed4f172d5caa88639d5de8c0837ec26c680429c360ae29f3057c3fbe02f6c8a"
+  }
+}

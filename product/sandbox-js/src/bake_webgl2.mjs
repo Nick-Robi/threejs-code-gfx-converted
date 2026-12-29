@@ -33,7 +33,7 @@ const MAX_MRT_TEXELS = 4096 * 4096;
 const EXTRA_CHANNEL_CODES = {
   clearcoat: 5, clearcoatNormal: 6, transmission: 7, sheen: 8, iridescence: 9, anisotropy: 10, specular: 11,
 };
-const EXTRA_FALLBACKS = {
+export const EXTRA_FALLBACKS = {
   clearcoat: [0, 0, 0, 1], clearcoatNormal: [0.5, 0.5, 1, 1], transmission: [0, 0, 0, 1],
   sheen: [0, 0, 0, 1], iridescence: [0, 0, 0, 1], anisotropy: [0.5, 0.5, 0, 1], specular: [1, 1, 1, 1],
 };
@@ -273,45 +273,7 @@ export class WebGl2Baker {
         }
 
         tBakeEnd = realPerformanceNow();
-        if (streamDs) {
-          const stepRows = computeAlignedStripRows(w, h, ssaaFactor);
-          const covMask = new Uint8Array(w * h);
-          const covBuf = new Float32Array(px * 4);
-          const stripF32 = new Float32Array(w * stepRows * 4);
-          const stripU8 = new Uint8Array(w * stepRows * 4);
-          for (let y0 = 0; y0 < h; y0 += stepRows) {
-            const rows = Math.min(stepRows, h - y0);
-            this.renderer.readRenderTargetPixels(mrtRt, 0, y0, w, rows, stripU8, undefined, 4);
-            const n = w * rows * 4;
-            for (let i = 0; i < n; i += 1) stripF32[i] = (stripU8[i] ?? 0) / 255;
-            accumulateCoverageStrip(stripF32, w, y0, rows, ssaaFactor, covMask, covBuf);
-          }
-          coverage = await emitCh("coverage", covBuf);
-          const readGlTexDs = (tex, isNorm = false) => {
-            const out = new Float32Array(px * 4);
-            const rt = this.renderer.getRenderTarget(), tm = this.renderer.toneMapping, ac = this.renderer.autoClear;
-            this.renderer.toneMapping = THREE.NoToneMapping; this.renderer.autoClear = false;
-            try {
-              jfa.copyMat.uniforms.uSourceTex.value = tex; jfa.quad.material = jfa.copyMat;
-              this.renderer.setRenderTarget(jfa.resolveTarget); this.renderer.render(jfa.scene, jfa.camera);
-              for (let y0 = 0; y0 < h; y0 += stepRows) {
-                const rows = Math.min(stepRows, h - y0);
-                this.renderer.readRenderTargetPixels(jfa.resolveTarget, 0, y0, w, rows, stripF32);
-                accumulateChannelStrip(stripF32, w, y0, rows, ssaaFactor, covMask, out, isNorm);
-              }
-            } finally {
-              this.renderer.setRenderTarget(rt); this.renderer.toneMapping = tm; this.renderer.autoClear = ac;
-            }
-            return out;
-          };
-          baseColor = await emitCh("baseColor", readGlTexDs(baseTex, false));
-          normal = await emitCh("normal", normTex ? readGlTexDs(normTex, true) : fillConstantRgba(px, [0.5, 0.5, 1, 1]));
-          orm = await emitCh("orm", ormTex ? readGlTexDs(ormTex, false) : fillConstantRgba(px, [1, 1, 0, 1]));
-          emissive = await emitCh("emissive", emitTex ? readGlTexDs(emitTex, false) : fillConstantRgba(px, [0, 0, 0, 1]));
-          for (const [name, rt] of extraRts.entries()) {
-            extraChannels[name] = await emitCh(name, readGlTexDs(rt.texture, name === "clearcoatNormal"));
-          }
-        } else if (skipJfa) {
+        if (skipJfa) {
           baseColor = await emitCh("baseColor", jfa.readTextureToFloatArray(this.renderer, baseTex));
           normal = await emitCh("normal", normTex ? jfa.readTextureToFloatArray(this.renderer, normTex) : fillConstantRgba(px, [0.5, 0.5, 1, 1]));
           orm = await emitCh("orm", ormTex ? jfa.readTextureToFloatArray(this.renderer, ormTex) : fillConstantRgba(px, [1, 1, 0, 1]));

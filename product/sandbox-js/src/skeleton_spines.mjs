@@ -101,28 +101,25 @@ export function extractPrimitiveSpine(geo, nodeId, spineId, worldMat, pivot) {
     }
     return { id: spineId, kind: "lathe", sourceNodeId: nodeId, axis: v3Arr(tang), length: polylineLength(samples), closed: false, profileRadii, samples };
   }
+  function axialSpine(kind, half, radii) {
+    // WHY(invariant): Geometries translated or scaled after construction must run `sampleLinearSpine` along actual boundingBox extents.
+    const cx = bb ? 0.5 * (bb.min.x + bb.max.x) : 0, cz = bb ? 0.5 * (bb.min.z + bb.max.z) : 0;
+    const y0 = bb ? bb.min.y : -half, y1 = bb ? bb.max.y : half;
+    const samples = sampleLinearSpine(new THREE.Vector3(cx, y0, cz), new THREE.Vector3(cx, y1, cz), radii, worldMat, pivot);
+    return { id: spineId, kind, sourceNodeId: nodeId, axis: samples[0].tangent, length: polylineLength(samples), closed: false, profileRadii: samples.map(s => s.radius), samples };
+  }
   if (geo.type === "CylinderGeometry") {
     const rt = Number(p.radiusTop ?? 1), rb = Number(p.radiusBottom ?? 1), h = Number(p.height ?? 1);
     const cnt = Math.max(2, Math.min(12, Number(p.heightSegments ?? 1) + 1));
-    // WHY(invariant): Geometries translated or scaled after construction must run `sampleLinearSpine` along actual boundingBox extents.
-    const cx = bb ? 0.5 * (bb.min.x + bb.max.x) : 0, cz = bb ? 0.5 * (bb.min.z + bb.max.z) : 0;
-    const y0 = bb ? bb.min.y : -h * 0.5, y1 = bb ? bb.max.y : h * 0.5;
-    const samples = sampleLinearSpine(new THREE.Vector3(cx, y0, cz), new THREE.Vector3(cx, y1, cz), Array.from({ length: cnt }, (_, i) => rb + ((rt - rb) * i) / (cnt - 1)), worldMat, pivot);
-    return { id: spineId, kind: "cylinder", sourceNodeId: nodeId, axis: samples[0].tangent, length: polylineLength(samples), closed: false, profileRadii: samples.map((s) => s.radius), samples };
+    return axialSpine("cylinder", h * 0.5, Array.from({ length: cnt }, (_, i) => rb + ((rt - rb) * i) / (cnt - 1)));
   }
   if (geo.type === "ConeGeometry") {
     const r = Number(p.radius ?? 1), h = Number(p.height ?? 1), cnt = Math.max(2, Math.min(10, Number(p.heightSegments ?? 1) + 1));
-    const cx = bb ? 0.5 * (bb.min.x + bb.max.x) : 0, cz = bb ? 0.5 * (bb.min.z + bb.max.z) : 0;
-    const y0 = bb ? bb.min.y : -h * 0.5, y1 = bb ? bb.max.y : h * 0.5;
-    const samples = sampleLinearSpine(new THREE.Vector3(cx, y0, cz), new THREE.Vector3(cx, y1, cz), Array.from({ length: cnt }, (_, i) => r * (1 - i / (cnt - 1))), worldMat, pivot);
-    return { id: spineId, kind: "cone", sourceNodeId: nodeId, axis: samples[0].tangent, length: polylineLength(samples), closed: false, profileRadii: samples.map((s) => s.radius), samples };
+    return axialSpine("cone", h * 0.5, Array.from({ length: cnt }, (_, i) => r * (1 - i / (cnt - 1))));
   }
   if (geo.type === "CapsuleGeometry") {
     const r = Number(p.radius ?? 1), half = Number(p.length ?? 1) * 0.5 + r;
-    const cx = bb ? 0.5 * (bb.min.x + bb.max.x) : 0, cz = bb ? 0.5 * (bb.min.z + bb.max.z) : 0;
-    const y0 = bb ? bb.min.y : -half, y1 = bb ? bb.max.y : half;
-    const samples = sampleLinearSpine(new THREE.Vector3(cx, y0, cz), new THREE.Vector3(cx, y1, cz), [0, r, r, r, 0], worldMat, pivot);
-    return { id: spineId, kind: "capsule", sourceNodeId: nodeId, axis: samples[0].tangent, length: polylineLength(samples), closed: false, profileRadii: samples.map((s) => s.radius), samples };
+    return axialSpine("capsule", half, [0, r, r, r, 0]);
   }
   if (geo.type === "ExtrudeGeometry" && p.shapes) {
     const opts = p.options ?? {}, shapes = Array.isArray(p.shapes) ? p.shapes : [p.shapes];

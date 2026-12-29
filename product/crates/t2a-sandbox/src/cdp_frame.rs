@@ -194,17 +194,11 @@ fn looks_like_fetch_request_paused(raw: &str) -> bool {
 }
 
 pub fn parse_cdp_frame(raw: &str) -> Option<Value> {
-    if looks_like_fetch_request_paused(raw) {
-        // WHY(platform): Chromium serializes raw binary POST bodies with lone UTF-16 surrogates in Fetch.requestPaused.
-        let stripped = strip_cdp_post_data(raw);
-        if let Ok(val) = serde_json::from_str::<Value>(&stripped) {
+    // WHY(platform): Chromium serializes raw binary POST bodies with lone UTF-16 surrogates in Fetch.requestPaused.
+    if !looks_like_fetch_request_paused(raw) {
+        if let Ok(val) = serde_json::from_str::<Value>(raw) {
             return Some(val);
         }
-        let sanitized = sanitize_lone_utf16_surrogates(&stripped);
-        return serde_json::from_str::<Value>(&sanitized).ok();
-    }
-    if let Ok(val) = serde_json::from_str::<Value>(raw) {
-        return Some(val);
     }
     let stripped = strip_cdp_post_data(raw);
     if let Ok(val) = serde_json::from_str::<Value>(&stripped) {

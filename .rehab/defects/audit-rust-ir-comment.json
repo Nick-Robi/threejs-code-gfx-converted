@@ -1,0 +1,19 @@
+{
+  "root_cause": "Stripping block comments merged adjacent identifiers during GLSL analysis.",
+  "prevention": "Leave a token separator and preserve newlines while skipping comments.",
+  "scope": "Checked glsl_scan.rs and sibling implementations in t2a-ir, its public callers, embedded JavaScript and related Rust tests. The triggering decision has one implementation in this scope.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-ir/src/glsl_scan.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-ir/tests/audit_contracts.rs",
+    "command": "cargo test --offline -j 2 -p t2a-ir --test audit_contracts",
+    "failure": "The scanner omitted cameraPosition after vec3/**/. Exit 101.",
+    "success": "Adjacent identifiers are recognized, the multiline diagnostic stays on line 9 and hidden or prefixed tokens stay ignored. Exit 0.",
+    "mutation": "Removing the separator failed glsl_comment_boundaries_keep_tokens_and_line_numbers with exit 101. Restoring the source passed all 10 contract tests.",
+    "sha256": "96b16d04d8c851c11b1ad9bb9a9e1297de8687f7b7bafb3bfbeb193377c81506"
+  }
+}

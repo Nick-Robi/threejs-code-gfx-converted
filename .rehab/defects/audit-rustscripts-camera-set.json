@@ -1,0 +1,20 @@
+{
+  "root_cause": "Only metrics present on supplied views were checked, without validating the named camera set.",
+  "prevention": "Check object shape and exact unique coverage of all 14 camera IDs and any declared viewCount. Preserve metric failures and reject malformed failure lists.",
+  "scope": "Inspected matrix planning, cached stamps, parity producer, LOD handling, summary paths and sibling tests.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "scripts/production_matrix_report.py",
+    "scripts/test_production_matrix.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_audit_rustscripts.py",
+    "command": "python -IB -m unittest discover -s scripts -p test_audit_rustscripts.py -v",
+    "failure": "Missing, partial and repeated views passed or a null entry raised AttributeError.",
+    "success": "Six synthetic tests passed, including full camera and valid triangle controls.",
+    "mutation": "Forcing valid camera coverage accepted incomplete and two-camera evidence. Each mutation exited 1, each restoration exited 0.",
+    "sha256": "d3f3f2eecee4f84c8485d158dd9e22d084b78f7151c484e93d993c0bb2149778"
+  }
+}

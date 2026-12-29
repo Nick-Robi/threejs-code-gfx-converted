@@ -56,17 +56,10 @@ fn delta_pivot_mat4(old_pivot: &PivotNormalization, new_pivot: &PivotNormalizati
 
 fn synthesize_spine_joints(spine: &AnalyticalPrimitiveSpine) -> Vec<CurveSkeletonJoint> {
     let count = spine.samples.len().min(8);
-    if count == 0 {
-        return Vec::new();
-    }
     let mut joints = Vec::with_capacity(count);
     let mut parent: Option<String> = None;
     for i in 0..count {
-        let idx = if count == 1 {
-            0
-        } else {
-            (i * (spine.samples.len() - 1)) / (count - 1)
-        };
+        let idx = (i * (spine.samples.len() - 1)) / (count - 1);
         let sample = &spine.samples[idx];
         let id = format!("{}_j{i:02}", spine.id);
         joints.push(CurveSkeletonJoint {
@@ -275,7 +268,6 @@ pub fn build_three_tier_skeleton(
             joint.position =
                 clamp_point_to_bounds(remap_point(joint.position, old_pivot, pivot), world_bounds);
             joint.radius *= scale_ratio;
-            joint.symmetry_pair_id = None;
             joint
         })
         .collect();

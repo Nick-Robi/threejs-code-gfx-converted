@@ -1,0 +1,19 @@
+{
+  "root_cause": "Six UTF-8 bytes could pass a length check before a slice bisected a multibyte character.",
+  "prevention": "Require six ASCII hex digits before slicing the palette.",
+  "scope": "Checked free-form requests, spec swatches and MToon conversion. All share one hex decoder.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/flagship_pipeline.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/src/audit_turnaround_tests.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib audit_",
+    "failure": "Restoring the length-only predicate panicked on a six-byte non-ASCII swatch in audit_freeform_palette.",
+    "success": "Malformed text yields neutral gray and a valid mixed-channel swatch preserves its bytes.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring the length-only predicate panicked on a six-byte non-ASCII swatch in audit_freeform_palette. After reversal, Malformed text yields neutral gray and a valid mixed-channel swatch preserves its bytes.",
+    "sha256": "309661b4737a05e7d8c2ef807f569ff53b732086c2e6d318966a3344a564ee5f"
+  }
+}

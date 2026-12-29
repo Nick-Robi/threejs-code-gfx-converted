@@ -1,0 +1,19 @@
+{
+  "root_cause": "Core bounds used different override precedence from final decisions and the Rust classifier.",
+  "prevention": "Apply forced inclusion before exclusions and ordinary heuristics in the core pass.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for forced bounds. Count applies to studio_filter.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/studio_filter.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "failure": "A tagged span-20 asset excluded the neighboring span-12 floor.",
+    "success": "Tagged and explicitly included bounds retained both nodes, while the floor alone remained excluded.",
+    "mutation": "Restoring the previous core guard classified only the first node as asset.",
+    "sha256": "b01a9100d039cc47aa6439513bf6be3f6d514ae828efabf11faafc63328ffb3c"
+  }
+}

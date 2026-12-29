@@ -14,14 +14,7 @@ PACK_SLOTS = {
 }
 
 
-def scene_materials(meshes):
-    seen, mats = set(), []
-    for ob in meshes:
-        for slot in ob.material_slots:
-            if slot.material is not None and slot.material.name not in seen:
-                seen.add(slot.material.name)
-                mats.append(slot.material)
-    return mats
+scene_materials = packer.scene_materials
 
 
 def _principled(mat):

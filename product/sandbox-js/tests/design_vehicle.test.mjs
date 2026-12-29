@@ -87,11 +87,13 @@ function verifyWheels(scene) {
 }
 
 function verifyShell(scene) {
+  scene.updateMatrixWorld(true);
   const edges = new Map();
   let volume = 0;
   for (const name of bodyNames) {
-    const { index, attributes } = scene.getObjectByName(name).geometry;
-    const point = i => vector().fromBufferAttribute(attributes.position, index.getX(i));
+    const mesh = scene.getObjectByName(name);
+    const { index, attributes } = mesh.geometry;
+    const point = i => vector().fromBufferAttribute(attributes.position, index.getX(i)).applyMatrix4(mesh.matrixWorld);
     for (let i = 0; i < index.count; i += 3) {
       const face = [point(i), point(i + 1), point(i + 2)];
       const keys = face.map(p => p.toArray().map(x => Math.round(x * 1e5)).join(","));
@@ -252,4 +254,11 @@ test("sandbox extraction retains wheel pivots, named meshes and source UVs", asy
     assert.equal(uuidToNodeId.get(part.sourceNodeId), nodes.get(tire).id);
     assert.deepEqual(part.geometry.attributes.uv.array, scene.getObjectByName(tire).geometry.attributes.uv.array);
   }
+});
+
+test("an independently moved floor panel breaks shell closure", () => {
+  const scene = build(false);
+  verifyShell(scene);
+  scene.getObjectByName("Belly").position.x += 0.1;
+  assert.throws(() => verifyShell(scene), /unmatched body edges/);
 });

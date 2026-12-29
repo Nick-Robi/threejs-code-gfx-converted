@@ -129,8 +129,9 @@ fn show_edit_menu(ui: &mut Ui, state: &mut StudioState, p: &StudioPalette) {
             state.status_banner = Some("AST capabilities re-analyzed".to_string());
         }
         if menu_action_item(ui, p, Some(IconKind::Copy), "Copy Active Script", "", true) {
-            ui.ctx().copy_text(state.source_code.clone());
-            state.status_banner = Some(format!("Copied {} to clipboard", state.entry_file));
+            let (name, text) = state.active_document();
+            ui.ctx().copy_text(text.to_owned());
+            state.status_banner = Some(format!("Copied {name} to clipboard"));
         }
         menu_separator(ui, p);
         if menu_action_item(
@@ -233,10 +234,10 @@ fn show_pipeline_menu(
             Some(IconKind::Stop),
             "Cancel Running Bake",
             "",
-            state.is_running_job,
+            state.cancellable_job_id().is_some(),
         ) {
-            if let Some(job_id) = state.active_job_id.clone() {
-                backend.spawn_cancel(job_id);
+            if let Some(job_id) = state.cancellable_job_id() {
+                backend.spawn_cancel(job_id.to_owned());
             }
         }
         menu_separator(ui, p);

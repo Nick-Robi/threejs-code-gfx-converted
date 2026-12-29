@@ -1,0 +1,20 @@
+{
+  "root_cause": "New templates and opened documents could retain a previous fixture as their baseline.",
+  "prevention": "Clear the fixture ID when replacing the document with a template or disk file. Prioritize the disk label.",
+  "scope": "Checked Studio callers and sibling Rust paths for state_actions, top_bar. Counts cover the affected production decisions. Synthetic state, isolated paths and offline handlers were used.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-studio/src/state_actions.rs",
+    "product/crates/t2a-studio/src/top_bar.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/audit_studio.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio",
+    "failure": "A new blank template retained a previous fixture ID. Exit 101.",
+    "success": "A loaded fixture requests revert confirmation. A new template has no revert baseline and resets the active tab. Exit 0.",
+    "mutation": "Retaining the selected fixture on template creation failed template_has_no_fixture_baseline in isolated single-fault runs (101). Each restored control passed (0). The unmodified candidate passed all 29 regressions.",
+    "sha256": "3f0f34bb9489ac08bc8ff6370531412c2038a9ea08915a306b0cf0b64839aef0"
+  }
+}

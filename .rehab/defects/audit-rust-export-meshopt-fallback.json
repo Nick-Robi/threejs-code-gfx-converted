@@ -1,0 +1,19 @@
+{
+  "root_cause": "GLB rebuild treated every meshopt base view as a placeholder and discarded embedded fallback bytes.",
+  "prevention": "Relocate buffer-zero base ranges and compressed ranges independently, preserving other buffer offsets.",
+  "scope": "Reviewed both compression extension names, image collection, base and compressed offsets, alignment and final embedded buffer length.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/glb_image_opt.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_export.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "meshopt_retains_embedded_fallback_and_placeholder failed. An embedded fallback range pointed outside the new BIN after PNG reduction.",
+    "success": "meshopt_retains_embedded_fallback_and_placeholder passed. The embedded fallback DATA and compressed pack bytes survive. A secondary-buffer placeholder retains offset 1024.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in meshopt_retains_embedded_fallback_and_placeholder. An embedded fallback range pointed outside the new BIN after PNG reduction. Restoring the corrected source passed.",
+    "sha256": "0b9a43162377f37290cc1fa34b18c016bafeb525b69ad8c10259f54932772319"
+  }
+}

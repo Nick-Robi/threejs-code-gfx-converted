@@ -51,6 +51,7 @@ fn capture_first_line(bin: &Path, args: &[&str]) -> Option<String> {
 }
 
 struct SyncToolProbe {
+    native_device_ready: bool,
     native_gpu: GpuAdapterInfo,
     chromium_path: Option<String>,
     gltfpack_path: Option<String>,
@@ -60,7 +61,9 @@ struct SyncToolProbe {
 }
 
 fn probe_sync_tools() -> SyncToolProbe {
-    let native_gpu = probe_wgpu_adapter();
+    let device = t2a_gpu::GpuContext::new_headless();
+    let native_device_ready = device.is_ok();
+    let native_gpu = device.map(|ctx| ctx.adapter_info).unwrap_or_else(|_| probe_wgpu_adapter());
     let chromium_path = discover_chromium_binary()
         .ok()
         .map(|p| p.to_string_lossy().to_string());
@@ -75,6 +78,7 @@ fn probe_sync_tools() -> SyncToolProbe {
         .and_then(|p| capture_first_line(p, &["--version"]));
     let blender_path = blender.map(|p| p.to_string_lossy().to_string());
     SyncToolProbe {
+        native_device_ready,
         native_gpu,
         chromium_path,
         gltfpack_path,
@@ -88,6 +92,7 @@ pub async fn probe_environment(browser_timeout_ms: u64) -> EnvironmentProbeRepor
     let tools = tokio::task::spawn_blocking(probe_sync_tools)
         .await
         .unwrap_or_else(|_| SyncToolProbe {
+            native_device_ready: false,
             native_gpu: GpuAdapterInfo {
                 backend: GpuBackendKind::Unavailable,
                 vendor: "unknown".to_string(),
@@ -115,7 +120,7 @@ pub async fn probe_environment(browser_timeout_ms: u64) -> EnvironmentProbeRepor
         (None, Some("Chromium binary not found".to_string()))
     };
 
-    let native_ok = tools.native_gpu.backend != GpuBackendKind::Unavailable;
+    let native_ok = native_ready(tools.native_gpu.backend, tools.native_device_ready);
     let browser_ok = browser_gpu
         .as_ref()
         .is_some_and(|b| b.adapter.backend != GpuBackendKind::Unavailable);
@@ -137,4 +142,15 @@ pub async fn probe_environment(browser_timeout_ms: u64) -> EnvironmentProbeRepor
         ready_for_local_conversion: native_ok && browser_ok,
         probed_at_iso: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
     }
+}
+
+fn native_ready(backend: GpuBackendKind, device_ready: bool) -> bool {
+    device_ready && backend != GpuBackendKind::Unavailable
+}
+
+#[test]
+fn audit_adapter_without_device() {
+    assert!(!native_ready(GpuBackendKind::Webgpu, false));
+    assert!(native_ready(GpuBackendKind::Webgpu, true));
+    assert!(!native_ready(GpuBackendKind::Unavailable, false));
 }

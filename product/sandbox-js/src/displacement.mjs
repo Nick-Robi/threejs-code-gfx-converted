@@ -1,5 +1,6 @@
 import { THREE, THREE_TSL, THREE_WEBGPU } from "./vendor_refs.mjs";
 import { realPerformanceNow } from "./clock.mjs";
+import { appendToShaderMain } from "./bake_webgl2_shaders.mjs";
 import { createWebGpuBakeHandle } from "./bake_webgpu.mjs";
 import { applyDisplacedPositions } from "./crease_normals.mjs";
 
@@ -34,7 +35,7 @@ export function materialMutatesVertexNormals(mat) {
 function detectDisplacementFeatures(mat) {
   const feats = [];
   if (mat.positionNode) feats.push("positionNode");
-  if (mat.displacementMap && (mat.displacementScale ?? 1) !== 0) feats.push("displacementMap");
+  if (mat.displacementMap && ((mat.displacementScale ?? 1) !== 0 || (mat.displacementBias ?? 0) !== 0)) feats.push("displacementMap");
   if (mat.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) {
     const s = mat.onBeforeCompile.toString();
     if (s.includes("csm_Position")) feats.push("csm_Position");
@@ -46,30 +47,60 @@ function detectDisplacementFeatures(mat) {
   return feats;
 }
 
+function texelIndex(i, size, mode) {
+  if (mode === THREE.RepeatWrapping) return ((i % size) + size) % size;
+  if (mode === THREE.MirroredRepeatWrapping) {
+    const period = size * 2;
+    const n = ((i % period) + period) % period;
+    return n < size ? n : period - 1 - n;
+  }
+  return Math.min(size - 1, Math.max(0, i));
+}
+
+function displacementSampler(tex) {
+  const img = tex.image;
+  if (!img?.width || !img.height) return null;
+  const { width, height } = img;
+  let data = img.data;
+  if (!data && typeof img.getContext === "function") {
+    try { data = img.getContext("2d")?.getImageData(0, 0, width, height).data; }
+    catch { return null; }
+  }
+  const float = data instanceof Float32Array;
+  if (!float && !(data instanceof Uint8Array || data instanceof Uint8ClampedArray)) return null;
+  const stride = data.length / (width * height);
+  if (!Number.isInteger(stride) || stride < 1 || stride > 4) return null;
+  if (tex.matrixAutoUpdate) tex.updateMatrix();
+  const sample = (x, y) => {
+    const col = texelIndex(x, width, tex.wrapS), row = texelIndex(y, height, tex.wrapT);
+    const red = data[((tex.flipY ? height - 1 - row : row) * width + col) * stride];
+    return float ? red : red / 255;
+  };
+  const uv = new THREE.Vector2();
+  return (u, v) => {
+    uv.set(u, v).applyMatrix3(tex.matrix);
+    const x = uv.x * width, y = uv.y * height;
+    if (tex.magFilter === THREE.NearestFilter) return sample(Math.floor(x), Math.floor(y));
+    const x0 = Math.floor(x - 0.5), y0 = Math.floor(y - 0.5);
+    const fx = x - 0.5 - x0, fy = y - 0.5 - y0;
+    const row = j => sample(x0, j) * (1 - fx) + sample(x0 + 1, j) * fx;
+    return row(y0) * (1 - fy) + row(y0 + 1) * fy;
+  };
+}
+
 function readCpuDisplacementMap(geo, mat) {
-  const img = mat.displacementMap?.image;
-  if (!img || !img.width || !img.height) return null;
-  let data = null, isFloat = false;
-  if (img.data instanceof Float32Array) { data = img.data; isFloat = true; }
-  else if (img.data instanceof Uint8Array || img.data instanceof Uint8ClampedArray) data = img.data;
-  else if (typeof img.getContext === "function") data = img.getContext("2d")?.getImageData(0, 0, img.width, img.height).data ?? null;
-  const pos = geo.getAttribute("position"), norm = geo.getAttribute("normal"), uv = geo.getAttribute("uv");
-  if (!data || !pos || !norm || !uv) return null;
-  const tex = mat.displacementMap; tex.updateMatrix();
-  const uv2 = new THREE.Vector2(), scale = mat.displacementScale ?? 1, bias = mat.displacementBias ?? 0;
-  const stride = Math.max(1, Math.round(data.length / (img.width * img.height))), inv = isFloat ? 1 : 1 / 255;
-  const out = new Float32Array(pos.count * 3);
-  const wrap = (v, mode) => mode === THREE.RepeatWrapping ? ((v % 1) + 1) % 1 : mode === THREE.MirroredRepeatWrapping ? (((v % 2) + 2) % 2 > 1 ? 2 - (((v % 2) + 2) % 2) : ((v % 2) + 2) % 2) : Math.min(1, Math.max(0, v));
+  const tex = mat.displacementMap, scale = mat.displacementScale ?? 1, bias = mat.displacementBias ?? 0;
+  const pos = geo.getAttribute("position"), norm = geo.getAttribute("normal");
+  const uv = geo.getAttribute(tex.channel ? "uv" + tex.channel : "uv");
+  const sample = scale !== 0 ? displacementSampler(tex) : null;
+  if (!pos || !norm || (scale !== 0 && (!uv || !sample))) return null;
+  const out = new Float32Array(pos.count * 3), normal = new THREE.Vector3();
   for (let i = 0; i < pos.count; i += 1) {
-    uv2.set(uv.getX(i), uv.getY(i)).applyMatrix3(tex.matrix);
-    const u = wrap(uv2.x, tex.wrapS) * (img.width - 1);
-    const v = (tex.flipY ? 1 - wrap(uv2.y, tex.wrapT) : wrap(uv2.y, tex.wrapT)) * (img.height - 1);
-    const x0 = Math.floor(u), y0 = Math.floor(v), x1 = Math.min(img.width - 1, x0 + 1), y1 = Math.min(img.height - 1, y0 + 1);
-    const fx = u - x0, fy = v - y0;
-    const s00 = (data[(y0 * img.width + x0) * stride] ?? 0) * inv, s10 = (data[(y0 * img.width + x1) * stride] ?? 0) * inv;
-    const s01 = (data[(y1 * img.width + x0) * stride] ?? 0) * inv, s11 = (data[(y1 * img.width + x1) * stride] ?? 0) * inv;
-    const h = ((s00 + (s10 - s00) * fx) + ((s01 + (s11 - s01) * fx) - (s00 + (s10 - s00) * fx)) * fy) * scale + bias;
-    out[i * 3] = pos.getX(i) + norm.getX(i) * h; out[i * 3 + 1] = pos.getY(i) + norm.getY(i) * h; out[i * 3 + 2] = pos.getZ(i) + norm.getZ(i) * h;
+    const h = sample ? sample(uv.getX(i), uv.getY(i)) * scale + bias : bias;
+    normal.fromBufferAttribute(norm, i).normalize().multiplyScalar(h);
+    out[i * 3] = pos.getX(i) + normal.x;
+    out[i * 3 + 1] = pos.getY(i) + normal.y;
+    out[i * 3 + 2] = pos.getZ(i) + normal.z;
   }
   return out;
 }
@@ -104,7 +135,7 @@ function readWebGl2Displacement(renderer, geo, mat, creaseDeg, worldMat) {
       shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aCaptureNdc;\nvarying vec3 vCapturedPos;");
       const inject = `vCapturedPos = transformed;\n${CAPTURE_POINT_SNIPPET}`;
       if (shader.vertexShader.includes("#include <fog_vertex>")) shader.vertexShader = shader.vertexShader.replace("#include <fog_vertex>", `#include <fog_vertex>\n${inject}`);
-      else { const last = shader.vertexShader.lastIndexOf("}"); if (last >= 0) shader.vertexShader = `${shader.vertexShader.slice(0, last)}\n${inject}\n}`; }
+      else shader.vertexShader = appendToShaderMain(shader.vertexShader, inject);
       shader.fragmentShader = `varying vec3 vCapturedPos;\nvoid main() { gl_FragColor = vec4(vCapturedPos, 1.0); }`;
     };
     capMat.customProgramCacheKey = () => `t2a-disp-capture-${mat.uuid}`; capMat.needsUpdate = true;
@@ -166,7 +197,7 @@ async function readWebGpuPositionNode(renderer, geo, mat, creaseDeg, worldMat, i
       nextPos[i * 3 + 1] = ok ? pxOut[i * 4 + 1] : pos.getY(i);
       nextPos[i * 3 + 2] = ok ? pxOut[i * 4 + 2] : pos.getZ(i);
     }
-    return Object.assign(applyDisplacedPositions(geo, nextPos, creaseDeg, 1e-6, materialMutatesVertexNormals(mat)), { method: "webgpu-storage-buffer", readbackMs: realPerformanceNow() - t0 });
+    return Object.assign(applyDisplacedPositions(geo, nextPos, creaseDeg, 1e-6, materialMutatesVertexNormals(mat)), { method: isWebGpuBackend ? "webgpu-render-target" : "webgl2-vertex-id-rt", readbackMs: realPerformanceNow() - t0 });
   } finally {
     renderer.setRenderTarget(prevRt); renderer.toneMapping = prevTm; renderer.setClearColor(prevCol, prevAlpha);
     rt.dispose(); pMat.dispose(); pGeo.dispose();
@@ -181,6 +212,16 @@ export async function runDisplacementReadback(harness, parts, creaseDeg) {
   }
   let method = "none", meshCount = 0, vertCount = 0, maxDisp = 0, totalMs = 0;
   const feats = new Set();
+  function record(part, result) {
+    part.geometry = result.geometry;
+    part.displacedVertexCount = result.displacedVertexCount;
+    if (method === "none") method = result.method;
+    else if (method !== result.method) method = "mixed";
+    if (result.displacedVertexCount > 0) meshCount += 1;
+    vertCount += result.displacedVertexCount;
+    maxDisp = Math.max(maxDisp, result.maxDisplacementMeters);
+    totalMs += result.readbackMs;
+  }
   if (wgParts.length > 0) {
     const c = document.createElement("canvas"); c.width = 64; c.height = 64;
     const handle = await createWebGpuBakeHandle(c, 64, 64); handle.renderer.__t2aCaptureRenderer = true;
@@ -188,11 +229,7 @@ export async function runDisplacementReadback(harness, parts, creaseDeg) {
       for (const p of wgParts) {
         feats.add("positionNode");
         const res = await readWebGpuPositionNode(handle.renderer, p.geometry, p.material, creaseDeg, p.worldMatrix, handle.isWebGpuBackend);
-        if (res) {
-          p.geometry = res.geometry; p.displacedVertexCount = res.displacedVertexCount; method = res.method;
-          if (res.displacedVertexCount > 0) meshCount += 1;
-          vertCount += res.displacedVertexCount; maxDisp = Math.max(maxDisp, res.maxDisplacementMeters); totalMs += res.readbackMs;
-        }
+        if (res) record(p, res);
       }
     } finally { handle.renderer.dispose(); }
   }
@@ -203,14 +240,11 @@ export async function runDisplacementReadback(harness, parts, creaseDeg) {
     let res = null;
     if (f.length === 1 && f[0] === "displacementMap") {
       const t0 = realPerformanceNow(), nextPos = readCpuDisplacementMap(p.geometry, p.material);
-      if (nextPos) res = Object.assign(applyDisplacedPositions(p.geometry, nextPos, creaseDeg, 1e-6, true), { method: "webgl2-vertex-id-rt", readbackMs: realPerformanceNow() - t0 });
-    } else if (glRenderer) res = readWebGl2Displacement(glRenderer, p.geometry, p.material, creaseDeg, p.worldMatrix);
-    if (res) {
-      p.geometry = res.geometry; p.displacedVertexCount = res.displacedVertexCount;
-      if (method === "none") method = res.method;
-      if (res.displacedVertexCount > 0) meshCount += 1;
-      vertCount += res.displacedVertexCount; maxDisp = Math.max(maxDisp, res.maxDisplacementMeters); totalMs += res.readbackMs;
+      if (nextPos) res = Object.assign(applyDisplacedPositions(p.geometry, nextPos, creaseDeg, 1e-6, true), { method: "cpu-displacement-map", readbackMs: realPerformanceNow() - t0 });
     }
+    if (!res && glRenderer) res = readWebGl2Displacement(glRenderer, p.geometry, p.material, creaseDeg, p.worldMatrix);
+    if (!res && f.includes("displacementMap")) throw new Error("Displacement map requires readable pixels and UVs or a WebGL2 renderer.");
+    if (res) record(p, res);
   }
   return { method, displacedMeshCount: meshCount, displacedVertexCount: vertCount, maxDisplacementMeters: maxDisp, readbackMs: totalMs, sourceFeatures: Array.from(feats) };
 }

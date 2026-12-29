@@ -1,4 +1,5 @@
 use oxc_allocator::Allocator;
+use oxc_ast::ast::Program;
 use oxc_ast_visit::Visit;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
@@ -63,8 +64,6 @@ fn looks_like_jsx(source: &str) -> bool {
         "<object3D",
         "<points",
         "<line",
-        "<lineSegments",
-        "<lineLoop",
         "<sprite",
         "<primitive",
         "<ambientLight",
@@ -72,18 +71,8 @@ fn looks_like_jsx(source: &str) -> bool {
         "<pointLight",
         "<spotLight",
         "<hemisphereLight",
-        "<meshStandardMaterial",
-        "<meshPhysicalMaterial",
-        "<meshBasicMaterial",
-        "<meshLambertMaterial",
-        "<meshPhongMaterial",
-        "<meshToonMaterial",
-        "<meshStandardNodeMaterial",
-        "<meshPhysicalNodeMaterial",
-        "<meshBasicNodeMaterial",
         "<shaderMaterial",
         "<rawShaderMaterial",
-        "<Instances",
         "<Instance",
         "<Merged",
         "<RoundedBox",
@@ -174,16 +163,15 @@ fn detect_source_kind(
     entry_file: &str,
     mode: RendererMode,
     has_r3f: bool,
-    has_jsx: bool,
 ) -> SourceInputKind {
     let ext = entry_file
         .rsplit('.')
         .next()
         .unwrap_or("")
         .to_ascii_lowercase();
-    let is_ts = matches!(ext.as_str(), "ts" | "tsx" | "mts");
-    if has_r3f || mode == RendererMode::R3f || ext == "tsx" || ext == "jsx" || has_jsx {
-        if is_ts || ext == "tsx" {
+    let is_ts = matches!(ext.as_str(), "ts" | "tsx" | "mts" | "cts");
+    if has_r3f || ext == "tsx" || ext == "jsx" {
+        if is_ts {
             SourceInputKind::R3fTsx
         } else {
             SourceInputKind::R3fJsx
@@ -206,8 +194,16 @@ pub fn analyze_code_capabilities(
     entry_file: &str,
 ) -> T2aResult<StaticCodeAnalysisResult> {
     let allocator = Allocator::default();
+    analyze_program(&allocator, source_code, entry_file).map(|(_, analysis)| analysis)
+}
+
+pub(crate) fn analyze_program<'a>(
+    allocator: &'a Allocator,
+    source_code: &'a str,
+    entry_file: &str,
+) -> T2aResult<(Program<'a>, StaticCodeAnalysisResult)> {
     let source_type = resolve_source_type(entry_file, source_code);
-    let parsed = Parser::new(&allocator, source_code, source_type).parse();
+    let parsed = Parser::new(allocator, source_code, source_type).parse();
     if !parsed.diagnostics.is_empty() {
         let msg = parsed
             .diagnostics
@@ -250,7 +246,6 @@ pub fn analyze_code_capabilities(
         entry_file,
         renderer_mode,
         collector.features.has_r3f,
-        collector.has_jsx_r3f_tag,
     );
     let entry_shape = if collector.features.has_r3f {
         if collector.features.has_canvas_tag {
@@ -267,7 +262,7 @@ pub fn analyze_code_capabilities(
     collector.features.primitive_spines = collector.spines.into_iter().collect();
     let needs_canvas_wrap = collector.features.has_r3f && !collector.features.has_canvas_tag;
 
-    Ok(StaticCodeAnalysisResult {
+    let analysis = StaticCodeAnalysisResult {
         renderer_mode,
         source_kind,
         entry_shape,
@@ -276,5 +271,6 @@ pub fn analyze_code_capabilities(
         features: collector.features,
         unbakeable_terms: collector.unbakeable.into_iter().collect(),
         diagnostics: collector.diagnostics,
-    })
+    };
+    Ok((parsed.program, analysis))
 }

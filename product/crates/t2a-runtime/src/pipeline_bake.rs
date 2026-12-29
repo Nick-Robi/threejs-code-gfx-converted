@@ -133,7 +133,6 @@ where
     };
 
     let mut finalized_outputs: Vec<FinalizedMaterialOutput> = Vec::with_capacity(group_count);
-    let mut encoded_materials: Vec<EncodedMaterialTextures> = Vec::with_capacity(group_count);
 
     for mat_idx in 0..group_count {
         check_cancelled(ctx.cancel)?;
@@ -189,7 +188,6 @@ where
         .await
         .map_err(|err| T2aError::Gpu(format!("material finalize task panicked: {err}")))??;
 
-        encoded_materials.push(finalized.encoded.clone());
         finalized_outputs.push(finalized);
     }
 
@@ -215,7 +213,7 @@ where
 
     Ok(StreamingBakeOutput {
         material_bake,
-        encoded_materials,
+        encoded_materials: finalized_outputs.into_iter().map(|out| out.encoded).collect(),
         native_gpu: gpu_ctx.adapter_info.clone(),
     })
 }

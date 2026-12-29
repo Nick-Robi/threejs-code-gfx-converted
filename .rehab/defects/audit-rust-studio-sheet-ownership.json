@@ -1,0 +1,20 @@
+{
+  "root_cause": "Temporary frames were cleaned only after successful rendering reached composition.",
+  "prevention": "Acquire a fresh directory and track exclusively created frame files until scope exit. Remove only owned frames and the empty directory.",
+  "scope": "Checked Studio callers and sibling Rust paths for physics_lighting_panel, physics_lighting_panel/sheet_views. Counts cover the affected production decisions. Synthetic state, isolated paths and offline handlers were used.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-studio/src/physics_lighting_panel.rs",
+    "product/crates/t2a-studio/src/physics_lighting_panel/sheet_views.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/audit_studio.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio",
+    "failure": "An interrupted write left the temporary frames behind. Exit 101.",
+    "success": "Early failure removes its frame. Existing directory, adjacent sentinel and concurrent unknown file survive. Existing frame names and path traversal are rejected. Exit 0.",
+    "mutation": "Bypassing the drop guard failed sheet_views_cleanup_is_scoped in isolated single-fault runs (101). Each restored control passed (0). The unmodified candidate passed all 29 regressions.",
+    "sha256": "3f0f34bb9489ac08bc8ff6370531412c2038a9ea08915a306b0cf0b64839aef0"
+  }
+}

@@ -2,7 +2,7 @@ import { THREE_TSL, THREE_WEBGPU } from "./vendor_refs.mjs";
 import { realPerformanceNow } from "./clock.mjs";
 import { BAKE_DEFAULTS, boostTexturesForBake, detectExtraExtensionChannels, mappedIridescenceNode, preserveSpecularPhase } from "./material_meta.mjs";
 import { applyOptionalAoToOrm } from "./ao_bvh.mjs";
-import { buildBakeScene, createBakeCamera, finalizeBakePayload } from "./bake_webgl2.mjs";
+import { EXTRA_FALLBACKS, buildBakeScene, createBakeCamera, finalizeBakePayload } from "./bake_webgl2.mjs";
 import { MAX_RAW_AOV_TEXELS, MAX_TILE_DIM, blitTileRgba, computeUvTileGrid, uvTileScaleBias } from "./jfa_ao.mjs";
 import {
   WebGpuJfa,
@@ -12,11 +12,6 @@ import {
   readWgRtStriped,
 } from "./bake_webgpu_jfa.mjs";
 import { measureNodeViewDependence } from "./view_rim_probe.mjs";
-
-const EXTRA_FALLBACKS = {
-  clearcoat: [0, 0, 0, 1], clearcoatNormal: [0.5, 0.5, 1, 1], transmission: [0, 0, 0, 1],
-  sheen: [0, 0, 0, 1], iridescence: [0, 0, 0, 1], anisotropy: [0.5, 0.5, 0, 1], specular: [1, 1, 1, 1],
-};
 
 export async function createWebGpuBakeHandle(canvas, width, height) {
   const gpu = globalThis.navigator?.gpu;
@@ -258,31 +253,6 @@ export class WebGpuBaker {
           extraChannels[name] = await bakeTiledCh(name, outNode, name === "clearcoatNormal");
         }
         tBakeEnd = realPerformanceNow();
-      } else if (streamDs && !canMrt) {
-        const sharedRt = makeWgRt(w, h);
-        rts.push(sharedRt);
-        const renderPass = async (outNode) => {
-          const m = cloneForUvRaster(material, nodes.bakeUv); m.outputNode = outNode;
-          for (const bm of bakeMeshes) bm.material = m;
-          r.setRenderTarget(sharedRt); await r.renderAsync(scene, cam);
-          m.dispose();
-        };
-        await renderPass(nodes.coverageOutNode);
-        const covRes = await readWgCoverageDownsampled(r, sharedRt, w, h, 0, ssaaFactor);
-        coverage = await emitCh("coverage", covRes.coverage);
-        const bakeCh = async (key, outNode, isNorm = false) => {
-          await renderPass(outNode);
-          const buf = await readWgChannelDownsampled(r, sharedRt, w, h, 0, ssaaFactor, covRes.covMask, isNorm);
-          return emitCh(key, buf);
-        };
-        baseColor = await bakeCh("baseColor", nodes.baseColorNode);
-        normal = await bakeCh("normal", nodes.normalOutNode, true);
-        orm = await bakeCh("orm", nodes.ormOutNode);
-        emissive = await bakeCh("emissive", nodes.emissiveOutNode);
-        for (const [name, outNode] of Object.entries(nodes.extraNodes)) {
-          extraChannels[name] = await bakeCh(name, outNode, name === "clearcoatNormal");
-        }
-        tBakeEnd = realPerformanceNow();
       } else {
         let baseTex, normTex, ormTex, emitTex, covTex, covRt, covIdx = 0;
         if (canMrt) {
@@ -310,29 +280,15 @@ export class WebGpuBaker {
           r.setRenderTarget(rt); await r.renderAsync(scene, cam);
         }
         tBakeEnd = realPerformanceNow();
-        if (streamDs) {
-          const covRes = await readWgCoverageDownsampled(r, covRt, w, h, covIdx, ssaaFactor);
-          coverage = await emitCh("coverage", covRes.coverage);
-          const readCh = (rt, idx, isNorm = false) => readWgChannelDownsampled(r, rt, w, h, idx, ssaaFactor, covRes.covMask, isNorm);
-          baseColor = await emitCh("baseColor", await readCh(rts[0], 0));
-          normal = await emitCh("normal", await readCh(rts[0], 1, true));
-          orm = await emitCh("orm", await readCh(rts[0], 2));
-          emissive = await emitCh("emissive", await readCh(rts[0], 3));
-          for (const [name, rt] of extraRts.entries()) {
-            extraChannels[name] = await emitCh(name, await readCh(rt, 0, name === "clearcoatNormal"));
-          }
-        } else if (skipJfa) {
-          if (usedMrt) {
-            baseColor = await emitCh("baseColor", await readWgRtStriped(r, rts[0], w, h, 0));
-            normal = await emitCh("normal", await readWgRtStriped(r, rts[0], w, h, 1));
-            orm = await emitCh("orm", await readWgRtStriped(r, rts[0], w, h, 2));
-            emissive = await emitCh("emissive", await readWgRtStriped(r, rts[0], w, h, 3));
-          } else {
-            baseColor = await emitCh("baseColor", await readWgRtStriped(r, rts[0], w, h, 0));
-            normal = await emitCh("normal", await readWgRtStriped(r, rts[1], w, h, 0));
-            orm = await emitCh("orm", await readWgRtStriped(r, rts[2], w, h, 0));
-            emissive = await emitCh("emissive", await readWgRtStriped(r, rts[3], w, h, 0));
-          }
+        if (skipJfa) {
+          const readChannel = async (key, i) => {
+            const pixels = await readWgRtStriped(r, rts[usedMrt ? 0 : i], w, h, usedMrt ? i : 0);
+            return emitCh(key, pixels);
+          };
+          baseColor = await readChannel("baseColor", 0);
+          normal = await readChannel("normal", 1);
+          orm = await readChannel("orm", 2);
+          emissive = await readChannel("emissive", 3);
           for (const [name, rt] of extraRts.entries()) {
             extraChannels[name] = await emitCh(name, await readWgRtStriped(r, rt, w, h, 0));
           }

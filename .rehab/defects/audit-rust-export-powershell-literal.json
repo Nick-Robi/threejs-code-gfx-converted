@@ -1,0 +1,19 @@
+{
+  "root_cause": "PowerShell parameter defaults used command-argument quoting, which emitted a bare filename expression.",
+  "prevention": "Always quote the input default and double embedded apostrophes.",
+  "scope": "Traced the options formatter, both reproduction renderers, Studio command copy and the required convert arguments and aliases in the CLI.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/recipe.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_export.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "powershell_input_default_is_a_literal failed. The hero.tsx parameter default lacked the opening and closing literal quotes.",
+    "success": "powershell_input_default_is_a_literal passed. The Windows PowerShell parser accepted both an ordinary filename and an apostrophe in the rendered default.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in powershell_input_default_is_a_literal. The hero.tsx parameter default lacked the opening and closing literal quotes. Restoring the corrected source passed.",
+    "sha256": "0b9a43162377f37290cc1fa34b18c016bafeb525b69ad8c10259f54932772319"
+  }
+}

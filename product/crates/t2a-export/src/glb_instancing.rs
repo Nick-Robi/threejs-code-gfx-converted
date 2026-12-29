@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 
 use bytemuck::cast_slice;
@@ -298,7 +298,7 @@ pub fn apply_ext_mesh_gpu_instancing(
 
     let (mut instanced_groups, mut collapsed_nodes, mut remove_nodes) = (0usize, 0usize, BTreeSet::new());
     for children in parent_lists {
-        let mut by_mesh: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut by_mesh: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         let nodes = root.get("nodes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
         for &ni in &children {
             let Some(node) = nodes.get(ni) else { continue };

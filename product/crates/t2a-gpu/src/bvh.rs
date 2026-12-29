@@ -108,12 +108,7 @@ fn build_into_slot(
                 hi = mid;
             }
         }
-        let candidate = lo + 1;
-        if candidate <= start || candidate >= end {
-            start + count / 2
-        } else {
-            candidate
-        }
+        lo + 1
     };
 
     let left_idx = nodes.len();

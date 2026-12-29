@@ -1,0 +1,19 @@
+{
+  "root_cause": "Static consolidation raised positive triangle ceilings below 1000.",
+  "prevention": "Respect positive caps down to one while retaining the upper bound and skinned mesh exemption.",
+  "scope": "Checked CLI and IR validation, runtime propagation, static and authored consolidation, split chunking and the independent platform limit.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/glb_merge.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_export.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "static_triangle_limit_is_a_ceiling failed. A 750-triangle static part stayed intact under a cap of 500.",
+    "success": "static_triangle_limit_is_a_ceiling passed. The 500 cap produced 500 and 250 triangles with colors, and the 1000 cap kept 750 intact.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in static_triangle_limit_is_a_ceiling. A 750-triangle static part stayed intact under a cap of 500. Restoring the corrected source passed.",
+    "sha256": "0b9a43162377f37290cc1fa34b18c016bafeb525b69ad8c10259f54932772319"
+  }
+}

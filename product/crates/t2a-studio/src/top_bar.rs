@@ -75,10 +75,10 @@ pub fn show_top_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioBacken
             state.creator.mcp_open = true;
         }
         if total_w >= 940.0 {
-            let selected_label = if state.selected_fixture_id.is_empty() {
-                state.entry_file.clone()
-            } else if state.source_file_path.is_some() {
+            let selected_label = if state.source_file_path.is_some() {
                 format!("{} (disk)", state.entry_file)
+            } else if state.selected_fixture_id.is_empty() {
+                state.entry_file.clone()
             } else {
                 state
                     .fixtures
@@ -133,15 +133,16 @@ pub fn show_top_bar(ui: &mut Ui, state: &mut StudioState, backend: &StudioBacken
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
 
-            if state.creator.export.is_some() {
+            if state.flagship_running || state.creator.export.is_some() {
                 ui.spinner();
                 ui.label("Exporting…");
-            } else if state.is_running_job {
+            } else if let Some(job_id) = state.cancellable_job_id() {
                 if danger_cta_button(ui, p, "Cancel Bake").clicked() {
-                    if let Some(job_id) = state.active_job_id.clone() {
-                        backend.spawn_cancel(job_id);
-                    }
+                    backend.spawn_cancel(job_id.to_owned());
                 }
+            } else if state.is_running_job {
+                ui.spinner();
+                ui.label("Starting bake…");
             } else if state.is_creator_source() && state.left_activity == crate::LeftActivityTab::Create {
                 if primary_cta_button(ui, p, "Translate & Export").clicked() {
                     crate::physics_lighting_panel::start_export(state, backend);

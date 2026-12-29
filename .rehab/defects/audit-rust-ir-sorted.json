@@ -1,0 +1,19 @@
+{
+  "root_cause": "Discovery sorted paths but then queried the filesystem again by stem in arbitrary order.",
+  "prevention": "Load the actual sorted path and use the same candidate ordering for direct lookup. Reserve declared gold IDs for their exact file.",
+  "scope": "Checked fixtures.rs and sibling implementations in t2a-ir, its public callers, embedded JavaScript and related Rust tests. The triggering decision has one implementation in this scope.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-ir/src/fixtures.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-ir/tests/audit_contracts.rs",
+    "command": "cargo test --offline -j 2 -p t2a-ir --test audit_contracts",
+    "failure": "Directory order selected box--model.js over the earlier box--model.TS. Exit 101.",
+    "success": "Both dynamic discovery and lookup select the same sorted file and format the title Box Model. Exit 0.",
+    "mutation": "Removing the sort failed duplicate_dynamic_ids_use_sorted_paths_for_discovery_and_lookup with exit 101. Restoring the source passed all 10 contract tests.",
+    "sha256": "96b16d04d8c851c11b1ad9bb9a9e1297de8687f7b7bafb3bfbeb193377c81506"
+  }
+}

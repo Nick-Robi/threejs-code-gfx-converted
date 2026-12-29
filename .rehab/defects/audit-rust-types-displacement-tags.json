@@ -1,0 +1,19 @@
+{
+  "root_cause": "CPU sampling claimed WebGL2 and the node path claimed a storage buffer after a pixel read. Aggregation also hid mixed methods.",
+  "prevention": "Record the actual readback in both paths and combine distinct successful methods as mixed, independent of part order.",
+  "scope": "Checked sandbox displacement detection, both renderer implementations, WebGL fallback, bridge extraction, Rust transfer and ClayMeshIr propagation. Two incorrect labels and one aggregation policy.",
+  "found": 3,
+  "fixed": 3,
+  "paths": [
+    "product/sandbox-js/src/displacement.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/audit_displacement.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/audit_displacement.test.mjs",
+    "failure": "Three Node regressions failed with exit 1. A plane moved to Z=1 on the CPU but reported webgl2-vertex-id-rt, and position nodes reported webgpu-storage-buffer.",
+    "success": "Three tests passed with exit 0. CPU-only, simulated WebGPU and WebGL pixel readers, idle and mixed scenes reported the expected methods and counts. Five actual JS payloads passed Rust deserialization.",
+    "mutation": "Individually restoring the false CPU tag, storage-buffer tag and first-method aggregation failed the relevant assertions with exit 1. Each restoration passed all 3 tests.",
+    "sha256": "00fa85c9cd518d757f873b0cd35dd3bd4a9defc83924285deab18bcb622ea46a"
+  }
+}

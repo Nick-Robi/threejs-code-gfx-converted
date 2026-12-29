@@ -1,6 +1,5 @@
 const V = globalThis.__T2A_VENDOR__;
 export const THREE = V["three/raw"] || V.three;
-export const THREE_WRAPPED = V.three;
 export const THREE_WEBGPU = V["three/webgpu/raw"] || V["three/webgpu"];
 export const THREE_TSL = V["three/tsl"];
 export const React = V.react;

@@ -1,0 +1,19 @@
+{
+  "root_cause": "Public filtering depended on a current session even though saved state and undo history outlived that session.",
+  "prevention": "Filter session-bearing fields on state mutation before recording history. Retain snapshot filtering.",
+  "scope": "Checked private state creation, apply_state_mutation, journal snapshots, undo, disconnect, replacement and status. One write boundary feeds all paths.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-server/src/mcp_bridge.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-server/tests/audit_mcp.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-server --lib --test audit_mcp --no-fail-fast",
+    "failure": "Restoring snapshot-only filtering failed session_changes_and_undo after disconnect with nested synthetic metadata.",
+    "success": "Direct disconnect and replacement preserve a public scene without retired private metadata, including undo and journal reads.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring snapshot-only filtering failed session_changes_and_undo after disconnect with nested synthetic metadata. After reversal, Direct disconnect and replacement preserve a public scene without retired private metadata, including undo and journal reads.",
+    "sha256": "90db66e4f95c3a5285ff749bb98df78a32cdf92269b3031361181b26f2924ece"
+  }
+}

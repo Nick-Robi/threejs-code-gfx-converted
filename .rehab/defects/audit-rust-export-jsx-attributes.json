@@ -1,0 +1,19 @@
+{
+  "root_cause": "JSON string literals were placed directly into JSX attributes where backslash escaping cannot delimit quotes.",
+  "prevention": "Emit the serialized node name inside JSX expression braces in all four tag forms.",
+  "scope": "Checked the R3F serializer, loader name sanitization, property and type keys, embedded rim helpers, module imports and bundle writer.",
+  "found": 4,
+  "fixed": 4,
+  "paths": [
+    "product/crates/t2a-export/src/r3f_component.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_export.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "quoted_jsx_names_are_expressions failed. A group named a double-quote b lacked valid JSX expression syntax.",
+    "success": "quoted_jsx_names_are_expressions passed. The quoted group, wrapping group, mesh and skinned mesh have valid name expressions. Property and type access stay distinct.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in quoted_jsx_names_are_expressions. A group named a double-quote b lacked valid JSX expression syntax. Restoring the corrected source passed.",
+    "sha256": "0b9a43162377f37290cc1fa34b18c016bafeb525b69ad8c10259f54932772319"
+  }
+}

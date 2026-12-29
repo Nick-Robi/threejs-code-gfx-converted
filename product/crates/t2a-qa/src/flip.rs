@@ -48,6 +48,18 @@ struct FeatureKernels {
     g2: Vec<f64>,
 }
 
+fn color_sigma() -> f64 {
+    (CSF_B1_BLUE_YELLOW / (2.0 * PI * PI)).sqrt()
+}
+
+pub(crate) fn valid_ppd(ppd: f64) -> bool {
+    const MAX_KERNEL_RADIUS: f64 = 4096.0;
+    let feature_sigma = 0.5 * FLIP_W * ppd;
+    ppd > 0.0
+        && feature_sigma.powi(2).is_normal()
+        && 3.0 * (color_sigma() * ppd).max(feature_sigma) <= MAX_KERNEL_RADIUS
+}
+
 pub fn compute_ldr_flip(ref_img: &RgbImage, test_img: &RgbImage) -> T2aResult<FlipResult> {
     compute_ldr_flip_with_ppd(ref_img, test_img, DEFAULT_PPD)
 }
@@ -65,7 +77,7 @@ pub fn compute_ldr_flip_with_ppd(
             test_img.dimensions()
         )));
     }
-    if w == 0 || h == 0 || !ppd.is_finite() || ppd <= 0.0 {
+    if w == 0 || h == 0 || !valid_ppd(ppd) {
         return Err(T2aError::Qa(format!("invalid FLIP inputs: {}x{} ppd={ppd}", w, h)));
     }
 
@@ -181,7 +193,7 @@ fn convolve_separable(src: &[f64], w: usize, h: usize, kernel: &[f64], radius: u
 }
 
 fn filter_opponent_planes(planes: &OpponentPlanes, w: usize, h: usize, ppd: f64) -> [Vec<f64>; 3] {
-    let sigma_max = (CSF_B1_BLUE_YELLOW / (2.0 * PI * PI)).sqrt();
+    let sigma_max = color_sigma();
     let radius = (3.0 * sigma_max * ppd).ceil().max(1.0) as usize;
 
     let (ky, _) = build_csf_kernel_1d(CSF_B_ACHROMATIC, radius, ppd);

@@ -206,6 +206,24 @@ pub struct ViewportPaintCallback {
     pub skeleton_revision: u64,
 }
 
+fn material_zone(scene: &LoadedGlbScene, index: usize) -> Option<&str> {
+    let name = &scene.materials.get(index)?.name;
+    let zone = name.split('/').next()?;
+    Some(if zone == "Face" { "Body" } else { zone })
+}
+
+#[test]
+fn audit_studio_pose_allows_missing_materials() {
+    let mut scene = LoadedGlbScene::default();
+    scene.materials.clear();
+    assert_eq!(material_zone(&scene, 0), None);
+    let material = |name: &str| t2a_gpu::LoadedMaterial { name: name.to_owned(), ..Default::default() };
+    scene.materials.extend([material("Face/skin"), material("Hair/hair")]);
+    assert_eq!(material_zone(&scene, 0), Some("Body"));
+    assert_eq!(material_zone(&scene, 1), Some("Hair"));
+    assert_eq!(material_zone(&scene, 42), None);
+}
+
 impl ViewportPaintCallback {
     pub(crate) fn prepare_turnaround(&self, renderer: &mut ViewportRenderer, scene: &LoadedGlbScene) {
         self.apply_pose(renderer, scene);
@@ -221,10 +239,8 @@ impl ViewportPaintCallback {
         if parts.is_none() { renderer.reset_active_pose(); }
         let visible = scene.primitives.iter().enumerate().filter(|(_, p)| !p.indices.is_empty() && !p.vertices.is_empty());
         for (index, (i, part)) in visible.enumerate() {
-            let name = &scene.materials[part.material_index].name;
-            let zone = name.split('/').next().unwrap_or_default();
-            let zone = if zone == "Face" { "Body" } else { zone };
-            if self.motion.is_some() && self.hidden.iter().any(|s| s == zone) {
+            if self.motion.is_some() && material_zone(scene, part.material_index)
+                .is_some_and(|zone| self.hidden.iter().any(|s| s == zone)) {
                 let mut hidden = part.vertices.clone();
                 for v in &mut hidden { v.position = [0.; 3]; }
                 renderer.update_primitive_vertices(index, &hidden);

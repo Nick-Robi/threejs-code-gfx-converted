@@ -1,0 +1,19 @@
+{
+  "root_cause": "Reconstructing the texture from factored albedo lost channels at zero or small base factors.",
+  "prevention": "Pass sampled RGB times vertex RGB directly to the MToon shade branch.",
+  "scope": "Checked the viewport material upload, MToon select and all shader callers of shade_mtoon_cel. Only the explicit shade used inverse modulation.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-gpu/src/shaders/pbr_viewport.wgsl"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-gpu/tests/audit_gpu.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-gpu --lib --test audit_gpu --no-fail-fast -- --test-threads=1",
+    "failure": "mtoon_shade_is_independent_of_base_factor failed. A blue shade on red base yielded an opaque black pixel at blue factor zero.",
+    "success": "mtoon_shade_is_independent_of_base_factor passed. White, zero and tiny blue factors all preserve the explicit blue shade.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in mtoon_shade_is_independent_of_base_factor. A blue shade on red base yielded an opaque black pixel at blue factor zero. Restoring the corrected source passed.",
+    "sha256": "971b1fd024c8e395cb374e36233ea509ef8e3f878973e9a75b1be7a0fe1b13a2"
+  }
+}

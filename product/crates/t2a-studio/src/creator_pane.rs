@@ -1,4 +1,4 @@
-use std::{path::Path, process::Stdio, sync::Arc, time::{Duration, Instant}};
+use std::{path::{Path, PathBuf}, process::Stdio, sync::Arc, time::{Duration, Instant}};
 
 use egui::{Context, ScrollArea, Ui};
 use t2a_gpu::{CpuTexture, LoadedGlbScene, LoadedMaterial, LoadedPrimitive, MeshVertex, OrbitCamera};
@@ -302,6 +302,23 @@ fn unpack<T: bytemuck::Pod>(data: &mut &[u8], count: usize) -> anyhow::Result<Ve
     Ok(bytes.chunks_exact(size).map(bytemuck::pod_read_unaligned).collect())
 }
 
+pub(crate) fn preview_modules(start: &Path) -> Option<PathBuf> {
+    start.ancestors().take(4)
+        .flat_map(|dir| [dir.join("product/sandbox-js"), dir.join("sandbox-js"), dir.to_owned()])
+        .find(|dir| dir.join("node_modules/three/package.json").is_file())
+}
+
+fn preview_directory() -> anyhow::Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("T2A_SANDBOX_JS_DIR") {
+        let dir = PathBuf::from(dir);
+        anyhow::ensure!(dir.is_dir(), "Invalid T2A_SANDBOX_JS_DIR: {}", dir.display());
+        return Ok(dir);
+    }
+    std::env::current_exe().ok().and_then(|exe| preview_modules(exe.parent()?))
+        .or_else(|| preview_modules(Path::new(env!("CARGO_MANIFEST_DIR"))))
+        .ok_or_else(|| anyhow::anyhow!("Cannot find the Three.js preview modules. Set T2A_SANDBOX_JS_DIR to the installed sandbox-js directory."))
+}
+
 pub async fn preview_scene(spec: &FlagshipSpec, detailed: bool) -> anyhow::Result<LoadedGlbScene> {
     let design = build_from_spec(spec).map_err(anyhow::Error::msg)?;
     let mut script = if detailed { design.model } else { design.concept };
@@ -310,7 +327,7 @@ pub async fn preview_scene(spec: &FlagshipSpec, detailed: bool) -> anyhow::Resul
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
     let mut child = cmd.args(["--input-type=module", "-"])
-        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sandbox-js"))
+        .current_dir(preview_directory()?)
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).spawn()?;
     child.stdin.take().unwrap().write_all(script.as_bytes()).await?;
     let out = tokio::time::timeout(Duration::from_secs(20), child.wait_with_output()).await??;

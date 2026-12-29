@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeSet;
 
 use glam::Vec3 as GVec3;
 
@@ -90,24 +90,24 @@ pub(crate) fn absorb_tiny_charts(
         mean_n.push(acc.normalize_or_zero());
     }
 
-    let mut neighbor_counts: HashMap<usize, u32> = HashMap::new();
+    let mut neighbors = BTreeSet::new();
     for cid in 0..charts.len() {
         if charts[cid].is_empty() || charts[cid].len() > 16 {
             continue;
         }
-        neighbor_counts.clear();
+        neighbors.clear();
         for &f in &charts[cid] {
             let start = adj.offsets[f as usize] as usize;
             let end = adj.offsets[f as usize + 1] as usize;
             for &nbr in &adj.neighbors[start..end] {
                 let ncid = face_chart[nbr as usize];
                 if ncid != cid && !charts[ncid].is_empty() {
-                    *neighbor_counts.entry(ncid).or_insert(0) += 1;
+                    neighbors.insert(ncid);
                 }
             }
         }
         let mut best_target: Option<(usize, f32)> = None;
-        for &ncid in neighbor_counts.keys() {
+        for &ncid in &neighbors {
             let target_n = mean_n[ncid];
             if target_n.length_squared() < 0.25 {
                 continue;
@@ -137,4 +137,16 @@ pub(crate) fn absorb_tiny_charts(
         }
     }
     charts.retain(|c| !c.is_empty());
+}
+
+#[test]
+fn equal_scores_choose_the_lowest_chart_id() {
+    let mut offsets = vec![0; 36];
+    offsets[35] = 2;
+    let adj = TriAdjacency { offsets, neighbors: vec![17, 0] };
+    for _ in 0..64 {
+        let mut charts = vec![(0..17).collect(), (17..34).collect(), vec![34]];
+        absorb_tiny_charts(&mut charts, &[GVec3::Z; 35], &[1.; 35], &adj);
+        assert_eq!(charts[0].last(), Some(&34));
+    }
 }

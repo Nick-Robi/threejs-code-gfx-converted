@@ -1,0 +1,19 @@
+{
+  "root_cause": "An early return counted unexecuted optional garment checks as successful.",
+  "prevention": "Report missing optional flagship inputs as a unittest skip while retaining present-file assertions.",
+  "scope": "Traced the garment extractor, packed inputs, self-test, optional unittest and all script call sites.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "scripts/test_colab_nedo_sweep.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_audit_rustscripts.py",
+    "command": "python -IB -m unittest discover -s scripts -p test_audit_rustscripts.py -v",
+    "failure": "The missing-fixture control returned normally instead of raising SkipTest.",
+    "success": "Six synthetic tests passed, including full camera and valid triangle controls.",
+    "mutation": "Replacing skipTest with the previous return failed the absence assertion. Each mutation exited 1, each restoration exited 0.",
+    "sha256": "d3f3f2eecee4f84c8485d158dd9e22d084b78f7151c484e93d993c0bb2149778"
+  }
+}

@@ -88,13 +88,9 @@ fn render_capability_chips(ui: &mut Ui, state: &mut StudioState, p: &StudioPalet
         }
     });
 
-    if !analysis.diagnostics.is_empty() {
+    if let Some(d) = analysis.diagnostics.first() {
         let diag_count = analysis.diagnostics.len();
-        let first_msg = analysis
-            .diagnostics
-            .first()
-            .map(|d| format!("{} — {}", d.code, d.message))
-            .unwrap_or_default();
+        let first_msg = format!("{} — {}", d.code, d.message);
         ui.add_space(6.0);
         let resp = Frame::NONE
             .fill(p.warn_bg)
@@ -132,7 +128,6 @@ fn render_find_bar(ui: &mut Ui, state: &mut StudioState, p: &StudioPalette) {
         .inner_margin(Margin::symmetric(8, 5))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            let matches = find_matching_lines(&state.source_code, &state.code_find_query);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let input_w = (ui.available_width() - 146.0).max(80.0);
@@ -142,6 +137,7 @@ fn render_find_bar(ui: &mut Ui, state: &mut StudioState, p: &StudioPalette) {
                         .hint_text("Find in script...")
                         .font(font_body(12.0)),
                 );
+                let matches = find_matching_lines(state.active_document().1, &state.code_find_query);
                 if resp.changed() {
                     state.code_find_match_idx = 0;
                     if let Some(&line) = matches.first() {
@@ -251,7 +247,7 @@ fn render_code_editor_with_gutter(
                                         Some(s) => s.as_str(),
                                         None => state.source_code.as_str(),
                                     };
-                                    if let Some(ci) = cursor_idx {
+                                    if let Some(ci) = cursor_idx.filter(|_| out.response.has_focus()) {
                                         state.active_code_line = line_index_for_char(text_ref, ci);
                                     }
                                     if is_entry && changed {
@@ -331,6 +327,7 @@ pub fn show_code_pane(ui: &mut Ui, state: &mut StudioState) {
     });
 
     ui.add_space(5.0);
+    let previous_tab = state.active_file_tab.clone();
     if !state.extra_files.is_empty() {
         let extra_names: Vec<String> = state.extra_files.keys().cloned().collect();
         segmented_track_frame(p).show(ui, |ui| {
@@ -356,6 +353,13 @@ pub fn show_code_pane(ui: &mut Ui, state: &mut StudioState) {
         ui.add_space(5.0);
     }
 
+    if state.active_file_tab != previous_tab {
+        state.code_find_match_idx = 0;
+        state.active_code_line = if state.code_find_open {
+            find_matching_lines(state.active_document().1, &state.code_find_query)
+                .first().copied().unwrap_or(0)
+        } else { 0 };
+    }
     if state.code_find_open {
         render_find_bar(ui, state, p);
         ui.add_space(5.0);
@@ -377,8 +381,9 @@ pub fn show_code_pane(ui: &mut Ui, state: &mut StudioState) {
             .as_ref()
             .and_then(|j| j.asset_ir.as_ref())
             .map_or(0, |ir| ir.studio_filter_summary.decisions.len());
-        let line_count = state.source_code.lines().count();
-        ui.label(text_mono(format!("{} · {line_count}L", state.effective_source_label()), 11.0, p.ink_muted));
+        let (name, text) = state.active_document();
+        let line_count = text.lines().count();
+        ui.label(text_mono(format!("{name} · {line_count}L"), 11.0, p.ink_muted));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
                 .small_button(text_medium(format!("Scene Tree ({node_count})"), 11.5, p.accent))

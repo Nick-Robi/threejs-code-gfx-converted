@@ -1,0 +1,19 @@
+{
+  "root_cause": "Preparation removed the upload token before an await but left obsolete material IDs visible on failure.",
+  "prevention": "Group state invalidation clears both IDs and token synchronously before preparation or disposal. Test repeated invalidation.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for bake invalidation. Count applies to session.rs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-sandbox/src/session.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-sandbox/src/session/audit_sandbox.rs",
+    "command": "cargo test --offline -j 2 -p t2a-sandbox --lib --test sandbox_unit -- --skip loopback_server --skip ssrf --skip chromium",
+    "failure": "The old material list remained nonempty after the upload token was taken.",
+    "success": "No material IDs remain and a second invalidation returns no previous prefix.",
+    "mutation": "Removing the material clear from the scratch invalidator failed the empty IDs assertion.",
+    "sha256": "28c35939b0070286ce99feccce2c7403725aa28861f65e71b9e20532117d5825"
+  }
+}

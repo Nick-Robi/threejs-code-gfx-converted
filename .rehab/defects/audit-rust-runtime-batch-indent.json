@@ -1,0 +1,19 @@
+{
+  "root_cause": "Rust string continuations removed indentation inside the generated Python main function.",
+  "prevention": "Preserve literal newlines and nesting and parse the generated source without running it.",
+  "scope": "Traced generate_batch_script, write_batch_bundle and the PowerShell launcher. One Python template supplies all calls.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/colab.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/tests/audit_runtime.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib --test audit_runtime --test queue_cancel --no-fail-fast",
+    "failure": "Restoring escaped line continuations failed parse_generated_batch with IndentationError on line 9.",
+    "success": "Python ast.parse accepts the generated script with a selected fixture and AO enabled. No batch launched.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring escaped line continuations failed parse_generated_batch with IndentationError on line 9. After reversal, Python ast.parse accepts the generated script with a selected fixture and AO enabled. No batch launched.",
+    "sha256": "78c366cc8f4386bbb0a7fa8071be5f11060fc3c6d274e3bbb2eb794344d3ce65"
+  }
+}

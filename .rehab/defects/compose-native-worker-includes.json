@@ -1,0 +1,17 @@
+{
+  "root_cause": "The Rust builder copied only selected worker inputs. Four t2a-cli web files and the t2a-export Unity player were absent at their include_str! paths when Cargo ran.",
+  "prevention": "Copy both native worker directories before cargo build. The Compose regression resolves literal Rust includes against tracked sources and their actual builder destinations, and runs under existing Python discovery on Linux and Windows.",
+  "scope": "Searched tracked Dockerfiles, inline recipes, build scripts and Rust include macros. The single Compose builder lacked five of 32 distinct files at 33 include sites under product/crates/*/src. Integration tests are outside the release build.",
+  "found": 5,
+  "fixed": 5,
+  "paths": ["docker-compose.yml"],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_compose_build.py",
+    "command": "python -IB scripts/test_compose_build.py -v",
+    "failure": "Before repair the builder check exited 1 for controls.js, native.js, pack.mjs, player.html and T2ANativePlayer.cs. The old service test passed on that recipe.",
+    "success": "All 32 distinct include paths resolved to their tracked files before cargo build. Both tests exited 0 and docker compose build --print showed both directory copies before Cargo.",
+    "mutation": "Removing the web COPY in memory produced four failures. Removing the Unity COPY or changing destination case produced one failure each. Moving the web COPY after Cargo produced four failures. Each mutation exited 1 and the restored suite exited 0.",
+    "sha256": "cb998654f56a6edc47b7dbe02f8e82ac30817a768686a74bcdce7ffaa4509353"
+  }
+}

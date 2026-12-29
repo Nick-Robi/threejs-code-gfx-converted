@@ -1,0 +1,19 @@
+{
+  "root_cause": "Equal-score absorption selected the first key in randomized map iteration. Neighbor counts were unused.",
+  "prevention": "Iterate unique neighbor IDs in ascending order and replace the target only on strict improvement.",
+  "scope": "Searched chart construction and UV projection paths for neighbor scoring and tiny-chart absorption. One selection loop was unordered.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-geom/src/uv_chart_adj.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-geom/src/uv_chart_adj.rs",
+    "command": "cargo test --offline -j 2 -p t2a-geom --lib equal_scores",
+    "failure": "An equal-normal strip sometimes merged into the second chart despite the first having the same score. Exit 101.",
+    "success": "All 64 repeated trials assigned the strip to the lower chart ID despite reversed adjacency.",
+    "mutation": "Restoring unordered neighbor enumeration while retaining the inline test failed equal_scores_choose_the_lowest_chart_id with exit 101. The ordered implementation passed.",
+    "sha256": "14235588a3394119d24c6668c213804222ee3f85b171dc9abdbab44a87a7f1e3"
+  }
+}

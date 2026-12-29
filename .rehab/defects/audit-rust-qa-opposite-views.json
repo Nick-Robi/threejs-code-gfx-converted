@@ -1,0 +1,19 @@
+{
+  "root_cause": "The same side coordinates were copied to two opposite orthographic cameras.",
+  "prevention": "Reflect the right side joint and bone pixel positions across the tile while preserving the front and left projections.",
+  "scope": "Checked cardinal view order, runtime yaw selection, overlay calls and the shared joint projector.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-qa/src/turnaround.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-qa/tests/audit_qa.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-qa --test audit_qa",
+    "failure": "At x=0.18 the right joint was absent at the complementary pixel.",
+    "success": "Four synthetic tests passed, including neighboring valid controls.",
+    "mutation": "Disabling the right projection mirror returned panel background instead of a joint. Exit 101 in isolation. Restoring just that change returned exit 0.",
+    "sha256": "7c8d4df7bd4fa5cc4e14da8df4faf5f42e5157ba2bd7efa46ec7ff1fcead4c8f"
+  }
+}

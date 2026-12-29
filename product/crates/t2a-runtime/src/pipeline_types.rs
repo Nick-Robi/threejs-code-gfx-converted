@@ -33,10 +33,14 @@ impl CancelToken {
     }
 
     pub async fn cancelled(&self) {
-        if self.is_cancelled() {
-            return;
+        self.wait_for_cancel(|| self.is_cancelled()).await;
+    }
+
+    async fn wait_for_cancel(&self, check: impl FnOnce() -> bool) {
+        let notified = self.notify.notified();
+        if !check() {
+            notified.await;
         }
-        self.notify.notified().await;
     }
 }
 
@@ -160,4 +164,20 @@ pub(crate) fn ensure_not_cancelled(token: Option<&CancelToken>, stage: &str) -> 
         return Err(T2aError::Cancelled(format!("cancelled before {stage}")));
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn audit_cancel_between_check_and_await() {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+    let token = CancelToken::new();
+    let wait = token.wait_for_cancel(|| {
+        let cancelled = token.is_cancelled();
+        token.cancel();
+        cancelled
+    });
+    runtime.block_on(async {
+        tokio::time::timeout(std::time::Duration::from_millis(100), wait).await.unwrap();
+        token.cancelled().await;
+    });
 }

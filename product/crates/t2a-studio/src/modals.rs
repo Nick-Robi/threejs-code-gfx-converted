@@ -61,6 +61,12 @@ impl ColabModalState {
     }
 
     pub fn regenerate_preview(&mut self) {
+        self.preview = None;
+        self.status_msg = None;
+        if self.selected_fixtures.is_empty() {
+            self.error = Some("Select at least one fixture to save or copy this batch.".into());
+            return;
+        }
         let adapter = ColabOffloadAdapter::default();
         match adapter.generate_batch_script(&self.build_request()) {
             Ok(out) => {
@@ -74,6 +80,23 @@ impl ColabModalState {
     }
 }
 
+pub(crate) fn render_scrim(ctx: &egui::Context, id_salt: &str, p: &crate::theme::StudioPalette) {
+    let screen = ctx.content_rect();
+    let scrim = if p.is_dark {
+        Color32::from_rgba_unmultiplied(6, 7, 9, 172)
+    } else {
+        Color32::from_rgba_unmultiplied(11, 12, 14, 108)
+    };
+    Area::new(Id::NULL.with(id_salt))
+        .order(Order::Middle)
+        .fade_in(false)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click());
+            ui.painter().rect_filled(rect, CornerRadius::ZERO, scrim);
+        });
+}
+
 pub fn show_colab_modal(ctx: &egui::Context, state: &mut StudioState) {
     if !state.colab_modal.open {
         return;
@@ -85,19 +108,7 @@ pub fn show_colab_modal(ctx: &egui::Context, state: &mut StudioState) {
     let p = palette_for(state.theme_grade);
 
     let screen = ctx.content_rect();
-    let scrim = if p.is_dark {
-        Color32::from_rgba_unmultiplied(6, 7, 9, 172)
-    } else {
-        Color32::from_rgba_unmultiplied(11, 12, 14, 108)
-    };
-    Area::new(Id::NULL.with("t2a_colab_modal_backdrop"))
-        .order(Order::Middle)
-        .fade_in(false)
-        .fixed_pos(screen.min)
-        .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(rect, CornerRadius::ZERO, scrim);
-        });
+    render_scrim(ctx, "t2a_colab_modal_backdrop", p);
 
     let mut open = state.colab_modal.open;
     let fixtures = state.fixtures.clone();

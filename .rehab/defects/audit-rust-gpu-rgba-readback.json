@@ -1,0 +1,20 @@
+{
+  "root_cause": "The public readback assumed every viewport target was four-byte RGBA.",
+  "prevention": "Restrict readback to the four RGBA8 and BGRA8 unorm variants and swap red and blue for BGRA.",
+  "scope": "Checked offscreen target creation, padded row unpacking and PNG and Studio callers. The viewport has one byte readback path.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-gpu/src/viewport.rs",
+    "product/crates/t2a-gpu/src/viewport/offscreen.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-gpu/tests/audit_gpu.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-gpu --lib --test audit_gpu --no-fail-fast -- --test-threads=1",
+    "failure": "readback_is_rgba_even_on_bgra_surfaces failed. Bgra8Unorm returned blue bytes for a red clear.",
+    "success": "readback_is_rgba_even_on_bgra_surfaces passed. All four formats yield red through two padded rows and packed RGB10A2 returns an error.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in readback_is_rgba_even_on_bgra_surfaces. Bgra8Unorm returned blue bytes for a red clear. Restoring the corrected source passed.",
+    "sha256": "971b1fd024c8e395cb374e36233ea509ef8e3f878973e9a75b1be7a0fe1b13a2"
+  }
+}

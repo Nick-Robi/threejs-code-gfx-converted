@@ -1,0 +1,19 @@
+{
+  "root_cause": "A single notify_waiters between reading the atomic flag and constructing Notified could strand a waiter.",
+  "prevention": "Create Notified before checking the persistent flag and cover the precise interleaving with an injected check.",
+  "scope": "Searched runtime CancelToken, Notify, worker semaphore selection and public caller usage. One check-before-registration race.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/pipeline_types.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/src/pipeline_types.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib --test audit_runtime --test queue_cancel --no-fail-fast",
+    "failure": "Restoring check before registration timed out in audit_cancel_between_check_and_await.",
+    "success": "The interleaved and already-cancelled waits both returned.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring check before registration timed out in audit_cancel_between_check_and_await. After reversal, The interleaved and already-cancelled waits both returned.",
+    "sha256": "dbd8d5cdb3e710b42de4425ce7548eaa2ca35989f9a949a04c48221b9b003005"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "root_cause": "The Rust sandbox serves the checked-in runtime.min.js. The JavaScript tests exercised source modules without comparing them to that file, so source fixes could ship with an older bridge.",
+  "prevention": "The production build and a sandbox *.test.mjs regression now use the same in-memory esbuild operation. The test compares the entire served runtime with the live bridge build, allowing only CRLF versus LF differences. Both existing JavaScript CI invocations collect it without regenerating assets.",
+  "scope": "Searched the tracked tree for runtime.min.js, sandbox build scripts, esbuild calls and server routes. Found one bridge.mjs output loaded by server_assets.rs and served at /runtime.min.js. The separate vendor entry point and Basis files are outside this runtime check.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/assets/sandbox/runtime.min.js",
+    "product/sandbox-js/build.mjs",
+    "product/sandbox-js/tests/sandbox_runtime_bundle.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_runtime_bundle.test.mjs",
+    "command": "node --test product/sandbox-js/tests/sandbox_runtime_bundle.test.mjs",
+    "failure": "Exit 1 with Stale runtime.min.js at 684056c. The 197527-byte LF-normalized runtime lacked both the morph dimension error and webgpu-render-target.",
+    "success": "Exit 0 after copying only the 195617-byte runtime from an isolated npm ci and npm run build. The original CLI, refactored CLI with LF sources and in-memory build with CRLF sources produced identical bytes. The shipped bridge rejected three morph normals for four vertices and accepted four normals.",
+    "mutation": "In an isolated copy, changed webgpu-render-target to webgpu-render-targex in the generated file and then separately in displacement.mjs. Each run exited 1 with Stale runtime.min.js. Restoring each byte returned exit 0, as did a CRLF-only asset conversion. Test runs left all output timestamps unchanged.",
+    "sha256": "32692c858a43e1fa1912f07c37b4233be4ab1eb1d3ea7fed3dbe1c0e847f2ff7"
+  }
+}

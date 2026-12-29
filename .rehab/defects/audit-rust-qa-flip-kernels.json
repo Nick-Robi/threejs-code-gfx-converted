@@ -1,0 +1,20 @@
+{
+  "root_cause": "Custom FLIP allowed a finite PPD to overflow both filter widths or underflow the feature variance.",
+  "prevention": "Validate feature variance and bound both radii at 4096 before filtering through the public API or runner.",
+  "scope": "Searched both private filter builders, public FLIP entry points and runner options. Both builders share one input boundary.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-qa/src/flip.rs",
+    "product/crates/t2a-qa/src/runner.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-qa/tests/audit_qa.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-qa --test audit_qa",
+    "failure": "A 1x1 pair with 1e30 PPD panicked on radius doubling in both filter constructors.",
+    "success": "Four synthetic tests passed, including neighboring valid controls.",
+    "mutation": "Restoring finite-positive-only validation reproduced the multiplication overflow. Exit 101 in isolation. Restoring just that change returned exit 0.",
+    "sha256": "7c8d4df7bd4fa5cc4e14da8df4faf5f42e5157ba2bd7efa46ec7ff1fcead4c8f"
+  }
+}

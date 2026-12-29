@@ -1,0 +1,19 @@
+{
+  "root_cause": "An extra path could normalize to the analyzed entry and overwrite its code in the launch map.",
+  "prevention": "Check the actual normalized entry before adding any extra module. Exercise the pure pre-boot path with a helper and an alias.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for entry collision. Count applies to session.rs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-sandbox/src/session.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-sandbox/src/session/audit_sandbox.rs",
+    "command": "cargo test --offline -j 2 -p t2a-sandbox --lib --test sandbox_unit -- --skip loopback_server --skip ssrf --skip chromium",
+    "failure": "An extra dir/./main.js overwrote dir/main.js and no validation error was returned.",
+    "success": "The colliding module was rejected and dir/helper.js and the module.js alias passed.",
+    "mutation": "Removing the normalized equality check in scratch allowed replacement and failed the validation assertion.",
+    "sha256": "28c35939b0070286ce99feccce2c7403725aa28861f65e71b9e20532117d5825"
+  }
+}

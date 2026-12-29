@@ -1,10 +1,6 @@
 use egui::{Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
-use crate::icons::IconKind;
-
-fn pt(rect: Rect, nx: f32, ny: f32) -> Pos2 {
-    Pos2::new(rect.left() + nx * rect.width(), rect.top() + ny * rect.height())
-}
+use crate::icons::{pt, IconKind};
 
 pub fn draw_extended_icon(painter: &Painter, rect: Rect, kind: IconKind, color: Color32) {
     let s = Stroke::new(1.5, color);
@@ -31,15 +27,7 @@ pub fn draw_extended_icon(painter: &Painter, rect: Rect, kind: IconKind, color: 
             painter.rect_stroke(slot, CornerRadius::same(1), thin, StrokeKind::Inside);
         }
         IconKind::FolderJob => {
-            let pts = vec![
-                pt(rect, 0.10, 0.22),
-                pt(rect, 0.42, 0.22),
-                pt(rect, 0.52, 0.34),
-                pt(rect, 0.90, 0.34),
-                pt(rect, 0.90, 0.82),
-                pt(rect, 0.10, 0.82),
-            ];
-            painter.add(Shape::closed_line(pts, s));
+            crate::icons::draw_icon(painter, rect, IconKind::FolderOpen, color);
             painter.circle_filled(pt(rect, 0.50, 0.58), 2.1, color);
         }
         IconKind::CodeFile => {
@@ -187,4 +175,12 @@ pub fn draw_extended_icon(painter: &Painter, rect: Rect, kind: IconKind, color: 
         }
         _ => {}
     }
+}
+
+#[test]
+fn audit_studio_icon_coordinates_use_the_given_rect() {
+    let rect = Rect::from_min_max(Pos2::new(5., 7.), Pos2::new(25., 47.));
+    assert_eq!(pt(rect, 0., 0.), rect.min);
+    assert_eq!(pt(rect, 0.25, 0.75), Pos2::new(10., 37.));
+    assert_eq!(pt(rect, 1., 1.), rect.max);
 }

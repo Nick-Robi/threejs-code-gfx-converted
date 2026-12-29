@@ -1,0 +1,20 @@
+{
+  "root_cause": "Flagship silently clamped heights inside the wider legacy input range.",
+  "prevention": "Report the requested and applied height in the existing summary and describe the flagship range without narrowing legacy heights.",
+  "scope": "Checked flagship and legacy customize handlers, FlagshipSpec bounds and the MCP tool declaration.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-server/src/mcp_stdio.rs",
+    "product/crates/t2a-server/src/mcp_protocol.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-server/tests/audit_mcp.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-server --lib --test audit_mcp --no-fail-fast",
+    "failure": "Restoring the silent clamp failed explicit_height_adjustment because the summary omitted the height change.",
+    "success": "Both endpoints 1.3 and 2.3 report their adjustment and an in-range 1.65 request is retained.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring the silent clamp failed explicit_height_adjustment because the summary omitted the height change. After reversal, Both endpoints 1.3 and 2.3 report their adjustment and an in-range 1.65 request is retained.",
+    "sha256": "90db66e4f95c3a5285ff749bb98df78a32cdf92269b3031361181b26f2924ece"
+  }
+}

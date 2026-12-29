@@ -9,18 +9,6 @@ export async function sandboxEnvironment(globals, modules, loadVendor) {
     __T2A_HARNESS__: undefined, __T2A_RUST_BRIDGE__: undefined, __T2A_VENDOR__: undefined,
     __THREE_DEVTOOLS__: undefined, __T2A_VENDOR_GET_BLOB_MAP__: undefined, ...globals,
   };
-  if (modules.includes("motion_capture") && !env.document.createElement) {
-    env.document = {
-      ...env.document,
-      createElement(tag) {
-        if (tag !== "canvas") throw new Error("Unexpected motion test element " + tag);
-        return { getContext(type) {
-          if (type !== "webgl2") throw new Error("Unexpected motion test context " + type);
-          return null;
-        } };
-      },
-    };
-  }
   async function run(action) {
     const saved = new Map();
     try {

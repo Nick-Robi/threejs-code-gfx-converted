@@ -3,8 +3,7 @@ const CLASS_LIMIT = 2 ** 21;
 
 function componentBits(array) {
   const bytes = array.BYTES_PER_ELEMENT;
-  if (array instanceof Float32Array) return new Uint32Array(array.buffer, array.byteOffset, array.length);
-  if (bytes === 4) return new Uint32Array(array.buffer, array.byteOffset, array.length);
+  if (array instanceof Float32Array || bytes === 4) return new Uint32Array(array.buffer, array.byteOffset, array.length);
   return array;
 }
 

@@ -1,0 +1,23 @@
+{
+  "root_cause": "An untyped cancel message could clear the current job after a failure or stale reply.",
+  "prevention": "Carry the job ID and result and stop only on confirmed cancellation of the matching active queue job.",
+  "scope": "Checked Studio callers and sibling Rust paths for backend, state, state_actions, menu_bar, top_bar. Counts cover the affected production decisions. Synthetic state, isolated paths and offline handlers were used.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-studio/src/backend.rs",
+    "product/crates/t2a-studio/src/state.rs",
+    "product/crates/t2a-studio/src/state_actions.rs",
+    "product/crates/t2a-studio/src/menu_bar.rs",
+    "product/crates/t2a-studio/src/top_bar.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/audit_studio.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio",
+    "failure": "A delayed reply for the previous ID stopped the current job. Exit 101.",
+    "success": "Failed, stale, unconfirmed and legacy messages leave the job running. Confirmed matching cancellation stops it. Exit 0.",
+    "mutation": "Omitting the identity guard failed cancel_failure_does_not_finish_a_job in isolated single-fault runs (101). Each restored control passed (0). The unmodified candidate passed all 29 regressions.",
+    "sha256": "3f0f34bb9489ac08bc8ff6370531412c2038a9ea08915a306b0cf0b64839aef0"
+  }
+}

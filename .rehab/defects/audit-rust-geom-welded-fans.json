@@ -1,0 +1,19 @@
+{
+  "root_cause": "Checking only the multiplicity and orientation of edges let disconnected fans share a welded vertex.",
+  "prevention": "Each triangle contributes an oriented link for each corner. A single closed walk must consume every link at each welded vertex exactly once.",
+  "scope": "Searched Rust geometry for watertight predicates and callers including ClayMeshIr and manifold remeshing. One predicate is re-exported through both geometry APIs.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-geom/src/marching_tets.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-geom/tests/audit_geometry.rs",
+    "command": "cargo test --offline -j 2 -p t2a-geom --test audit_geometry",
+    "failure": "Two tetrahedra meeting only at the origin were incorrectly accepted as manifold. Exit 101.",
+    "success": "A single tetrahedron and disjoint shells passed. Pinched, open and reversed shells failed the predicate.",
+    "mutation": "Restoring only the old edge pairing implementation failed welded_vertices_require_a_single_face_fan with exit 101. Restoration passed all five geometry tests.",
+    "sha256": "6eb60bd3757340ec5add7b7d7ee1bfc4f3655b0a1df7336f0a43f1b5801a7c16"
+  }
+}

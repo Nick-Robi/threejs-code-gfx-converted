@@ -3,6 +3,7 @@ use t2a_types::{T2aError, T2aResult};
 use wgpu::util::DeviceExt;
 
 use crate::device::GpuContext;
+use crate::jfa::{storage_entry, uniform_entry};
 
 const SSAA_WGSL: &str = include_str!("shaders/ssaa.wgsl");
 
@@ -46,36 +47,9 @@ impl GpuSsaaDownsampler {
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("t2a-ssaa-bgl"),
                 entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Storage { read_only: true },
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Storage { read_only: false },
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
+                    uniform_entry(0),
+                    storage_entry(1, true),
+                    storage_entry(2, false),
                 ],
             });
         let layout = ctx

@@ -11,8 +11,8 @@ import numpy as np
 
 
 def build_skirt_grid(rings: int, cols: int, waist_r: float, hem_r: float, length: float):
-    verts = []
-    pins = []
+    verts, pins = [], list(range(cols)) if rings > 0 else []
+    color_batches = [[] for _ in range(6)]
     for r in range(rings):
         t = r / max(1, rings - 1)
         rad = waist_r + (hem_r - waist_r) * (t ** 1.15)
@@ -21,25 +21,14 @@ def build_skirt_grid(rings: int, cols: int, waist_r: float, hem_r: float, length
             ang = 2.0 * math.pi * c / cols
             pleat = 0.012 * t * math.sin(ang * 12.0)
             verts.append([(rad + pleat) * math.cos(ang), y, (rad + pleat) * math.sin(ang)])
-            if r == 0:
-                pins.append(r * cols + c)
-    tris = []
-    color_batches = [[] for _ in range(6)]
-    for r in range(rings):
-        for c in range(cols):
-            i = r * cols + c
-            j = r * cols + ((c + 1) % cols)
+            i, j = r * cols + c, r * cols + (c + 1) % cols
             color_batches[c % 2].append((i, j))
             if r + 1 < rings:
-                k = (r + 1) * cols + c
-                m = (r + 1) * cols + ((c + 1) % cols)
-                color_batches[2 + (r % 2)].append((i, k))
-                color_batches[4 + (r % 2)].append((i, m))
-                tris.append((i, k, j))
-                tris.append((j, k, m))
+                color_batches[2 + (r % 2)].append((i, i + cols))
+                color_batches[4 + (r % 2)].append((i, j + cols))
     edges = [e for batch in color_batches for e in batch]
     batches = color_edges_greedy(edges) if cols % 2 else [b for b in color_batches if b]
-    return verts, pins, edges, batches, len(tris)
+    return verts, pins, edges, batches, 2 * max(0, rings - 1) * max(0, cols)
 
 
 def color_edges_greedy(edges):
@@ -114,18 +103,32 @@ def extract_garment_from_glb(glb_path: Path, mesh_filter: str = ""):
         raise ValueError(f"Not a GLB v2 file: {glb_path}")
     doc = json.loads(data[20:end])
     length, kind = struct.unpack_from("<II", data, end)
-    if kind != 0x004E4942:
+    if kind != 0x004E4942 or end + 8 + length > len(data):
         raise ValueError("Missing GLB BIN chunk")
     blob = memoryview(data)[end + 8:end + 8 + length]
 
-    def read(idx):
+    def read(idx, kind):
+        if type(idx) is not int or not 0 <= idx < len(doc["accessors"]):
+            raise ValueError("Invalid garment accessor index")
         acc = doc["accessors"][idx]
-        view = doc["bufferViews"][acc["bufferView"]]
-        offset = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
-        dtype = np.dtype({5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}[acc["componentType"]])
-        width = {"SCALAR": 1, "VEC3": 3}[acc["type"]]
-        strides = (view.get("byteStride", width * dtype.itemsize), dtype.itemsize)
-        return np.ndarray((acc["count"], width), dtype, blob, offset, strides)
+        view_idx = acc.get("bufferView")
+        if "sparse" in acc or acc.get("normalized") or acc.get("type") != kind:
+            raise ValueError(f"Unsupported sparse, normalized or mistyped garment {kind} accessor")
+        if type(view_idx) is not int or not 0 <= view_idx < len(doc["bufferViews"]):
+            raise ValueError("Invalid garment buffer view")
+        view = doc["bufferViews"][view_idx]
+        types = {5121: "u1", 5123: "<u2", 5125: "<u4"} if kind == "SCALAR" else {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5126: "<f4"}
+        if acc.get("componentType") not in types or view.get("buffer") != 0:
+            raise ValueError(f"Unsupported garment {kind} buffer or component type")
+        dtype, width = np.dtype(types[acc["componentType"]]), 1 if kind == "SCALAR" else 3
+        size = width * dtype.itemsize
+        count, stride = acc.get("count"), view.get("byteStride", size)
+        start, offset, length = view.get("byteOffset", 0), acc.get("byteOffset", 0), view.get("byteLength")
+        if (any(type(x) is not int or x < 0 for x in (count, stride, start, offset, length))
+                or not count or stride < size or start + length > len(blob)
+                or offset + (count - 1) * stride + size > length):
+            raise ValueError("Garment accessor exceeds its buffer view")
+        return np.ndarray((count, width), dtype, blob, start + offset, (stride, dtype.itemsize))
 
     verts, pins, names, edges, count = [], [], [], set(), 0
     for name, mesh, world in garment_nodes(doc, mesh_filter):
@@ -133,16 +136,22 @@ def extract_garment_from_glb(glb_path: Path, mesh_filter: str = ""):
         for prim in mesh["primitives"]:
             if prim.get("mode", 4) != 4:
                 raise ValueError(f"Expected garment triangles in {name}")
-            points = read(prim["attributes"]["POSITION"]) @ world[:3, :3].T + world[:3, 3]
-            indices = read(prim["indices"]).ravel() if "indices" in prim else np.arange(len(points))
+            points = read(prim["attributes"]["POSITION"], "VEC3")
+            indices = read(prim["indices"], "SCALAR").ravel() if "indices" in prim else np.arange(len(points))
+            if len(indices) % 3 or indices.max() >= len(points):
+                raise ValueError(f"Invalid garment triangle indices in {name}")
+            referenced, inverse = np.unique(indices, return_inverse=True)
+            transformed = points[referenced] @ world[:3, :3].T + world[:3, 3]
+            if not np.isfinite(transformed).all():
+                raise ValueError(f"Nonfinite garment position in {name}")
             remap = []
-            for p in points:
+            for p in transformed:
                 key = tuple(np.rint(p * 1e4))
                 if key not in weld:
                     weld[key] = len(verts)
                     verts.append(p.tolist())
                 remap.append(weld[key])
-            faces = np.asarray(remap)[indices].reshape(-1, 3)
+            faces = np.asarray(remap)[inverse].reshape(-1, 3)
             count += len(faces)
             for a, b, c in faces.tolist():
                 edges.update((min(u, v), max(u, v)) for u, v in ((a, b), (b, c), (c, a)) if u != v)
@@ -352,13 +361,14 @@ def self_test():
 
 
 def main():
+    embedded = ""
     parser = argparse.ArgumentParser(prog="colab_nedo_and_turnaround_sweep.py")
     parser.add_argument("--rings", type=int, default=48)
     parser.add_argument("--cols", type=int, default=128)
     parser.add_argument("--steps", type=int, default=60)
     parser.add_argument("--substeps", type=int, default=8)
     parser.add_argument("--input-glb", type=str, default="")
-    parser.add_argument("--garment-b64", type=str, default="")
+    parser.add_argument("--garment-b64", type=str)
     parser.add_argument("--pack-glb", type=str, default="")
     parser.add_argument("--emit-colab-runner", type=str, default="")
     parser.add_argument("--mesh-filter", "--garment-part", default="")
@@ -370,16 +380,15 @@ def main():
     if args.emit_colab_runner and args.input_glb:
         b64 = pack_glb_garment_b64(Path(args.input_glb), args.mesh_filter)
         src = Path(__file__).read_text(encoding="utf-8")
-        runner = src.replace(
-            'parser.add_argument("--garment-b64", type=str, default="")',
-            f'parser.add_argument("--garment-b64", type=str, default="{b64}")',
-        )
+        runner = src.replace(f'embedded = "{embedded}"', f'embedded = "{b64}"', 1)
         Path(args.emit_colab_runner).write_text(runner, encoding="utf-8")
         print(json.dumps({"runner": args.emit_colab_runner, "garment_b64_bytes": len(b64)}))
         return
     if args.pack_glb:
         print(pack_glb_garment_b64(Path(args.pack_glb), args.mesh_filter))
         return
+    if args.garment_b64 is None:
+        args.garment_b64 = "" if args.input_glb else embedded
     report = run_torch_nedo(args.rings, args.cols, args.steps, args.substeps, args.input_glb,
                             args.garment_b64, args.mesh_filter, args.compliance)
     print(json.dumps(report, indent=2))

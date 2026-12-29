@@ -1,0 +1,19 @@
+{
+  "root_cause": "Geometry baking discarded color targets after applying position targets.",
+  "prevention": "Evaluate absolute and relative RGB morphs on the clone before dropping targets.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for morph colors. Count applies to scene_primitives.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/scene_primitives.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "failure": "The original transfer kept red 0.25 at half weight.",
+    "success": "Transferred red was 0.5 for absolute and 0.625 for relative, with source red still 0.25.",
+    "mutation": "Reinstating the original position-only path failed the absolute red assertion.",
+    "sha256": "b01a9100d039cc47aa6439513bf6be3f6d514ae828efabf11faafc63328ffb3c"
+  }
+}

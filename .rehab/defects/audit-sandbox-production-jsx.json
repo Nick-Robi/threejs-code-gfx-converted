@@ -1,0 +1,19 @@
+{
+  "root_cause": "Production React exports an undefined development JSX entry while the registry still advertises its module.",
+  "prevention": "Use the production JSX functions only when jsxDEV is missing. Exercise the production registry with precompiled JSX.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for production jsx. Count applies to vendor.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/vendor.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_vendor.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_vendor.test.mjs",
+    "failure": "Calling jsxDEV on the original production registry failed with TypeError.",
+    "success": "The element retained its key, name and static children.",
+    "mutation": "Restoring the original registry in scratch reproduced jsxDEV is not a function.",
+    "sha256": "2a111f055a7ee8f321914a6d3613b7f745258bb5a78aba48a57d0b18456d516d"
+  }
+}

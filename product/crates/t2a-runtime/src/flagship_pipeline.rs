@@ -6,7 +6,8 @@ use t2a_ir::flagship::{build_from_spec, FlagshipSpec};
 use t2a_qa::{render_flip_magma, turnaround::{compose_turnaround_from_14_views, write_turnaround_sheet_png, AnatomicalLandmark, PaletteSwatch, TurnaroundMetadata, TurnaroundSheetConfig, TurnaroundViews}};
 pub use crate::flagship_glb_qa::{measure_loaded_scene_diagnostics, measure_glb_diagnostics, MeasuredTurnaroundDiagnostics};
 use t2a_types::{CharacterPhysicsIr, ColliderShapeKind, ConversionOptions, EngineTarget, JiggleZoneSpec, LightingMoodSpec, NedoClothSpec, NedoFabricPreset, ParityCameraViewKind, PhysicsCollider, SpringBoneChain, SpringChainKind, SpringJointSpec, SsaaFactor, T2aError, T2aResult, TextureResolution, TinyNedoWebGpuPayload, TurnaroundSpec, VrmMtoonProfile, WardrobeSlotEntry, WardrobeZoneManifest, SCHEMA_VERSION};
-use crate::flagship_glb_qa::{extract_glb_diagnostics, extract_glb_garment, simulate_nedo_on_garment, ConversionStage, package_run, GlbTurnaroundDiagnostics};
+use crate::flagship_glb_qa::{extract_glb_diagnostics, extract_glb_garment, simulate_nedo_on_garment, package_run, GlbTurnaroundDiagnostics};
+use crate::pipeline::conversion_stage::{retire_character_outputs, ConversionStage};
 use crate::pipeline::{run_conversion_pipeline, PipelineRunRequest};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,9 +76,9 @@ pub fn parse_cloth_preset(raw: &str) -> NedoFabricPreset {
 }
 fn hex_to_rgb_u8(hex: &str) -> [u8; 3] {
     let s = hex.trim().trim_start_matches('#');
-    if s.len() != 6 { [128, 128, 128] } else { [0, 2, 4].map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap_or(128)) }
+    if s.len() != 6 || !s.bytes().all(|c| c.is_ascii_hexdigit()) { [128, 128, 128] } else { [0, 2, 4].map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap_or(128)) }
 }
-fn hex_to_linear_f32(hex: &str, scale: f32) -> [f32; 3] { hex_to_rgb_u8(hex).map(|c| (c as f32 / 255.0) * scale) }
+fn hex_to_linear_f32(hex: &str, scale: f32) -> [f32; 3] { hex_to_rgb_u8(hex).map(|c| t2a_gpu::srgb_to_linear(f32::from(c) / 255.0) * scale) }
 fn build_chain(prefix: &str, n: usize, kind: SpringChainKind, grp: &str, [st, dr, gr, r, w]: [f32; 5]) -> SpringBoneChain {
     let joints = (0..n).map(|i| SpringJointSpec {
         bone_name: format!("{prefix}_{i}"), stiffness: (st * (1.0 - (i as f32) * 0.08)).max(0.1),
@@ -232,12 +233,26 @@ fn compose_turnaround_with_cfg(views_dir: &Path, out_png: &Path, cfg: &Turnaroun
     Ok(TurnaroundComposeResult { output_png: out_png.to_path_buf(), width, height, views_loaded, height_cm: cfg.metadata.height_cm, head_ratio: cfg.metadata.head_ratio })
 }
 pub fn compose_turnaround_from_dir(req: &TurnaroundComposeRequest) -> T2aResult<TurnaroundComposeResult> {
-    let cfg = TurnaroundSheetConfig {
-        metadata: TurnaroundMetadata { title: req.title.clone(), height_cm: req.height_cm, head_ratio: req.head_ratio, triangle_count: req.triangle_count, bone_count: req.bone_count, degenerate_faces: 0, non_manifold_edges: 0 },
-        landmarks: calibrated_landmarks(req.head_ratio), palette: req.palette.iter().map(|(n, hex)| PaletteSwatch { name: n.clone(), rgb: hex_to_rgb_u8(hex) }).collect(), ..TurnaroundSheetConfig::default()
-    };
+    let palette = req.palette.iter().map(|(name, hex)| PaletteSwatch {
+        name: name.clone(), rgb: hex_to_rgb_u8(hex),
+    }).collect();
+    let cfg = image_turnaround_config(req.title.clone(), req.height_cm, req.head_ratio, req.triangle_count, req.bone_count, palette);
     compose_turnaround_with_cfg(&req.views_dir, &req.output_png, &cfg)
 }
+
+fn image_turnaround_config(title: String, height_cm: f64, head_ratio: f64, triangle_count: u32,
+    bone_count: u32, palette: Vec<PaletteSwatch>) -> TurnaroundSheetConfig {
+    TurnaroundSheetConfig {
+        metadata: TurnaroundMetadata {
+            title, height_cm, head_ratio, triangle_count, bone_count,
+            degenerate_faces: u32::MAX, non_manifold_edges: u32::MAX,
+        },
+        landmarks: calibrated_landmarks(head_ratio),
+        palette,
+        ..TurnaroundSheetConfig::default()
+    }
+}
+
 fn spec_turnaround_title_and_palette(spec: &FlagshipSpec) -> (String, Vec<PaletteSwatch>) {
     let is_char = spec.category == "character";
     let mut palette = vec![("Primary", &spec.palette.primary), ("Secondary", &spec.palette.secondary), ("Accent", &spec.palette.accent)];
@@ -247,7 +262,8 @@ fn spec_turnaround_title_and_palette(spec: &FlagshipSpec) -> (String, Vec<Palett
 }
 pub fn compose_calibrated_turnaround_for_spec(spec: &FlagshipSpec, views_dir: &Path, out_png: &Path, tri_count: usize, bone_count: usize) -> T2aResult<PathBuf> {
     let (title, palette) = spec_turnaround_title_and_palette(spec);
-    let cfg = TurnaroundSheetConfig { metadata: TurnaroundMetadata { title, height_cm: f64::from(spec.height) * 100.0, head_ratio: f64::from(spec.head_ratio), triangle_count: tri_count as u32, bone_count: bone_count as u32, degenerate_faces: 0, non_manifold_edges: 0 }, landmarks: calibrated_landmarks(f64::from(spec.head_ratio)), palette, ..TurnaroundSheetConfig::default() };
+    let cfg = image_turnaround_config(title, f64::from(spec.height) * 100.0,
+        f64::from(spec.head_ratio), tri_count as u32, bone_count as u32, palette);
     compose_turnaround_with_cfg(views_dir, out_png, &cfg)?;
     Ok(out_png.to_path_buf())
 }
@@ -322,10 +338,9 @@ pub async fn run_flagship_pipeline(req: FlagshipRunRequest) -> T2aResult<Flagshi
     let (mut pipe_req, dim) = (PipelineRunRequest::new("flagship-run", src, entry, options, &stage.0), req.capture_res.clamp(256, 2048));
     (pipe_req.asset_name, pipe_req.enable_blender, pipe_req.capture_width, pipe_req.capture_height) = (Some(req.spec.preset.clone()), req.enable_blender, dim, dim);
     let mut pipe_res = run_conversion_pipeline(pipe_req, None).await?;
-    stage.publish(&req.out_dir, &mut pipe_res)?;
+    stage.publish(&req.out_dir, &mut pipe_res, false)?;
     if req.spec.category != "character" {
-        for f in ["canonical/asset_physics.glb", "canonical/character.vrm", "vrm/character.vrm"].map(|p| req.out_dir.join(p)) { if f.is_file() { fs::remove_file(f)?; } }
-        for d in ["physics", "physics-packs"].map(|p| req.out_dir.join(p)) { if d.is_dir() { fs::remove_dir_all(d)?; } }
+        retire_character_outputs(&req.out_dir)?;
     }
     let (used_blender, glb_bytes) = (req.enable_blender && discover_blender(None).is_some(), fs::read(&pipe_res.canonical_glb_path)?);
     let diag = extract_glb_diagnostics(&glb_bytes, &req.spec)?;
@@ -374,3 +389,7 @@ pub async fn run_flagship_pipeline(req: FlagshipRunRequest) -> T2aResult<Flagshi
     package_run(&report, pipe_res.manifest)?;
     Ok(report)
 }
+
+#[cfg(test)]
+#[path = "audit_turnaround_tests.rs"]
+mod audit_turnaround_tests;

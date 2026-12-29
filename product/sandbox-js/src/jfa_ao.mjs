@@ -87,8 +87,9 @@ export function accumulateCoverageStrip(strip, w, y0, rows, factor, covMask, out
   }
 }
 
-export function accumulateChannelStrip(strip, w, y0, rows, factor, covMask, out, isNormal = false) {
-  const nw = Math.floor(w / factor), outY0 = Math.floor(y0 / factor), outRows = Math.floor(rows / factor);
+export function accumulateChannelStrip(strip, w, y0, rows, factor, covMask, out, isNormal = false,
+  nw = Math.floor(w / factor), outRows = Math.floor(rows / factor)) {
+  const outY0 = Math.floor(y0 / factor);
   for (let oy = 0; oy < outRows; oy += 1) {
     const sy0 = oy * factor, maskY0 = y0 + sy0;
     for (let ox = 0; ox < nw; ox += 1) {
@@ -128,53 +129,20 @@ export function accumulateChannelStrip(strip, w, y0, rows, factor, covMask, out,
   }
 }
 
-export function downsampleRgba(src, w, h, factor) {
+function downsample(src, w, h, factor, normal) {
   if (factor <= 1) return new Float32Array(src);
   const nw = Math.max(1, Math.floor(w / factor)), nh = Math.max(1, Math.floor(h / factor));
   const out = new Float32Array(nw * nh * 4);
-  const inv = 1 / (factor * factor);
-  for (let y = 0; y < nh; y += 1) {
-    const sy0 = y * factor;
-    for (let x = 0; x < nw; x += 1) {
-      const sx0 = x * factor;
-      let r = 0, g = 0, b = 0, a = 0;
-      for (let dy = 0; dy < factor; dy += 1) {
-        const row = (sy0 + dy) * w;
-        for (let dx = 0; dx < factor; dx += 1) {
-          const i = (row + sx0 + dx) * 4;
-          r += src[i] ?? 0; g += src[i + 1] ?? 0; b += src[i + 2] ?? 0; a += src[i + 3] ?? 0;
-        }
-      }
-      const o = (y * nw + x) * 4;
-      out[o] = r * inv; out[o + 1] = g * inv; out[o + 2] = b * inv; out[o + 3] = a * inv;
-    }
-  }
+  accumulateChannelStrip(src, w, 0, h, factor, null, out, normal, nw, nh);
   return out;
 }
 
+export function downsampleRgba(src, w, h, factor) {
+  return downsample(src, w, h, factor, false);
+}
+
 export function downsampleNormal(src, w, h, factor) {
-  if (factor <= 1) return new Float32Array(src);
-  const nw = Math.max(1, Math.floor(w / factor)), nh = Math.max(1, Math.floor(h / factor));
-  const out = new Float32Array(nw * nh * 4);
-  for (let y = 0; y < nh; y += 1) {
-    const sy0 = y * factor;
-    for (let x = 0; x < nw; x += 1) {
-      const sx0 = x * factor;
-      let nx = 0, ny = 0, nz = 0;
-      for (let dy = 0; dy < factor; dy += 1) {
-        const row = (sy0 + dy) * w;
-        for (let dx = 0; dx < factor; dx += 1) {
-          const i = (row + sx0 + dx) * 4;
-          nx += (src[i] ?? 0.5) * 2 - 1; ny += (src[i + 1] ?? 0.5) * 2 - 1; nz += (src[i + 2] ?? 1) * 2 - 1;
-        }
-      }
-      const len = Math.hypot(nx, ny, nz), o = (y * nw + x) * 4;
-      if (len > 1e-6) { out[o] = (nx / len) * 0.5 + 0.5; out[o + 1] = (ny / len) * 0.5 + 0.5; out[o + 2] = (nz / len) * 0.5 + 0.5; }
-      else { out[o] = 0.5; out[o + 1] = 0.5; out[o + 2] = 1; }
-      out[o + 3] = 1;
-    }
-  }
-  return out;
+  return downsample(src, w, h, factor, true);
 }
 
 const JFA_VERT = `in vec3 position;\nvoid main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -242,6 +210,13 @@ function makeRawMat(frag, uniforms) {
   });
 }
 
+function withJfaRendererState(renderer, run) {
+  const rt = renderer.getRenderTarget(), tm = renderer.toneMapping, ac = renderer.autoClear;
+  renderer.toneMapping = THREE.NoToneMapping; renderer.autoClear = false;
+  try { return run(); }
+  finally { renderer.setRenderTarget(rt); renderer.toneMapping = tm; renderer.autoClear = ac; }
+}
+
 export class WebGlJfa {
   constructor(w, h, skipJfa = false) {
     this.width = w; this.height = h;
@@ -257,9 +232,7 @@ export class WebGlJfa {
     this.quad.frustumCulled = false; this.scene.add(this.quad);
   }
   computeSeedMap(renderer, covTex) {
-    const rt = renderer.getRenderTarget(), tm = renderer.toneMapping, ac = renderer.autoClear;
-    renderer.toneMapping = THREE.NoToneMapping; renderer.autoClear = false;
-    try {
+    return withJfaRendererState(renderer, () => {
       this.seedMat.uniforms.uCoverageTex.value = covTex; this.quad.material = this.seedMat;
       renderer.setRenderTarget(this.seedA); renderer.render(this.scene, this.camera);
       let a = this.seedA, b = this.seedB;
@@ -271,14 +244,10 @@ export class WebGlJfa {
       }
       this.activeSeedTarget = a;
       return a.texture;
-    } finally {
-      renderer.setRenderTarget(rt); renderer.toneMapping = tm; renderer.autoClear = ac;
-    }
+    });
   }
   resolveAovToFloatArray(renderer, srcTex, fallback = [0, 0, 0, 1]) {
-    const rt = renderer.getRenderTarget(), tm = renderer.toneMapping, ac = renderer.autoClear;
-    renderer.toneMapping = THREE.NoToneMapping; renderer.autoClear = false;
-    try {
+    return withJfaRendererState(renderer, () => {
       this.resolveMat.uniforms.uSeedTex.value = this.activeSeedTarget.texture;
       this.resolveMat.uniforms.uSourceTex.value = srcTex;
       this.resolveMat.uniforms.uFallbackValue.value.set(fallback[0], fallback[1], fallback[2], fallback[3]);
@@ -287,14 +256,10 @@ export class WebGlJfa {
       const out = new Float32Array(this.width * this.height * 4);
       renderer.readRenderTargetPixels(this.resolveTarget, 0, 0, this.width, this.height, out);
       return out;
-    } finally {
-      renderer.setRenderTarget(rt); renderer.toneMapping = tm; renderer.autoClear = ac;
-    }
+    });
   }
   readTextureToFloatArray(renderer, srcTex) {
-    const rt = renderer.getRenderTarget(), tm = renderer.toneMapping, ac = renderer.autoClear;
-    renderer.toneMapping = THREE.NoToneMapping; renderer.autoClear = false;
-    try {
+    return withJfaRendererState(renderer, () => {
       this.copyMat.uniforms.uSourceTex.value = srcTex; this.quad.material = this.copyMat;
       renderer.setRenderTarget(this.resolveTarget); renderer.render(this.scene, this.camera);
       const out = new Float32Array(this.width * this.height * 4);
@@ -310,9 +275,7 @@ export class WebGlJfa {
         }
       }
       return out;
-    } finally {
-      renderer.setRenderTarget(rt); renderer.toneMapping = tm; renderer.autoClear = ac;
-    }
+    });
   }
   dispose() {
     this.seedA?.dispose(); this.seedB?.dispose(); this.resolveTarget.dispose();

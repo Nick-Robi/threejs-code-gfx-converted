@@ -1,0 +1,19 @@
+{
+  "root_cause": "The topology fallback silently returned partial accessor data or empty geometry when the GLB BIN chunk was unavailable.",
+  "prevention": "Check chunk, buffer, view and accessor extents, required attribute types, complete triangles and index bounds before reporting measured counts.",
+  "scope": "Checked the public stats function, importer, manual fallback and separate measured diagnostics. One permissive topology fallback.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/flagship_glb_qa.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/src/audit_outputs.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib audit_",
+    "failure": "Restoring the old partial reader failed incomplete_geometry_is_not_clean on missing geometry.",
+    "success": "A complete triangle reports zero defects while missing BIN and both truncated position buffers return errors.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring the old partial reader failed incomplete_geometry_is_not_clean on missing geometry. After reversal, A complete triangle reports zero defects while missing BIN and both truncated position buffers return errors.",
+    "sha256": "ec0a5ccadcb901c5f1dba1e8afdf77830e56c31e6f61244607bf49df937c859f"
+  }
+}

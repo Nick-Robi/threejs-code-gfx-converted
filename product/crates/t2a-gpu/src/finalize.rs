@@ -16,9 +16,7 @@ use crate::color::{
 };
 use crate::device::GpuContext;
 pub use crate::finalize_meta::build_material_bake_ir;
-use crate::finalize_meta::{
-    channel_uses_srgb_rgb, extra_channel_force_opaque, make_descriptor,
-};
+use crate::finalize_meta::{extra_channel_force_opaque, make_descriptor};
 use crate::jfa::JfaDilator;
 pub use crate::ssaa::{GpuSsaaDownsampler, SsaaDispatchDesc};
 
@@ -247,7 +245,7 @@ impl MaterialFinalizer {
             jobs.push((
                 kind,
                 data.as_slice(),
-                channel_uses_srgb_rgb(kind),
+                kind.uses_srgb_rgb(),
                 1.0,
                 extra_channel_force_opaque(kind),
             ));

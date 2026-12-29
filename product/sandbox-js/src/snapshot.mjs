@@ -1,19 +1,19 @@
+import { POINT_MARKER_LIMIT, selectedElements } from "./scene_primitives.mjs";
 import { sanitizeSceneGeometries } from "./clock.mjs";
 
 function countObjectTriangles(obj) {
   const geo = obj && obj.geometry;
   if (!geo || !geo.attributes || !geo.attributes.position) return 0;
-  if (obj.isLine) {
-    const n = geo.index ? geo.index.count : geo.attributes.position.count;
-    return Math.max(0, (obj.isLineSegments ? Math.floor(n / 2) : Math.max(0, n - 1)) * 8);
+  if (obj.isLine || obj.isPoints) {
+    const n = selectedElements(geo).count;
+    if (obj.isPoints) return Math.min(n, POINT_MARKER_LIMIT) * 8;
+    return (obj.isLineSegments ? Math.floor(n / 2) : obj.isLineLoop && n > 2 ? n : Math.max(0, n - 1)) * 8;
   }
-  if (obj.isPoints) return Math.min(geo.attributes.position.count, 4096) * 8;
   const tris = geo.index ? Math.floor(geo.index.count / 3) : Math.floor(geo.attributes.position.count / 3);
   return obj.isInstancedMesh && typeof obj.count === "number" ? tris * obj.count : tris;
 }
 
 function sideToString(threeNs, side) {
-  if (!threeNs) return "FrontSide";
   if (side === threeNs.BackSide) return "BackSide";
   if (side === threeNs.DoubleSide) return "DoubleSide";
   return "FrontSide";

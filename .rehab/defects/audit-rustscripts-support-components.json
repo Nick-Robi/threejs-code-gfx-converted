@@ -1,0 +1,19 @@
+{
+  "root_cause": "Local contact was accepted without a path to the main support island.",
+  "prevention": "Traverse the undirected contact graph from the largest island. Check disconnected islands separately for enclosure by supported geometry.",
+  "scope": "Traced BVH proximity and overlap contact, containment rays and the floating defect cap.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/workers/blender/asset_audit.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_audit_blender.py",
+    "command": "python -IB -m unittest discover -s scripts -p test_audit_blender.py -v",
+    "failure": "Two touching satellites with no support path were both exempt.",
+    "success": "Synthetic operator, material, geometry and graph tests passed with no engine process.",
+    "mutation": "Treating any neighbor as support accepted both detached islands. Isolated exit 1, exact restoration exit 0.",
+    "sha256": "5456237a6de05ba9579b00d5dd099567e8ce6820f0b1e875f08f4b76d814a009"
+  }
+}

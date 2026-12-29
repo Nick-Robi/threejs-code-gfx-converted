@@ -102,7 +102,7 @@ pub fn draw_translation_prism(painter: &Painter, rect: Rect) {
     ));
 }
 
-fn pt(rect: Rect, nx: f32, ny: f32) -> Pos2 {
+pub(crate) fn pt(rect: Rect, nx: f32, ny: f32) -> Pos2 {
     Pos2::new(rect.left() + nx * rect.width(), rect.top() + ny * rect.height())
 }
 

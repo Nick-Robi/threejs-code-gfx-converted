@@ -1,0 +1,19 @@
+{
+  "root_cause": "The Node preview working directory depended solely on the compiler machine path.",
+  "prevention": "Look for the Three.js package near the executable, allow an explicit T2A_SANDBOX_JS_DIR and retain the development-tree fallback.",
+  "scope": "Checked Studio callers and sibling Rust paths for creator_pane. Counts cover the affected production decisions. Synthetic state, isolated paths and offline handlers were used.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-studio/src/creator_pane.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/audit_studio.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio",
+    "failure": "A moved synthetic installation did not resolve the package. Exit 101.",
+    "success": "Both the relocated bin directory and nested workspace resolve the synthetic sandbox-js package. Exit 0.",
+    "mutation": "Restricting discovery to the compiler path failed resolves_relocated_preview_modules in isolated single-fault runs (101). Each restored control passed (0). The unmodified candidate passed all 29 regressions.",
+    "sha256": "3f0f34bb9489ac08bc8ff6370531412c2038a9ea08915a306b0cf0b64839aef0"
+  }
+}

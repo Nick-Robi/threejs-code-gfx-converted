@@ -1,0 +1,21 @@
+{
+  "root_cause": "A detached progress receiver could reapply a buffered Running event after cancellation and overwrite the terminal event.",
+  "prevention": "Join the pipeline and receiver in one task and serialize terminal checks, sequence assignment, writes and post-commit sends.",
+  "scope": "Traced manager enqueue, cancel, worker progress and finalization, direct store updates and server SSE replay. One detached database progress path.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/queue.rs",
+    "product/crates/t2a-runtime/src/queue_worker.rs",
+    "product/crates/t2a-runtime/src/store.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/src/audit_queue.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib --test audit_runtime --test queue_cancel --no-fail-fast",
+    "failure": "Removing the terminal guard failed cancelled_job_rejects_buffered_progress when the paused receiver overwrote Cancelled.",
+    "success": "Queued then Cancelled remained durable with one live terminal notification after a buffered Running event was released.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Removing the terminal guard failed cancelled_job_rejects_buffered_progress when the paused receiver overwrote Cancelled. After reversal, Queued then Cancelled remained durable with one live terminal notification after a buffered Running event was released.",
+    "sha256": "ebf2825ebdb04e052490b24ded52ce91d0e45b4468e662047939c1bf2ee51b34"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "root_cause": "Vacuous all checks and a zero loss total reported success without any requested target or comparison.",
+  "prevention": "Require supported targets before conversion and a nonempty parity comparison report for CLI success.",
+  "scope": "Checked both CLI entry points, the direct conversion API, candidate discovery and verified positive comparison behavior.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/workers/blender/convert_engines.py",
+    "product/workers/blender/gltf_material_parity.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_audit_blender.py",
+    "command": "python -IB -m unittest discover -s scripts -p test_audit_blender.py -v",
+    "failure": "A no-candidate scan returned zero and a comma-only request reached conversion.",
+    "success": "Synthetic operator, material, geometry and graph tests passed with no engine process.",
+    "mutation": "Removing CLI target validation called the mocked converter. Restoring loss-only status accepted zero comparisons. Isolated exit 1, exact restoration exit 0.",
+    "sha256": "5456237a6de05ba9579b00d5dd099567e8ce6820f0b1e875f08f4b76d814a009"
+  }
+}

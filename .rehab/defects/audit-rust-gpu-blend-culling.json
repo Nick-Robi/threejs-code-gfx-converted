@@ -1,0 +1,20 @@
+{
+  "root_cause": "The only transparent fill pipeline disabled culling, ignoring the material sidedness.",
+  "prevention": "Select a back-culling blend pipeline for single-sided shaded materials and retain double-sided and wireframe behavior.",
+  "scope": "Traced GLB alpha and double-sided flags, material upload, fill and wireframe pipeline selection and WGSL front-facing handling.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-gpu/src/viewport.rs",
+    "product/crates/t2a-gpu/src/viewport_pipelines.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-gpu/tests/audit_gpu.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-gpu --lib --test audit_gpu --no-fail-fast -- --test-threads=1",
+    "failure": "blended_back_face_obeys_material_sidedness failed. A reversed single-sided red triangle contributed RGBA [120, 16, 16, 127].",
+    "success": "blended_back_face_obeys_material_sidedness passed. Only the two-sided version contributes visible color.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in blended_back_face_obeys_material_sidedness. A reversed single-sided red triangle contributed RGBA [120, 16, 16, 127]. Restoring the corrected source passed.",
+    "sha256": "971b1fd024c8e395cb374e36233ea509ef8e3f878973e9a75b1be7a0fe1b13a2"
+  }
+}

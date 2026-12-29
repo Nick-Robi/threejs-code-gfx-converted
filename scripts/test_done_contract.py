@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import copy
 from pathlib import Path
 import sys
 import unittest
@@ -25,7 +24,13 @@ class DoneContractTests(unittest.TestCase):
         contract = dc.load_contract(REPO_ROOT)
         eval_res = dc.evaluate_contract(REPO_ROOT, contract)
         self.assertTrue(eval_res["valid"], eval_res["errors"])
-        self.assertIn(eval_res["action"], ("NOT_STARTED", "ITERATE", "DISCARD"))
+        self.assertIn(eval_res["action"], ("NOT_STARTED", "ITERATE", "DISCARD", "DONE"))
+        self.assertEqual(eval_res["action"] == "DONE", eval_res["done_score"] >= dc.DONE_BAR)
+        incomplete = {**contract, "owner_approval": None}
+        blocked = dc.evaluate_contract(REPO_ROOT, incomplete)
+        self.assertTrue(blocked["valid"], blocked["errors"])
+        self.assertIn(blocked["action"], ("NOT_STARTED", "ITERATE", "DISCARD"))
+        self.assertIn("owner_approval", str(blocked["gaps_to_done"]))
         updated = dc.add_task(
             REPO_ROOT,
             contract,
@@ -45,13 +50,13 @@ class DoneContractTests(unittest.TestCase):
         self.assertEqual(dc.validate_contract(REPO_ROOT, updated), [])
 
     def test_rejects_self_review_node(self) -> None:
-        contract = copy.deepcopy(dc.load_contract(REPO_ROOT))
+        contract = dc.load_contract(REPO_ROOT)
         contract["nodes"]["D1"]["reviewer"] = contract["nodes"]["D1"]["owner"]
         errors = dc.validate_contract(REPO_ROOT, contract)
         self.assertTrue(any("self-review" in e for e in errors))
 
     def test_rejects_missing_grade_on_leaf(self) -> None:
-        contract = copy.deepcopy(dc.load_contract(REPO_ROOT))
+        contract = dc.load_contract(REPO_ROOT)
         contract["nodes"]["D1"]["criteria"] = [
             {"id": "doc", "type": "artifact", "paths": ["PRODUCTION.md"], "describes": "PRODUCTION.md exists on disk"}
         ]

@@ -1,0 +1,19 @@
+{
+  "root_cause": "Deadline exhaustion and post-settlement work did not prevent a successful freeze.",
+  "prevention": "Require completed frame steps and quiet load, network and suspense counters after settling and rendering. Report timeout progress.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for freeze readiness. Count applies to harness.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/harness.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_harness.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_harness.test.mjs",
+    "failure": "Pending load and late suspense fixtures both resolved when they should have failed.",
+    "success": "Virtual clock checks rejected pending work and incomplete 3/10 frames. The quiet case resolved after four steps.",
+    "mutation": "Restoring the old deadline loop in the scratch copy failed both rejection assertions.",
+    "sha256": "15e6b54d3942fa7636200507634dc08c492124b4621c78bcc32cf3445b551f85"
+  }
+}

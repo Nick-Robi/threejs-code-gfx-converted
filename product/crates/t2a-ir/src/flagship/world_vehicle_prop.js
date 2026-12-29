@@ -72,7 +72,7 @@ function grandTourer(c) {
     }
   });
   put(c, body, "Coachwork", hull, paint);
-  const carbon = finish(c, "#202431", "matte"), tint = finish(c, "#152735", "paint");
+  const carbon = finish(c, "#202431", "matte"), tint = finish(c, "#152735", "paint").clone();
   const slat = finish(c, "#455362", "metal"), led = finish(c, "#c6f8ff", "glow");
   Object.assign(tint, { transparent: true, opacity: .42, depthWrite: false });
   const cabin = [[.58, -.24, .816, 1.34], [.725, -.244, .798, 1.21], [.958, -.272, .71, .878],

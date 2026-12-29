@@ -78,7 +78,13 @@ pub struct VrmExportOutput { pub bytes: Vec<u8>, pub report: VrmValidationReport
 fn normalize_bone_key(raw: &str) -> String {
     let mut s = raw.trim().to_ascii_lowercase();
     for p in ["mixamorig:", "mixamorig_", "j_bip_c_", "j_bip_l_", "j_bip_r_", "bip01_", "def-", "def_", "org-", "bone_"] {
-        if let Some(rest) = s.strip_prefix(p) { s = rest.to_string(); }
+        if let Some(rest) = s.strip_prefix(p) {
+            s = match p {
+                "j_bip_l_" => format!("left{rest}"),
+                "j_bip_r_" => format!("right{rest}"),
+                _ => rest.to_string(),
+            };
+        }
     }
     let clean: String = s.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     match clean.as_str() {
@@ -332,7 +338,6 @@ pub fn validate_vrm1_glb(bytes: &[u8]) -> Result<VrmValidationReport, String> {
     } else {
         issues.push("VRMC_vrm missing humanoid.humanBones".into());
     }
-    let required_bones_present = VRM1_REQUIRED_BONES.iter().all(|b| mapped_bones.contains(b));
 
     let (mut spring_chain_count, mut spring_joint_count, mut collider_count) = (0, 0, 0);
     if let Some(sb) = exts.and_then(|e| e.get("VRMC_springBone")) {
@@ -368,8 +373,12 @@ pub fn validate_vrm1_glb(bytes: &[u8]) -> Result<VrmValidationReport, String> {
     let has_t2a_physics = exts.and_then(|e| e.get("T2A_physics")).is_some();
 
     if !issues.is_empty() { return Err(issues.join("; ")); }
+    let missing: Vec<_> = VRM1_REQUIRED_BONES.iter().copied().filter(|b| !mapped_bones.contains(b)).collect();
+    if !missing.is_empty() {
+        issues.push(format!("missing required humanoid bones: {}", missing.join(", ")));
+    }
     Ok(VrmValidationReport {
-        valid: true, spec_version, humanoid_bone_count, required_bones_present,
+        valid: issues.is_empty(), spec_version, humanoid_bone_count, required_bones_present: missing.is_empty(),
         spring_chain_count, spring_joint_count, collider_count, mtoon_material_count,
         has_t2a_physics, has_meshopt_compression: has_meshopt, node_count, issues,
     })

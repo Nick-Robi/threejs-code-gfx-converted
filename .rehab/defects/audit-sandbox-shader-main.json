@@ -1,0 +1,20 @@
+{
+  "root_cause": "Shader source injection used the last closing brace even when a helper followed main.",
+  "prevention": "Match the balanced GLSL main body while masking comments. Reject unsupported early returns and reuse for displacement fallback.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for shader main. Count applies to bake_webgl2_shaders.mjs, displacement.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 3,
+  "fixed": 3,
+  "paths": [
+    "product/sandbox-js/src/bake_webgl2_shaders.mjs",
+    "product/sandbox-js/src/displacement.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_runtime.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_runtime.test.mjs",
+    "failure": "UV injection modified the tail helper.",
+    "success": "Trailing helpers survived vertex and fallback fragment patches and an early return failed explicitly.",
+    "mutation": "Original brace selection failed the trailing helper assertion in scratch.",
+    "sha256": "48bc7b4a011a5f35ceb6090eb2eaaca5e57471a5cf5fd684fd6299ad884b2117"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "root_cause": "The concept prop branch tested construction only and never compared two surfaces.",
+  "prevention": "Run the existing two-way overlap check on compression trim and backing in the concept backpack.",
+  "scope": "Reviewed corresponding authored sandbox checks and adjacent verification branches for backpack contact. Regression inputs are disposable and in-memory.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/tests/contact_character.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/contact_character.test.mjs",
+    "command": "node --test --test-concurrency=1 --test-reporter=spec --test-name-pattern=\"concept backpack|independently moved|skin influence streams|cached garment fit|slacks reject|standalone backpack|closed, outward|topology and skin|anime_shrine_maiden/twin_tails|orbital depth|default landmarks\" product/sandbox-js/tests/contact_character.test.mjs product/sandbox-js/tests/design_vehicle.test.mjs product/sandbox-js/tests/flagship_builders.test.mjs product/sandbox-js/tests/flagship_clearance.test.mjs",
+    "failure": "A duplicate coplanar ink panel passed the original check.",
+    "success": "The concept mesh passed and the deliberately coplanar copy was rejected.",
+    "mutation": "Restoring the detailed-only guard made the new coplanar check miss the expected exception.",
+    "sha256": "4d1bb60ceb6a40d0e3c290bf32373161643a19802f2ec06327d61c8a89bf5d2c"
+  }
+}

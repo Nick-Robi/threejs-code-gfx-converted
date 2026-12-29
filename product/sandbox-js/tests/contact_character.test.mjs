@@ -33,8 +33,7 @@ function overlaps(a, b) {
   return false;
 }
 
-function check(options, detailed) {
-  const scene = buildAsset(THREE, { ...spec, ...options }, detailed);
+function check(options, detailed, scene = buildAsset(THREE, { ...spec, ...options }, detailed)) {
   scene.updateMatrixWorld(true);
   function world(name) {
     const mesh = scene.getObjectByName(name);
@@ -60,8 +59,8 @@ function check(options, detailed) {
     separate("OfficerCap_shell", "OfficerCap_trim");
     separate("WingPin_brass", "WingPin_ink");
   }
-  if (detailed && options.accessory === "backpack") {
-    separate("Rucksack_trim", "Thermos_ink");
+  if (options.accessory === "backpack" && (detailed || options.kind === "prop")) {
+    if (detailed) separate("Rucksack_trim", "Thermos_ink");
     separate("Compression_trim", "Compression_ink");
     if (options.kind === "character") separate("Harness_trim", "FlightJacket_shell");
   }
@@ -80,3 +79,11 @@ for (const detailed of [false, true]) {
     }
   }
 }
+
+test("concept backpack rejects a coplanar compression panel", () => {
+  const options = { kind: "prop", style: "backpack", accessory: "backpack", build: "regular", height: 1.8 };
+  const scene = buildAsset(THREE, { ...spec, ...options }, false);
+  check(options, false, scene);
+  scene.getObjectByName("Compression_ink").geometry = scene.getObjectByName("Compression_trim").geometry.clone();
+  assert.throws(() => check(options, false, scene), /Compression_trim overlaps Compression_ink/);
+});

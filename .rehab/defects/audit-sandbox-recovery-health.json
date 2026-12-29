@@ -1,0 +1,19 @@
+{
+  "root_cause": "The recovery loop could return the last completed result even after a failed context-health check.",
+  "prevention": "Return a result only after the post-capture health check passes, otherwise retry and throw after exhaustion.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for recovery health. Count applies to capture.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/capture.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_capture.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_capture.test.mjs",
+    "failure": "One mid-capture loss followed by two unhealthy contexts returned success.",
+    "success": "Three failed contexts were disposed and rejected. A healthy attempt returned normally.",
+    "mutation": "Restoring the last-image fallback in scratch failed the rejection assertion.",
+    "sha256": "b7c014131442e37c9b12230b26abbd0b91fc0a424b6df9ab476f1cdfbf8cf444"
+  }
+}

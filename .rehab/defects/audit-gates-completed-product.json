@@ -1,0 +1,19 @@
+{
+  "root_cause": "The live smoke test asserted incompleteness even when the product legitimately reached DONE.",
+  "prevention": "Check DONE against the score and separately remove approval in a controlled copy to prove rejection of incomplete work.",
+  "scope": "Reviewed threejs-code-gfx-converted grading and evidence readers, CLI paths, callers, sibling studio variants, unittest discovery and CI workflows. Counted 1 affected site in scripts/test_done_contract.py. Offline synthetic inputs only.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "scripts/test_done_contract.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_done_contract.py",
+    "command": "python -IB scripts/test_done_contract.py",
+    "failure": "An isolated, valid delivered synthetic product failed the old live action assertion.",
+    "success": "The four smoke tests pass with an isolated synthetic completed product and also with an incomplete product. Exit 0 in isolated projection.",
+    "mutation": "Removed DONE from the permitted live actions. The synthetic completed product failed the original assertion. completed FAILED (failures=1). Restored the edited expression after each mutation and reran successfully.",
+    "sha256": "25718df544124c1fb314cdf3cc537471b127e67657c2e2b1e62787a04726b8e8"
+  }
+}

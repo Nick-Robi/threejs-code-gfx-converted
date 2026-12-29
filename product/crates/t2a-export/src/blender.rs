@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use t2a_types::{BlenderAuditReport, EngineTarget, T2aError, T2aResult};
 
+use crate::gltfpack_exec::find_in_path;
 pub use crate::blender_plan::{
     plan_export_partitions, ExportPartitionPlan, GltfpackPartitionJob,
 };
@@ -98,19 +99,6 @@ impl BlenderAuditRequest {
             strict: false,
         }
     }
-}
-
-fn find_in_path(exe_names: &[&str]) -> Option<PathBuf> {
-    let path_var = env::var_os("PATH")?;
-    for dir in env::split_paths(&path_var) {
-        for name in exe_names {
-            let cand = dir.join(name);
-            if cand.is_file() {
-                return Some(cand);
-            }
-        }
-    }
-    None
 }
 
 pub fn discover_blender(explicit: Option<&Path>) -> Option<PathBuf> {

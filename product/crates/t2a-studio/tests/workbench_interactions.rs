@@ -51,13 +51,17 @@ fn unsaved_edit_triggers_confirmation_prompt_and_new_script_template_analyzes() 
     let mut state = StudioState::new(Some("01-kitbash-turret"));
     assert!(!state.code_dirty);
     state.code_dirty = true;
-    state.request_load_fixture("02-organic-botanical-fern");
+    let target = t2a_ir::load_gold_fixture_source("02-procedural-relic").expect("load relic fixture");
+    state.request_load_fixture(&target.descriptor.id);
     assert!(state.confirm_prompt.is_some());
     assert_eq!(state.selected_fixture_id, "01-kitbash-turret");
 
     let action = state.confirm_prompt.take().unwrap().action;
     state.execute_pending_action(action);
-    assert_eq!(state.selected_fixture_id, "02-organic-botanical-fern");
+    assert_eq!(state.selected_fixture_id, "02-procedural-relic");
+    assert_eq!(state.entry_file, target.descriptor.file_name);
+    assert_eq!(state.source_code, target.source);
+    assert!(!state.source_code.is_empty());
     assert!(!state.code_dirty);
 
     for tmpl in ScriptTemplateKind::ALL {

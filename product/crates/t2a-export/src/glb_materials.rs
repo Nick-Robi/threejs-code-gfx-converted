@@ -48,17 +48,6 @@ fn ensure_default_sampler(root: &mut json::Root) -> json::Index<Sampler> {
     })
 }
 
-fn channel_is_srgb(kind: BakeChannelKind) -> bool {
-    matches!(
-        kind,
-        BakeChannelKind::BaseColor
-            | BakeChannelKind::Emissive
-            | BakeChannelKind::Sheen
-            | BakeChannelKind::Specular
-            | BakeChannelKind::Unlit
-    )
-}
-
 fn embed_png_texture(
     root: &mut json::Root,
     bin: &mut Vec<u8>,
@@ -183,7 +172,7 @@ pub fn append_materials(
                     &mut image_cache,
                     s_idx,
                     &label,
-                    channel_is_srgb(*kind),
+                    kind.uses_srgb_rgb(),
                     png_bytes,
                 );
                 channel_textures.insert(*kind, t_idx);

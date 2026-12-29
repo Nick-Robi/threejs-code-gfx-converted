@@ -1,0 +1,20 @@
+{
+  "root_cause": "Base geometry bounds ignored rendered vertices and the two projection formulas only fitted vertical extent.",
+  "prevention": "Use selected posed vertices and placements for bounds and fit the narrower diagnostic dimension while retaining macro crops.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for diagnostic framing. Count applies to capture_helpers.mjs, capture.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 3,
+  "fixed": 3,
+  "paths": [
+    "product/sandbox-js/src/capture_helpers.mjs",
+    "product/sandbox-js/src/capture.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_capture.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_capture.test.mjs",
+    "failure": "Original bounds spanned -0.5 to 205 instead of 19.5 to 25.5. Portrait framing clipped the horizontal radius.",
+    "success": "Posed points and explicit framing passed for the synthetic scene. Both camera kinds fit portrait, square and landscape cases.",
+    "mutation": "The prior geometry loop and original camera formulas in scratch failed both framing checks.",
+    "sha256": "b7c014131442e37c9b12230b26abbd0b91fc0a424b6df9ab476f1cdfbf8cf444"
+  }
+}

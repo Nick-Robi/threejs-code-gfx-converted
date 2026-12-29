@@ -1,0 +1,19 @@
+{
+  "root_cause": "The ray expression detector stopped at the first matching origin, commonly the declaration.",
+  "prevention": "Advance through every complete origin token before matching the ray expression.",
+  "scope": "Checked glsl_scan.rs and sibling implementations in t2a-ir, its public callers, embedded JavaScript and related Rust tests. The triggering decision has one implementation in this scope.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-ir/src/glsl_scan.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-ir/tests/audit_contracts.rs",
+    "command": "cargo test --offline -j 2 -p t2a-ir --test audit_contracts",
+    "failure": "The declaration hid the later ro + rd * t expression. Exit 101.",
+    "success": "Both supported origin spellings produce line 31 diagnostics and a longer identifier remains clear. Exit 0.",
+    "mutation": "Restoring a single origin check failed glsl_march_expressions_can_follow_origin_declarations with exit 101. Restoring the source passed all 10 contract tests.",
+    "sha256": "96b16d04d8c851c11b1ad9bb9a9e1297de8687f7b7bafb3bfbeb193377c81506"
+  }
+}

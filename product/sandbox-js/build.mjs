@@ -57,6 +57,21 @@ function createVendorGlobalPlugin() {
   };
 }
 
+export async function buildRuntime() {
+  const { outputFiles } = await esbuild.build({
+    entryPoints: [path.join(__dirname, "src/bridge.mjs")],
+    write: false,
+    bundle: true,
+    minify: true,
+    format: "esm",
+    platform: "browser",
+    target: ["es2022"],
+    legalComments: "none",
+    plugins: [createVendorGlobalPlugin()],
+  });
+  return outputFiles[0].text;
+}
+
 async function main() {
   await esbuild.build({
     entryPoints: [path.join(__dirname, "src/vendor.mjs")],
@@ -74,17 +89,7 @@ async function main() {
   const cleanedVendor = fs.readFileSync(vendorOut, "utf8").replace("addFlowCode(`\t// ${a}() \n`)", "addFlowCode(`\t// ${a}()\n`)");
   fs.writeFileSync(vendorOut, cleanedVendor, "utf8");
 
-  await esbuild.build({
-    entryPoints: [path.join(__dirname, "src/bridge.mjs")],
-    outfile: path.join(outDir, "runtime.min.js"),
-    bundle: true,
-    minify: true,
-    format: "esm",
-    platform: "browser",
-    target: ["es2022"],
-    legalComments: "none",
-    plugins: [createVendorGlobalPlugin()],
-  });
+  fs.writeFileSync(path.join(outDir, "runtime.min.js"), await buildRuntime());
 
   const basisSrcDir = path.join(__dirname, "node_modules/three/examples/jsm/libs/basis");
   const basisDstDir = path.join(outDir, "basis");
@@ -94,7 +99,4 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (import.meta.main) await main();

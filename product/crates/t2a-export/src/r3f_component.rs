@@ -31,6 +31,9 @@ pub fn sanitize_component_name(raw: &str) -> String {
     if out.is_empty() || out.chars().next().is_some_and(|c| c.is_ascii_digit()) {
         out.insert_str(0, "Asset");
     }
+    if matches!(out.as_str(), "React" | "THREE" | "ThreeElements" | "GLTF" | "Three2AssetViewRim") {
+        out.push_str("Asset");
+    }
     out
 }
 
@@ -110,16 +113,19 @@ fn build_loader_material_names(doc: &gltf::Gltf) -> Vec<String> {
         .collect()
 }
 
-fn format_prop_key(name: &str) -> String {
-    let valid = !name.is_empty()
+fn is_identifier(name: &str) -> bool {
+    !name.is_empty()
         && name
             .chars()
             .next()
             .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
         && name
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
-    if valid {
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+}
+
+fn format_prop_key(name: &str) -> String {
+    if is_identifier(name) {
         format!(".{name}")
     } else {
         format!("[{}]", serde_json::to_string(name).unwrap_or_else(|_| "\"\"".to_string()))
@@ -127,15 +133,7 @@ fn format_prop_key(name: &str) -> String {
 }
 
 fn format_ts_key(name: &str) -> String {
-    let valid = !name.is_empty()
-        && name
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
-    if valid {
+    if is_identifier(name) {
         name.to_string()
     } else {
         serde_json::to_string(name).unwrap_or_else(|_| "\"\"".to_string())
@@ -223,6 +221,7 @@ fn emit_node_jsx(
         return;
     }
 
+    let name_lit = serde_json::to_string(loader_key).unwrap_or_else(|_| "\"\"".to_string());
     let renderable_children: Vec<_> = node
         .children()
         .filter(|c| node_has_renderable(c, has_skinned))
@@ -238,20 +237,19 @@ fn emit_node_jsx(
             .unwrap_or("Material");
         let n_acc = format_prop_key(loader_key);
         let m_acc = format_prop_key(mat_name);
-        let name_lit = serde_json::to_string(loader_key).unwrap_or_else(|_| "\"\"".to_string());
         let tag = if node.skin().is_some() {
             format!(
-                "<skinnedMesh name={name_lit} geometry={{nodes{n_acc}.geometry}} material={{materials{m_acc}}} skeleton={{nodes{n_acc}.skeleton}} castShadow receiveShadow"
+                "<skinnedMesh name={{{name_lit}}} geometry={{nodes{n_acc}.geometry}} material={{materials{m_acc}}} skeleton={{nodes{n_acc}.skeleton}} castShadow receiveShadow"
             )
         } else {
             format!(
-                "<mesh name={name_lit} geometry={{nodes{n_acc}.geometry}} material={{materials{m_acc}}} castShadow receiveShadow"
+                "<mesh name={{{name_lit}}} geometry={{nodes{n_acc}.geometry}} material={{materials{m_acc}}} castShadow receiveShadow"
             )
         };
         if renderable_children.is_empty() {
             out.push_str(&format!("{pad}{tag}{trs} />\n"));
         } else {
-            out.push_str(&format!("{pad}<group name={name_lit}{trs}>\n"));
+            out.push_str(&format!("{pad}<group name={{{name_lit}}}{trs}>\n"));
             out.push_str(&format!("{pad}  {tag} />\n"));
             for ch in renderable_children {
                 emit_node_jsx(ch, indent + 2, has_skinned, loader_names, mat_names, out);
@@ -261,10 +259,7 @@ fn emit_node_jsx(
         return;
     }
 
-    out.push_str(&format!(
-        "{pad}<group name={}{trs}>\n",
-        serde_json::to_string(loader_key).unwrap_or_else(|_| "\"\"".to_string()),
-    ));
+    out.push_str(&format!("{pad}<group name={{{name_lit}}}{trs}>\n"));
     for ch in renderable_children {
         emit_node_jsx(ch, indent + 2, has_skinned, loader_names, mat_names, out);
     }

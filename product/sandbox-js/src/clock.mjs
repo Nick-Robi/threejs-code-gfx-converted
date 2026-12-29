@@ -64,33 +64,6 @@ export function readU16Joints(attr) {
   return out;
 }
 
-export function readF32Weights(attr) {
-  const out = new Float32Array(attr.count * 4);
-  for (let i = 0; i < attr.count; i += 1) {
-    let w0 = attr.getComponent(i, 0);
-    let w1 = attr.itemSize > 1 ? attr.getComponent(i, 1) : 0;
-    let w2 = attr.itemSize > 2 ? attr.getComponent(i, 2) : 0;
-    let w3 = attr.itemSize > 3 ? attr.getComponent(i, 3) : 0;
-    const sum = w0 + w1 + w2 + w3;
-    if (sum > 1e-6) {
-      w0 /= sum;
-      w1 /= sum;
-      w2 /= sum;
-      w3 /= sum;
-    } else {
-      w0 = 1;
-      w1 = 0;
-      w2 = 0;
-      w3 = 0;
-    }
-    out[i * 4] = w0;
-    out[i * 4 + 1] = w1;
-    out[i * 4 + 2] = w2;
-    out[i * 4 + 3] = w3;
-  }
-  return out;
-}
-
 export function extractIndices(geometry) {
   const pos = geometry.getAttribute("position");
   if (!pos) return new Uint32Array(0);

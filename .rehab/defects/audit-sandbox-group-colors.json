@@ -1,0 +1,19 @@
+{
+  "root_cause": "The first material controlled instance color multiplication for every material group.",
+  "prevention": "Apply instance color after splitting using each group?s original vertexColors flag.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for group colors. Count applies to scene_extract.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/scene_extract.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_extraction.test.mjs",
+    "failure": "With flags true and false both groups returned 0.125.",
+    "success": "Both orderings and both homogeneous cases passed without changing source flags.",
+    "mutation": "Restoring the pre-split multiply failed the mixed-color comparison.",
+    "sha256": "b01a9100d039cc47aa6439513bf6be3f6d514ae828efabf11faafc63328ffb3c"
+  }
+}

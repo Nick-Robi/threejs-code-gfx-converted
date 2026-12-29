@@ -1,0 +1,19 @@
+{
+  "root_cause": "The service launched a TypeScript entry point that does not exist in this Rust workspace.",
+  "prevention": "Build the native CLI into the Playwright runtime outside the checkout mount, bind serve inside the container and keep the host port on loopback.",
+  "scope": "Checked the Compose service and mounts, Cargo bin and include paths, ServeArgs flags, server health route and browser discovery.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "docker-compose.yml"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_audit_compose.py",
+    "command": "python -IB -m unittest discover -s scripts -p test_audit_compose.py",
+    "failure": "The service command started with npx tsx instead of the named Cargo binary.",
+    "success": "The parsed service and package contract passed. The Node health probe exited 0 on a mocked healthy response and 1 on HTTP failure or rejection.",
+    "mutation": "Restoring the former npx tsx launch command caused the executable assertion to fail with exit 1. Restoring the native service returned exit 0.",
+    "sha256": "d3e68f57c9901b7f5a4398b805d98ba2c52c2b6ea0bfe4c5b0b13417c090d929"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "root_cause": "One ENOENT catch covered source write, optimizer execution and output read.",
+  "prevention": "Limit fallback to a missing gltfpack executable and propagate missing input or output failures.",
+  "scope": "Reviewed corresponding authored sandbox checks and adjacent verification branches for optimizer fallback. Regression inputs are disposable and in-memory.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/tests/web_nedo_runtime.test.mjs",
+    "product/sandbox-js/tests/sandbox_webgpu_checks.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_webgpu_checks.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_webgpu_checks.test.mjs",
+    "failure": "The old catch turned missing source or output into a successful fallback.",
+    "success": "The stubbed missing executable selected fallback while missing input and output threw.",
+    "mutation": "In scratch the prior broad catch failed the missing input exception assertion.",
+    "sha256": "e57287b5f3ac7d5909f8eff71e3bc184ccb407fcf8de1808f8cef15a1a888dd8"
+  }
+}

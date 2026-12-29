@@ -1,0 +1,22 @@
+{
+  "root_cause": "Job store initialization and two list callers discarded errors, making history failures look empty.",
+  "prevention": "Send initialization errors and use one fallible refresh path for explicit and post-job queries. Distinguish offline, stale, failed and empty states.",
+  "scope": "Checked Studio callers and sibling Rust paths for backend, activity_bar, state, state_actions. Counts cover the affected production decisions. Synthetic state, isolated paths and offline handlers were used.",
+  "found": 3,
+  "fixed": 3,
+  "paths": [
+    "product/crates/t2a-studio/src/backend.rs",
+    "product/crates/t2a-studio/src/activity_bar.rs",
+    "product/crates/t2a-studio/src/state.rs",
+    "product/crates/t2a-studio/src/state_actions.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/audit_studio.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio",
+    "failure": "A file in place of the store directory produced no failure message. Exit 101.",
+    "success": "The invalid store reports its failure. A refresh clears or sets the error. An offline store stays offline and a fresh temporary store has no rows. Exit 0.",
+    "mutation": "Dropping the initialization error message failed history_initialization_failure_reaches_ui in isolated single-fault runs (101). Each restored control passed (0). The unmodified candidate passed all 29 regressions.",
+    "sha256": "3f0f34bb9489ac08bc8ff6370531412c2038a9ea08915a306b0cf0b64839aef0"
+  }
+}

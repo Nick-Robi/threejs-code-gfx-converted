@@ -148,12 +148,9 @@ export function classifyStudioNodes(nodes, overrides) {
   const coreBoundsList = [];
   for (const n of nodes) {
     const inheritedTag = resolveInheritedStudioTag(n, byId);
-    if (forceExclude.has(n.id) || inheritedTag === "studio") continue;
-    if (
-      deterministicExcludeReason(n, includeInvisible) === null &&
-      (forceInclude.has(n.id) || contributesCoreBounds(n)) &&
-      n.worldBounds
-    ) {
+    const included = forceInclude.has(n.id) || inheritedTag === "asset";
+    if (!included && (forceExclude.has(n.id) || inheritedTag === "studio")) continue;
+    if (n.worldBounds && (included || (deterministicExcludeReason(n, includeInvisible) === null && contributesCoreBounds(n)))) {
       coreBoundsList.push(n.worldBounds);
     }
   }

@@ -1,4 +1,6 @@
-use std::sync::Arc;
+mod offscreen;
+
+use std::sync::{Arc, Mutex};
 
 use t2a_types::{Box3Bounds, CharacterPhysicsIr, MaterialAlphaMode, SkeletonIr, T2aError, T2aResult};
 use wgpu::util::DeviceExt;
@@ -13,7 +15,28 @@ use crate::viewport_pipelines::{GpuMaterial, SceneUniform, ViewportPipelines};
 
 pub use crate::viewport_options::{LightingPreset, ShadingMode, ViewportRenderParams};
 
+struct BlendGeometry {
+    positions: Vec<glam::Vec3>,
+    center: glam::Vec3,
+}
+
+impl BlendGeometry {
+    fn new(vertices: &[MeshVertex]) -> Self {
+        let mut geometry = Self { positions: vec![glam::Vec3::ZERO; vertices.len()], center: glam::Vec3::ZERO };
+        geometry.update(vertices);
+        geometry
+    }
+
+    fn update(&mut self, vertices: &[MeshVertex]) {
+        for (position, vertex) in self.positions.iter_mut().zip(vertices) {
+            *position = vertex.position.into();
+        }
+        self.center = self.positions.iter().sum::<glam::Vec3>() / self.positions.len() as f32;
+    }
+}
+
 struct GpuPrimitive {
+    blend: Option<Mutex<BlendGeometry>>,
     hull: HullNormals,
     vertex_buf: wgpu::Buffer,
     vertex_count: u32,
@@ -78,11 +101,17 @@ impl ViewportRenderer {
 
     pub fn load_scene(&mut self, scene: &LoadedGlbScene) -> Box3Bounds {
         self.materials = scene.materials.iter().map(|m| self.pipes.upload_material(&self.device, &self.queue, m)).collect();
+        if self.materials.is_empty() && !scene.primitives.is_empty() {
+            self.materials.push(self.pipes.upload_material(&self.device, &self.queue, &Default::default()));
+        }
         self.primitives = scene
             .primitives
             .iter()
             .filter(|p| !p.vertices.is_empty() && !p.indices.is_empty())
-            .map(|p| GpuPrimitive {
+            .map(|p| (p, p.material_index.min(self.materials.len() - 1)))
+            .map(|(p, material_index)| GpuPrimitive {
+                blend: (self.materials[material_index].alpha_mode == MaterialAlphaMode::Blend)
+                    .then(|| Mutex::new(BlendGeometry::new(&p.vertices))),
                 hull: HullNormals::new(&self.device, &p.vertices),
                 vertex_buf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("t2a-vp-vbuf"),
@@ -96,7 +125,7 @@ impl ViewportRenderer {
                     usage: wgpu::BufferUsages::INDEX,
                 }),
                 index_count: p.indices.len() as u32,
-                material_index: p.material_index.min(self.materials.len().saturating_sub(1)),
+                material_index,
             })
             .collect();
         self.rest_pose = scene.materials.first().and_then(|m| m.scene_pose.clone()).unwrap_or_default();
@@ -116,6 +145,9 @@ impl ViewportRenderer {
         let Some(prim) = self.primitives.get(prim_index) else { return; };
         let count = vertices.len().min(prim.vertex_count as usize);
         if count > 0 {
+            if let Some(blend) = &prim.blend {
+                blend.lock().expect("blend geometry").update(&vertices[..count]);
+            }
             prim.hull.update(&self.queue, &vertices[..count]);
             self.queue.write_buffer(&prim.vertex_buf, 0, bytemuck::cast_slice(&vertices[..count]));
         }
@@ -287,13 +319,19 @@ impl ViewportRenderer {
             pass.draw(0..6, 0..1);
         }
 
-        for prim in &self.primitives {
+        let mut blended: Vec<_> = self.primitives.iter().filter_map(|prim| {
+            let center = prim.blend.as_ref()?.lock().expect("blend geometry").center;
+            Some(((eye - center).dot(view_direction), prim))
+        }).collect();
+        blended.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, prim) in blended {
             let mat = &self.materials[prim.material_index];
-            if mat.alpha_mode != MaterialAlphaMode::Blend { continue; }
             let pipe = if params.shading_mode == ShadingMode::Wireframe {
                 self.pipes.wireframe_pipe.as_ref().unwrap_or(&self.pipes.blend_pipe)
-            } else {
+            } else if mat.double_sided {
                 &self.pipes.blend_pipe
+            } else {
+                &self.pipes.single_sided_blend_pipe
             };
             self.draw_primitive(&mut pass, prim, pipe, &mat.bind_group);
         }
@@ -311,53 +349,6 @@ impl ViewportRenderer {
                 }
             }
         }
-    }
-
-    pub fn render_offscreen_rgba8(
-        &mut self,
-        ctx: &GpuContext,
-        width: u32,
-        height: u32,
-        camera: &OrbitCamera,
-        params: &ViewportRenderParams,
-    ) -> T2aResult<Vec<u8>> {
-        if width == 0 || height == 0 {
-            return Err(T2aError::Gpu("viewport dimensions must be non-zero".to_string()));
-        }
-        let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
-        let color_tex = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("t2a-vp-offscreen-color"), size, mip_level_count: 1, sample_count: 1,
-            dimension: wgpu::TextureDimension::D2, format: self.color_format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[],
-        });
-        let color_view = color_tex.create_view(&wgpu::TextureViewDescriptor::default());
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let unpadded_bpr = width * 4;
-        let padded_bpr = unpadded_bpr.div_ceil(align) * align;
-        let staging_size = (padded_bpr as u64) * (height as u64);
-        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("t2a-vp-offscreen-read"), size: staging_size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false,
-        });
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("t2a-vp-offscreen-enc") });
-        self.render_to_view(&mut encoder, &color_view, width, height, camera, params);
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: &color_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded_bpr), rows_per_image: Some(height) },
-            },
-            size,
-        );
-        self.queue.submit(std::iter::once(encoder.finish()));
-
-        let padded = ctx.read_buffer_bytes(&staging, staging_size)?;
-        let mut rgba = vec![0u8; (unpadded_bpr as usize) * (height as usize)];
-        for y in 0..(height as usize) {
-            let (src, dst) = (y * (padded_bpr as usize), y * (unpadded_bpr as usize));
-            rgba[dst..dst + (unpadded_bpr as usize)].copy_from_slice(&padded[src..src + (unpadded_bpr as usize)]);
-        }
-        Ok(rgba)
     }
 }
 

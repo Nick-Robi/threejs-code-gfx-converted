@@ -1,0 +1,19 @@
+{
+  "root_cause": "The manifest always advertised recipe.json even when the optional recipe write was disabled.",
+  "prevention": "Keep the existing string field, using an empty path for a disabled recipe and recipe.json when emitted.",
+  "scope": "Checked runtime finalization, packager, transfer schema and Studio recipe fallback. One hardcoded path.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/pipeline_export.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/src/audit_outputs.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib audit_",
+    "failure": "Restoring the literal recipe.json path failed optional_recipe_path for disabled output.",
+    "success": "Enabled and disabled manifests round-trip through the current type and their recipe paths agree with ZIP and disk contents.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring the literal recipe.json path failed optional_recipe_path for disabled output. After reversal, Enabled and disabled manifests round-trip through the current type and their recipe paths agree with ZIP and disk contents.",
+    "sha256": "ec0a5ccadcb901c5f1dba1e8afdf77830e56c31e6f61244607bf49df937c859f"
+  }
+}

@@ -129,6 +129,17 @@ impl FlagshipSpec {
             "character building vehicle prop material",
             false,
         )?;
+        let category = match self.preset.as_str() {
+            "anime_vanguard" | "anime_shrine_maiden" | "realistic_atelier" => Some("character"),
+            _ => SUBJECTS.iter()
+                .find(|(_, preset, _)| *preset == self.preset)
+                .map(|(category, _, _)| *category),
+        };
+        if let Some(expected) = category {
+            if expected != self.category {
+                return Err(format!("Preset {} requires category {expected}", self.preset));
+            }
+        }
         choice(&self.art_style, "anime realistic stylized", false)?;
         choice(&self.build, BUILDS, false)?;
         for token in [&self.preset, &self.world_variant] {

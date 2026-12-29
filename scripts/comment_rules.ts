@@ -295,10 +295,10 @@ const WHY_HEDGE_RE =
   /\b(?:probably|presumably|seems?|seemed|appears?\s+to|hopefully|maybe|might|perhaps|possibly|likely|apparently|supposedly|I\s+think|we\s+think|I\s+believe|not\s+sure|unclear|should\s+(?:be\s+(?:fine|ok(?:ay)?|safe)|work))\b/i;
 
 const WHY_STANDARD_RE =
-  /(?:\bW3C\b|\bWHATWG\b|\bWCAG\b|\bWAI-ARIA\b|\bARIA\b|\bCWV\b|\bINP\b|\bLCP\b|\bCLS\b|\bApple\s+HIG\b|\bHIG\b|\bMaterial\s*3\b|\bMD3\b|\bAPNs\b|\bFCM\b|\bStoreKit\b|\bPlay\s+Billing\b|\bWebAuthn\b|\bPasskeys?\b|\bCSP\b|\bCORS\b|\bHSTS\b|\bOAuth\s?\d?(?:\.\d)?\b|\bOIDC\b|\bPKCE\b|\bJWT\b|\bRFC[\s-]?\d+|\bIEEE[\s-]?\d+|\bISO(?:\/IEC)?[\s-]?\d+|\bECMA-?\d+|\bES20\d\d\b|\bCSS\b|\bHTML\b|\bUnicode\b|\bUTF-?(?:8|16|32)\b|\bASCII\b|\bBOM\b|\bsRGB\b|\bOKLCH\b|\bAPCA\b|\bBCP[\s-]?47\b|\bCLDR\b|\bICU\b|\bMF2\b|\bWebGL\s?2?\b|\bWebGPU\b|\bHTTP\/?\d?\b|\bTLS\b|\bJSON(?:\s+Schema)?\b|\bYAML\b|\bTOML\b|\bCSV\b|\bSQL(?:ite|Postgres)?\b|\bPOSIX\b|\bPEP\s?\d+|\bSemVer\b|\bglTF\b|\bGLB\b|\bKTX2?\b|\bWGSL\b|\bGLSL\b|\bSPDX\b|\bSLSA\b|\bC2PA\b|\bGDPR\b|\bePrivacy\b|\bCOPPA\b|\bCCPA\b|\bDSA\b|\bEAA\b|\bADA\b|\bPCI-?DSS\b|\bSOC\s?2\b|\bArt\.\s?\d+|\bSHA-?(?:1|256|512)\b|\bgzip\b|\bzstd\b|\bbrotli\b|§\s?\d)/i;
+  /(?:\bW3C\b|\bWHATWG\b|\bWCAG\b|\bWAI-ARIA\b|\bARIA\b|\bCWV\b|\bINP\b|\bLCP\b|\bCLS\b|\bApple\s+HIG\b|\bHIG\b|\bMaterial\s*3\b|\bMD3\b|\bAPNs\b|\bFCM\b|\bStoreKit\b|\bPlay\s+Billing\b|\bWebAuthn\b|\bPasskeys?\b|\bCSP\b|\bCORS\b|\bHSTS\b|\bOAuth\s?\d?(?:\.\d)?\b|\bOIDC\b|\bPKCE\b|\bJWT\b|\bRFC[\s-]?\d+|\bIEEE[\s-]?\d+|\bISO(?:\/IEC)?[\s-]?\d+|\bECMA-?\d+|\bES20\d\d\b|\bCSS\b|\bHTML\b|\bUnicode\b|\bUTF-?(?:8|16|32)\b|\bASCII\b|\bBOM\b|\bsRGB\b|\bOKLCH\b|\bAPCA\b|\bBCP[\s-]?47\b|\bCLDR\b|\bICU\b|\bMF2\b|\bWebGL\s?2?\b|\bWebGPU\b|\bHTTP\/?\d?\b|\bTLS\b|\bJSON(?:\s+Schema)?\b|\bYAML\b|\bTOML\b|\bCSV\b|\bSQL(?:ite|Postgres)?\b|\bPOSIX\b|\bPEP\s?\d+|\bSemVer\b|\bglTF\b|\b(?:MikkTSpace|Khronos\s+PBR\s+Neutral|OpenGL\s+\+Y|DirectX\s+-Y|SurfaceAppearance)\b|\bGLB\b|\bKTX2?\b|\bWGSL\b|\bGLSL\b|\bSPDX\b|\bSLSA\b|\bC2PA\b|\bGDPR\b|\bePrivacy\b|\bCOPPA\b|\bCCPA\b|\bDSA\b|\bEAA\b|\bADA\b|\bPCI-?DSS\b|\bSOC\s?2\b|\bArt\.\s?\d+|\bSHA-?(?:1|256|512)\b|\bgzip\b|\bzstd\b|\bbrotli\b|§\s?\d)/i;
 
 const WHY_PLATFORM_RE =
-  /(?:\bSafari\b|\bWebKit\b|\bChrom(?:e|ium)\b|\bFirefox\b|\bGecko\b|\bEdge\b|\biOS\b|\biPadOS\b|\bmacOS\b|\bwatchOS\b|\bvisionOS\b|\bAndroid\b|\bWear\s?OS\b|\bWindows\b|\bLinux\b|\bPOSIX\b|\bSwiftUI\b|\bUIKit\b|\bJetpack\s+Compose\b|\bFlutter\b|\bReact\s+Native\b|\bExpo\b|\bNext\.js\b|\bVite\b|\bNode(?:\.js)?\b|\bCPython\b|\bPython\b|\bCloudflare\b|\bWorkers\b|\bElectron\b|\bTauri\b|\bCapacitor\b|\bPWA\b|\bMetal\b|\bWebGL\s?2?\b|\bWebGPU\b|\bWASM\b|\bWebAssembly\b|\biPhone\b|\biPad\b|\bPixel\b|\bGalaxy\b|\bProMotion\b|\bDynamic\s+Island\b|\bSafe\s+Area\b|\bApple\b|\bARM64\b|\bx86(?:-64)?\b|\bXcode\b|\bGradle\b|\bPowerShell\b|\bBash\b)/i;
+  /(?:\bSafari\b|\bWebKit\b|\bChrom(?:e|ium)\b|\bFirefox\b|\bGecko\b|\bEdge\b|\biOS\b|\biPadOS\b|\bmacOS\b|\bwatchOS\b|\bvisionOS\b|\bAndroid\b|\bWear\s?OS\b|\bWindows\b|\bLinux\b|\bPOSIX\b|\bSwiftUI\b|\bUIKit\b|\bJetpack\s+Compose\b|\bFlutter\b|\bReact\s+Native\b|\bExpo\b|\bNext\.js\b|\bVite\b|\bNode(?:\.js)?\b|\bCPython\b|\bPython\b|\bCloudflare\b|\bWorkers\b|\bElectron\b|\bTauri\b|\bCapacitor\b|\bPWA\b|\bMetal\b|\bWebGL\s?2?\b|\bWebGPU\b|\b(?:RTX\s+5080|Blender\s+5\.2|UE5|Unity\s+6|Godot\s+4|Roblox)\b|\bWASM\b|\bWebAssembly\b|\biPhone\b|\biPad\b|\bPixel\b|\bGalaxy\b|\bProMotion\b|\bDynamic\s+Island\b|\bSafe\s+Area\b|\bApple\b|\bARM64\b|\bx86(?:-64)?\b|\bXcode\b|\bGradle\b|\bPowerShell\b|\bBash\b)/i;
 
 const WHY_PERF_MEASURE_RE =
   /\d[\d.,]*\s?(?:ns|µs|us|ms|s|sec|fps|Hz|[KMG]i?B|B|bytes|%|x|×|allocs?|allocations|draw\s?calls|frames|cycles|dp|pt|px)(?![A-Za-z])/i;
@@ -420,12 +420,6 @@ function isPyPrefixChar(ch: string): boolean {
 
 function pyStringPrefixLen(source: string, idx: number): number {
   const n = source.length;
-  if (idx >= n) {
-    return 0;
-  }
-  if (source[idx] === '"' || source[idx] === "'") {
-    return 0;
-  }
   if (idx > 0 && /[A-Za-z0-9_]/.test(source[idx - 1])) {
     return 0;
   }
@@ -655,38 +649,16 @@ function scanCLike(source: string, family: CLikeFamily): CommentToken[] {
   };
 
   const scanCSharpInterpolatedSegment = (mode: CSharpInterpMode): boolean => {
-    if (mode.kind === "regular") {
+    if (mode.kind !== "raw") {
       while (i < n) {
-        if (source[i] === "\\") {
+        const escaped = mode.kind === "regular"
+          ? source[i] === "\\"
+          : source[i] === '"' && source[i + 1] === '"';
+        if (escaped) {
           advance(2);
         } else if (source[i] === '"') {
           advance(1);
           return false;
-        } else if (source[i] === "{") {
-          if (source[i + 1] === "{") {
-            advance(2);
-          } else {
-            advance(1);
-            mode.braceDepth = 1;
-            return true;
-          }
-        } else if (source[i] === "}" && source[i + 1] === "}") {
-          advance(2);
-        } else {
-          advance(1);
-        }
-      }
-      return false;
-    }
-    if (mode.kind === "verbatim") {
-      while (i < n) {
-        if (source[i] === '"') {
-          if (source[i + 1] === '"') {
-            advance(2);
-          } else {
-            advance(1);
-            return false;
-          }
         } else if (source[i] === "{") {
           if (source[i + 1] === "{") {
             advance(2);
@@ -723,6 +695,16 @@ function scanCLike(source: string, family: CLikeFamily): CommentToken[] {
       }
     }
     return false;
+  };
+
+  const enterCSharpInterpolation = (mode: CSharpInterpMode): void => {
+    const inExpression = scanCSharpInterpolatedSegment(mode);
+    if (inExpression) {
+      csInterpStack.push(mode);
+    }
+    regexAllowed = inExpression;
+    expectBlockBrace = false;
+    lastWord = "";
   };
 
   const scanTemplateSegment = (): void => {
@@ -794,16 +776,7 @@ function scanCLike(source: string, family: CLikeFamily): CommentToken[] {
             dollarCount: csRaw.dollarCount,
             braceDepth: 0,
           };
-          if (scanCSharpInterpolatedSegment(mode)) {
-            csInterpStack.push(mode);
-            regexAllowed = true;
-            expectBlockBrace = false;
-            lastWord = "";
-          } else {
-            regexAllowed = false;
-            expectBlockBrace = false;
-            lastWord = "";
-          }
+          enterCSharpInterpolation(mode);
         }
         continue;
       }
@@ -828,32 +801,14 @@ function scanCLike(source: string, family: CLikeFamily): CommentToken[] {
           lastWord = "";
         } else {
           const mode: CSharpInterpMode = { kind: "verbatim", braceDepth: 0 };
-          if (scanCSharpInterpolatedSegment(mode)) {
-            csInterpStack.push(mode);
-            regexAllowed = true;
-            expectBlockBrace = false;
-            lastWord = "";
-          } else {
-            regexAllowed = false;
-            expectBlockBrace = false;
-            lastWord = "";
-          }
+          enterCSharpInterpolation(mode);
         }
         continue;
       }
       if (ch === "$" && next === '"') {
         advance(2);
         const mode: CSharpInterpMode = { kind: "regular", braceDepth: 0 };
-        if (scanCSharpInterpolatedSegment(mode)) {
-          csInterpStack.push(mode);
-          regexAllowed = true;
-          expectBlockBrace = false;
-          lastWord = "";
-        } else {
-          regexAllowed = false;
-          expectBlockBrace = false;
-          lastWord = "";
-        }
+        enterCSharpInterpolation(mode);
         continue;
       }
       if (csInterpStack.length > 0 && ch === "{") {

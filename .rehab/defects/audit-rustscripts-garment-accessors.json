@@ -1,0 +1,19 @@
+{
+  "root_cause": "The strided reader treated unsupported accessors as raw arrays and welded all buffer points before checking triangle references.",
+  "prevention": "Validate accessor encoding, buffer range and indices, reject sparse and normalized data and weld only referenced positions.",
+  "scope": "Traced the garment extractor, packed inputs, self-test, optional unittest and all script call sites.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "scripts/colab_nedo_and_turnaround_sweep.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_audit_rustscripts.py",
+    "command": "python -IB -m unittest discover -s scripts -p test_audit_rustscripts.py -v",
+    "failure": "An unused fourth point at height 10 stole the pin from triangle vertex 2.",
+    "success": "Six synthetic tests passed, including full camera and valid triangle controls.",
+    "mutation": "Using every position instead of unique referenced indices restored the fourth particle and misplaced pin. Each mutation exited 1, each restoration exited 0.",
+    "sha256": "d3f3f2eecee4f84c8485d158dd9e22d084b78f7151c484e93d993c0bb2149778"
+  }
+}

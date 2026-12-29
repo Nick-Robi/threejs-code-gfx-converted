@@ -22,7 +22,7 @@ use crate::artifacts::{build_job_artifact_urls, LocalArtifactStore};
 use crate::pipeline::{run_conversion_pipeline, CancelToken, PipelineRunRequest};
 pub use crate::queue_types::{EnrichedJobRecord, JobEventSubscription, JobManagerConfig};
 use crate::queue_worker::{
-    emit_terminal_event, spawn_job_worker, TerminalEventSpec, WorkerJobInput, WorkerSpawnCtx,
+    commit_event, spawn_job_worker, terminal_event, WorkerJobInput, WorkerSpawnCtx,
 };
 use crate::store::{SqliteJobStore, StoredJobRow};
 
@@ -78,11 +78,13 @@ impl JobManager {
     }
 
     pub fn get_enriched_job(&self, job_id: &str) -> T2aResult<Option<EnrichedJobRecord>> {
-        let Some(row) = self.store.get_stored_row(job_id)? else {
+        let Some((row, events)) = self.store.snapshot(job_id)? else {
             return Ok(None);
         };
-        let events = self.store.get_events(job_id, None)?;
-        let artifact_files = self.artifacts.list_job_relative_files(job_id).unwrap_or_default();
+        let artifact_files = self
+            .artifacts
+            .list_job_relative_files(job_id)
+            .unwrap_or_default();
         let artifacts = match self.artifacts.job_dir(job_id) {
             Ok(dir) => build_job_artifact_urls(job_id, &dir, &artifact_files),
             Err(_) => JobArtifactUrls::default(),
@@ -107,11 +109,10 @@ impl JobManager {
             .lock()
             .ok()
             .and_then(|map| map.get(job_id).map(|entry| entry.tx.subscribe()));
-        let Some(job) = self.store.get_job(job_id)? else {
+        let Some((row, stored)) = self.store.snapshot(job_id)? else {
             return Ok(None);
         };
-        let stored = self.store.get_events(job_id, None)?;
-        let is_terminal = is_terminal_status(job.status);
+        let is_terminal = is_terminal_status(row.record.status);
         Ok(Some(JobEventSubscription {
             stored,
             live_rx: if is_terminal { None } else { rx },
@@ -174,38 +175,28 @@ impl JobManager {
             manifest: None,
             parity_report: None,
         };
-        self.store.upsert_job(&row)?;
-
-        self.store.insert_event(&JobEvent {
-            job_id: job_id.clone(),
-            seq: 1,
-            stage: JobStage::Queued,
-            status: JobStatus::Queued,
-            progress_pct: 0.0,
-            message: format!("Queued conversion for {entry_file}"),
-            timestamp_iso: now,
-            metrics: None,
-            artifact_uris: None,
-            error: None,
-        })?;
+        let mut guard = self
+            .active
+            .lock()
+            .map_err(|_| T2aError::Storage("active job lock poisoned".to_string()))?;
+        self.store.enqueue(
+            &row,
+            &JobEvent {
+                job_id: job_id.clone(),
+                seq: 1,
+                stage: JobStage::Queued,
+                status: JobStatus::Queued,
+                progress_pct: 0.0,
+                message: format!("Queued conversion for {entry_file}"),
+                timestamp_iso: now,
+                metrics: None,
+                artifact_uris: None,
+                error: None,
+            },
+        )?;
 
         let (tx, _rx) = broadcast::channel::<JobEvent>(256);
         let cancel = CancelToken::new();
-        {
-            let mut guard = self
-                .active
-                .lock()
-                .map_err(|_| T2aError::Storage("active job lock poisoned".to_string()))?;
-            guard.insert(
-                job_id.clone(),
-                ActiveJobEntry {
-                    cancel: cancel.clone(),
-                    tx: tx.clone(),
-                    abort_handle: None,
-                },
-            );
-        }
-
         let worker_ctx = WorkerSpawnCtx {
             store: Arc::clone(&self.store),
             artifacts: Arc::clone(&self.artifacts),
@@ -224,14 +215,17 @@ impl JobManager {
                 entry_file,
                 asset_name,
             },
-            cancel,
-            tx,
+            cancel.clone(),
+            tx.clone(),
         );
-        if let Ok(mut guard) = self.active.lock() {
-            if let Some(entry) = guard.get_mut(&job_id) {
-                entry.abort_handle = Some(abort_handle);
-            }
-        }
+        guard.insert(
+            job_id,
+            ActiveJobEntry {
+                cancel,
+                tx,
+                abort_handle: Some(abort_handle),
+            },
+        );
         Ok(record)
     }
 }
@@ -270,44 +264,29 @@ impl JobQueue for JobManager {
     }
 
     async fn cancel(&self, job_id: &str) -> T2aResult<bool> {
-        let Some(job) = self.store.get_job(job_id)? else {
-            return Ok(false);
-        };
-        if is_terminal_status(job.status) {
+        let mut active = self
+            .active
+            .lock()
+            .map_err(|_| T2aError::Storage("active job lock poisoned".to_string()))?;
+        let event = terminal_event(
+            job_id,
+            JobStatus::Cancelled,
+            "Job cancelled by user".into(),
+            None,
+        );
+        if !commit_event(
+            &self.store,
+            active.get(job_id).map(|entry| &entry.tx),
+            event,
+            None,
+        )? {
             return Ok(false);
         }
-        let active_tx = self.active.lock().ok().and_then(|mut guard| {
-            let entry = guard.get_mut(job_id)?;
+        if let Some(entry) = active.remove(job_id) {
             entry.cancel.cancel();
-            if let Some(h) = entry.abort_handle.take() {
-                h.abort();
+            if let Some(handle) = entry.abort_handle {
+                handle.abort();
             }
-            Some(entry.tx.clone())
-        });
-        let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-        emit_terminal_event(
-            &self.store,
-            active_tx.as_ref(),
-            job_id,
-            TerminalEventSpec {
-                stage: JobStage::Cancelled,
-                status: JobStatus::Cancelled,
-                progress_pct: job.progress_pct,
-                message: "Job cancelled by user".to_string(),
-                error: None,
-            },
-        );
-        let _ = self.store.patch_job(
-            job_id,
-            &JobRecordPatch {
-                status: Some(JobStatus::Cancelled),
-                stage: Some(JobStage::Cancelled),
-                completed_at_iso: Some(now),
-                ..JobRecordPatch::default()
-            },
-        );
-        if let Ok(mut guard) = self.active.lock() {
-            guard.remove(job_id);
         }
         Ok(true)
     }
@@ -368,3 +347,7 @@ impl BakerRunner for JobManager {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "audit_queue.rs"]
+mod audit_queue;

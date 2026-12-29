@@ -1,0 +1,19 @@
+{
+  "root_cause": "A pending entry was tied to a reply or timeout instead of the lifetime of its request.",
+  "prevention": "Drop a per-request registration guard on all exits. In-memory channel tests cover failed enqueue, cancellation and unrelated successful replies.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for pending requests. Count applies to cdp.rs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-sandbox/src/cdp.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-sandbox/src/cdp/audit_sandbox_tests.rs",
+    "command": "cargo test --offline -j 2 -p t2a-sandbox --lib --test sandbox_unit -- --skip loopback_server --skip ssrf --skip chromium",
+    "failure": "A canceled request left two senders instead of one. A closed queue retained its sender.",
+    "success": "Both pending-map tests passed again under cdp::audit_sandbox_tests, including an unrelated reply with value 7.",
+    "mutation": "Removing guard construction in the isolated copy reproduced both stale sender assertions.",
+    "sha256": "cf9c502f76dae650e7f15b89c7f71e06d5b29c602627f10a19ed51f45d2e4403"
+  }
+}

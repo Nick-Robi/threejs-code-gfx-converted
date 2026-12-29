@@ -22,6 +22,20 @@ use crate::cdp_frame::parse_cdp_frame;
 
 type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
 
+struct PendingRequest<'a> {
+    pending: &'a PendingMap,
+    id: u64,
+}
+
+impl Drop for PendingRequest<'_> {
+    fn drop(&mut self) {
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.id);
+    }
+}
+
 pub struct CdpClient {
     next_id: Arc<AtomicU64>,
     outbound_tx: mpsc::UnboundedSender<String>,
@@ -74,7 +88,10 @@ impl CdpClient {
                     _ => continue,
                 };
                 let Some(val) = parse_cdp_frame(text.as_str()) else {
-                    warn!(bytes = text.len(), "dropping unparseable CDP WebSocket frame");
+                    warn!(
+                        bytes = text.len(),
+                        "dropping unparseable CDP WebSocket frame"
+                    );
                     continue;
                 };
                 if let Some(id) = val.get("id").and_then(Value::as_u64) {
@@ -128,7 +145,9 @@ impl CdpClient {
         let target_id = created
             .get("targetId")
             .and_then(Value::as_str)
-            .ok_or_else(|| T2aError::Sandbox("Target.createTarget returned no targetId".to_string()))?
+            .ok_or_else(|| {
+                T2aError::Sandbox("Target.createTarget returned no targetId".to_string())
+            })?
             .to_string();
 
         let attached = client
@@ -150,17 +169,27 @@ impl CdpClient {
         client.target_id = target_id;
         client.session_id = session_id;
 
-        client.send_page("Page.enable", json!({}), Duration::from_secs(10)).await?;
-        client.send_page("Runtime.enable", json!({}), Duration::from_secs(10)).await?;
+        client
+            .send_page("Page.enable", json!({}), Duration::from_secs(10))
+            .await?;
+        client
+            .send_page("Runtime.enable", json!({}), Duration::from_secs(10))
+            .await?;
         client.set_fetch_intercept_all(true).await?;
 
         Ok(client)
     }
 
     pub async fn set_fetch_intercept_all(&self, intercept_all: bool) -> T2aResult<()> {
-        let _ = self.send_page("Fetch.disable", json!({}), Duration::from_secs(5)).await;
-        self.send_page("Fetch.enable", fetch_enable_params(intercept_all), Duration::from_secs(10))
-            .await?;
+        let _ = self
+            .send_page("Fetch.disable", json!({}), Duration::from_secs(5))
+            .await;
+        self.send_page(
+            "Fetch.enable",
+            fetch_enable_params(intercept_all),
+            Duration::from_secs(10),
+        )
+        .await?;
         Ok(())
     }
 
@@ -177,6 +206,10 @@ impl CdpClient {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(id, tx);
+        let _request = PendingRequest {
+            pending: &self.pending,
+            id,
+        };
 
         let mut payload = json!({
             "id": id,
@@ -196,16 +229,10 @@ impl CdpClient {
             Ok(Ok(Ok(val))) => Ok(val),
             Ok(Ok(Err(err))) => Err(T2aError::Sandbox(format!("CDP {method} failed: {err}"))),
             Ok(Err(_)) => Err(T2aError::Sandbox(format!("CDP {method} response dropped"))),
-            Err(_) => {
-                self.pending
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .remove(&id);
-                Err(T2aError::Sandbox(format!(
-                    "CDP {method} timed out after {}ms",
-                    wait_timeout.as_millis()
-                )))
-            }
+            Err(_) => Err(T2aError::Sandbox(format!(
+                "CDP {method} timed out after {}ms",
+                wait_timeout.as_millis()
+            ))),
         }
     }
 
@@ -271,10 +298,7 @@ impl CdpClient {
                 format_exception_details(details)
             )));
         }
-        let value = res
-            .pointer("/result/value")
-            .cloned()
-            .unwrap_or(Value::Null);
+        let value = res.pointer("/result/value").cloned().unwrap_or(Value::Null);
         serde_json::from_value(value)
             .map_err(|err| T2aError::Sandbox(format!("CDP JSON deserialize error: {err}")))
     }
@@ -351,3 +375,6 @@ impl Drop for CdpClient {
         self.writer_task.abort();
     }
 }
+
+#[cfg(test)]
+mod audit_sandbox_tests;

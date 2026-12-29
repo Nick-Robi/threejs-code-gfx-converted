@@ -1,0 +1,20 @@
+{
+  "root_cause": "Flagship publication and category changes removed preexisting output trees without evidence of file ownership.",
+  "prevention": "Merge staged files, preserve prior colliding QA frames and retire only unchanged manifest entries into a separate backup. Remove only empty parent directories.",
+  "scope": "Checked ConversionStage creation, Drop and publication, category change, package_run, physics packs, VRM and QA destinations. Two destructive groups.",
+  "found": 2,
+  "fixed": 2,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/conversion_stage.rs",
+    "product/crates/t2a-runtime/src/flagship_pipeline.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/src/audit_outputs.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib audit_",
+    "failure": "Restoring the original directory removal on the disposable synthetic physics tree failed merge_preserves_unowned_output on a lost custom settings file.",
+    "success": "Unlisted physics settings, an edited VRM and unrelated QA and render files survived. Stale generated entries moved aside and a replaced render retained its prior bytes.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring the original directory removal on the disposable synthetic physics tree failed merge_preserves_unowned_output on a lost custom settings file. After reversal, Unlisted physics settings, an edited VRM and unrelated QA and render files survived. Stale generated entries moved aside and a replaced render retained its prior bytes.",
+    "sha256": "ec0a5ccadcb901c5f1dba1e8afdf77830e56c31e6f61244607bf49df937c859f"
+  }
+}

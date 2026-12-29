@@ -1,0 +1,19 @@
+{
+  "root_cause": "Recursive extension traversal classified both color slots as scalar data.",
+  "prevention": "Mark standalone sheen and specular color textures as sRGB while retaining scalar and alpha handling.",
+  "scope": "Compared GLB extension generation, role detection, shared image merging and resize selection with the scalar and clearcoat normal paths.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-export/src/glb_image_roles.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_export.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "color_extensions_use_linear_light_and_linear_alpha failed. Reducing alternating black and white specular color yielded RGB 128.",
+    "success": "color_extensions_use_linear_light_and_linear_alpha passed. Both extension colors yield 188 and both alpha and scalar controls yield 128.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in color_extensions_use_linear_light_and_linear_alpha. Reducing alternating black and white specular color yielded RGB 128. Restoring the corrected source passed.",
+    "sha256": "0b9a43162377f37290cc1fa34b18c016bafeb525b69ad8c10259f54932772319"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "root_cause": "Particle positions, edge midpoints and centroids missed collisions elsewhere on a cloth triangle in both projection and measurement.",
+  "prevention": "Use a common closest-point calculation between the collider axis and the interior of each edge and face. Retain separate vertex handling, bounded corrections, pin masks and welded counts.",
+  "scope": "Searched the Rust solver for face_samples, centroid, signed distances and contact metrics. One step projection and one metrics path used fixed samples. Triangle layer checks have separate geometry.",
+  "found": 2,
+  "fixed": 2,
+  "paths": [
+    "product/crates/t2a-geom/src/nedo_solver.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-geom/tests/audit_geometry.rs",
+    "command": "cargo test --offline -j 2 -p t2a-geom --test audit_geometry",
+    "failure": "A sphere at x 0.5 crossing the triangle base was invisible to the pinned metric and left free particles motionless. Exit 101.",
+    "success": "Off-center edge and face crossings report 0.05 depth for pinned spheres and capsules. Free sphere contacts move and reduce depth. A clear neighbor stays clear. All 13 existing solver tests passed.",
+    "mutation": "Restoring fixed midpoint and centroid sampling failed both pinned measurement and free projection regressions with exit 101. Restoration passed all five tests.",
+    "sha256": "6eb60bd3757340ec5add7b7d7ee1bfc4f3655b0a1df7336f0a43f1b5801a7c16"
+  }
+}

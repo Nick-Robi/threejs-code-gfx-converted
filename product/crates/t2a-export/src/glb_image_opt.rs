@@ -188,6 +188,9 @@ pub fn optimize_glb_images_bytes_with_budget(
             let Some(bv) = bvs.get(bv_idx) else {
                 continue;
             };
+            if bv.get("buffer").and_then(Value::as_u64).unwrap_or(0) != 0 {
+                continue;
+            }
             let off = bv.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
             let len = bv.get("byteLength").and_then(Value::as_u64).unwrap_or(0) as usize;
             let Some(end) = off.checked_add(len).filter(|&e| e <= old_bin.len()) else {
@@ -271,13 +274,9 @@ pub fn optimize_glb_images_bytes_with_budget(
                 bv["byteLength"] = json!(new_png.len());
                 continue;
             }
-            let has_meshopt = bv
-                .get("extensions")
-                .and_then(|e| e.get("EXT_meshopt_compression"))
-                .is_some();
             let old_off = bv.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
             let old_len = bv.get("byteLength").and_then(Value::as_u64).unwrap_or(0) as usize;
-            if !has_meshopt {
+            if bv.get("buffer").and_then(Value::as_u64).unwrap_or(0) == 0 {
                 let end = old_off.checked_add(old_len).ok_or_else(|| {
                     T2aError::Export(format!("bufferView {bv_idx} offset overflow"))
                 })?;
@@ -290,10 +289,13 @@ pub fn optimize_glb_images_bytes_with_budget(
                 let off = push_padded_4(&mut new_bin, &old_bin[old_off..end]);
                 bv["byteOffset"] = json!(off);
             }
-            if let Some(m_ext) = bv
-                .get_mut("extensions")
-                .and_then(|e| e.get_mut("EXT_meshopt_compression"))
-            {
+            for key in ["EXT_meshopt_compression", "KHR_meshopt_compression"] {
+                let Some(m_ext) = bv.get_mut("extensions").and_then(|e| e.get_mut(key)) else {
+                    continue;
+                };
+                if m_ext.get("buffer").and_then(Value::as_u64).unwrap_or(0) != 0 {
+                    continue;
+                }
                 let m_off = m_ext.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
                 let m_len = m_ext.get("byteLength").and_then(Value::as_u64).unwrap_or(0) as usize;
                 let m_end = m_off.checked_add(m_len).ok_or_else(|| {

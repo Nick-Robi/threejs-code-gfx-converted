@@ -1,0 +1,19 @@
+{
+  "root_cause": "Structural checks ignored missing required humanoid mappings and returned valid for incomplete avatars.",
+  "prevention": "Report missing required names and set the verdict from the complete issue list after structural checks.",
+  "scope": "Checked the VRM writer, exact and normalized mappings, required bone list, validator, flagship verdict and existing VRM positive and malformed controls.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/vrm_writer.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/tests/audit_export.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-export --lib --test audit_export --test audit_physics --no-fail-fast -- --skip engine_scripts",
+    "failure": "incomplete_humanoid_is_inspectable_but_invalid failed. An empty humanoid mapping incorrectly returned valid.",
+    "success": "incomplete_humanoid_is_inspectable_but_invalid passed. A complete rig passes. Both an empty rig and a rig missing hips remain inspectable with valid false and named issues.",
+    "mutation": "In the isolated source copy, reinstating the old behavior reproduced the failure in incomplete_humanoid_is_inspectable_but_invalid. An empty humanoid mapping incorrectly returned valid. Restoring the corrected source passed.",
+    "sha256": "0b9a43162377f37290cc1fa34b18c016bafeb525b69ad8c10259f54932772319"
+  }
+}

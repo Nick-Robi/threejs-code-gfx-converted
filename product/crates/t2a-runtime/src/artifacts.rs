@@ -203,16 +203,19 @@ impl LocalArtifactStore {
     }
 }
 
-fn metadata_for_file(key: &str, path: &Path, content_type: Option<&str>) -> T2aResult<ArtifactMetadata> {
+fn write_time(path: &Path) -> T2aResult<String> {
+    let modified = fs::metadata(path)?.modified()?;
+    Ok(chrono::DateTime::<Utc>::from(modified).to_rfc3339_opts(SecondsFormat::Millis, true))
+}
+
+fn metadata_for_file(key: &str, path: &Path) -> T2aResult<ArtifactMetadata> {
     let bytes = fs::read(path)?;
     Ok(ArtifactMetadata {
         key: key.to_string(),
-        content_type: content_type
-            .unwrap_or_else(|| mime_type_for_path(path))
-            .to_string(),
+        content_type: mime_type_for_path(path).to_string(),
         size_bytes: bytes.len() as u64,
         sha256: sha256_hex(&bytes),
-        created_at_iso: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+        created_at_iso: write_time(path)?,
     })
 }
 
@@ -229,7 +232,7 @@ impl ArtifactStore for LocalArtifactStore {
             content_type: content_type.to_string(),
             size_bytes: data.len() as u64,
             sha256: sha256_hex(data),
-            created_at_iso: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+            created_at_iso: write_time(&path)?,
         })
     }
 
@@ -244,7 +247,7 @@ impl ArtifactStore for LocalArtifactStore {
             content_type: mime_type_for_path(&path).to_string(),
             size_bytes: data.len() as u64,
             sha256: sha256_hex(&data),
-            created_at_iso: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+            created_at_iso: write_time(&path)?,
         };
         Ok(Some(StoredArtifact { metadata, data }))
     }
@@ -254,7 +257,7 @@ impl ArtifactStore for LocalArtifactStore {
         if !path.is_file() {
             return Ok(None);
         }
-        Ok(Some(metadata_for_file(key, &path, None)?))
+        Ok(Some(metadata_for_file(key, &path)?))
     }
 
     async fn delete(&self, key: &str) -> T2aResult<bool> {
@@ -269,8 +272,11 @@ impl ArtifactStore for LocalArtifactStore {
     async fn list(&self, prefix: Option<&str>) -> T2aResult<Vec<ArtifactMetadata>> {
         let prefix_filter = match prefix {
             Some(p) if !p.trim().is_empty() => {
-                let segs = split_safe_rel_path(p.trim_end_matches('/'))?;
-                Some(segs.join("/"))
+                let mut prefix = split_safe_rel_path(p)?.join("/");
+                if p.trim_end().ends_with('/') {
+                    prefix.push('/');
+                }
+                Some(prefix)
             }
             _ => None,
         };
@@ -285,7 +291,7 @@ impl ArtifactStore for LocalArtifactStore {
             }
             let path = self.root_dir.join(&rel);
             if path.is_file() {
-                out.push(metadata_for_file(&rel, &path, None)?);
+                out.push(metadata_for_file(&rel, &path)?);
             }
         }
         Ok(out)

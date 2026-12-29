@@ -1,0 +1,21 @@
+{
+  "root_cause": "Progress, completion, failure and cancellation used separate unchecked writes, and failed sequence lookup could reuse a prior event number.",
+  "prevention": "Commit each transition and any outputs in one SQLite transaction and send only after commit. Propagate cancellation and worker errors, recording a failed job when possible.",
+  "scope": "Checked all worker and manager event paths, SQLite operations, job lookup and live subscriptions. Four split write paths. Initial job and event now share one transaction too.",
+  "found": 4,
+  "fixed": 4,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/queue.rs",
+    "product/crates/t2a-runtime/src/queue_worker.rs",
+    "product/crates/t2a-runtime/src/store.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/src/audit_queue.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib --test audit_runtime --test queue_cancel --no-fail-fast",
+    "failure": "Ignoring the job write failed cancel_write_rollback and completion_write_rollback because the injected UPDATE fault was reported as success.",
+    "success": "Injected update and insert failures leave no partial output or notifications. Retry commits one consistent terminal row and event.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Ignoring the job write failed cancel_write_rollback and completion_write_rollback because the injected UPDATE fault was reported as success. After reversal, Injected update and insert failures leave no partial output or notifications. Retry commits one consistent terminal row and event.",
+    "sha256": "ebf2825ebdb04e052490b24ded52ce91d0e45b4468e662047939c1bf2ee51b34"
+  }
+}

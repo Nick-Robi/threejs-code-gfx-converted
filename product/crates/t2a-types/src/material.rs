@@ -25,6 +25,16 @@ pub enum BakeChannelKind {
     Unlit,
 }
 
+impl BakeChannelKind {
+    pub const fn uses_srgb_rgb(self) -> bool {
+        match self {
+            Self::BaseColor | Self::Emissive | Self::Unlit | Self::Sheen | Self::Specular => true,
+            Self::Normal | Self::Orm | Self::Coverage | Self::Transmission | Self::Clearcoat
+            | Self::ClearcoatNormal | Self::Iridescence | Self::Anisotropy | Self::Ao => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum BakedTextureFormat {

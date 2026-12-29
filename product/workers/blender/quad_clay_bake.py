@@ -7,6 +7,11 @@ import sys
 import bpy
 import numpy as np
 
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
+from gltf_postprocess import checked_export, checked_operator, mesh_objects
+
 
 def _parse_cli(argv):
     tail = argv[argv.index("--") + 1 :] if "--" in argv else []
@@ -24,10 +29,10 @@ def _parse_cli(argv):
 
 def _import_asset(path):
     ext = os.path.splitext(path)[1].lower()
-    if ext in (".glb", ".gltf"): bpy.ops.import_scene.gltf(filepath=path, import_pack_images=True)
-    elif ext == ".fbx": bpy.ops.import_scene.fbx(filepath=path)
-    elif ext in (".usd", ".usda", ".usdc", ".usdz"): bpy.ops.wm.usd_import(filepath=path)
-    elif ext == ".obj": bpy.ops.wm.obj_import(filepath=path)
+    if ext in (".glb", ".gltf"): checked_operator(bpy.ops.import_scene.gltf, filepath=path, import_pack_images=True)
+    elif ext == ".fbx": checked_operator(bpy.ops.import_scene.fbx, filepath=path)
+    elif ext in (".usd", ".usda", ".usdc", ".usdz"): checked_operator(bpy.ops.wm.usd_import, filepath=path)
+    elif ext == ".obj": checked_operator(bpy.ops.wm.obj_import, filepath=path)
     else: raise ValueError(f"Unsupported input format for quad bake: {ext}")
 
 
@@ -62,14 +67,14 @@ def _build_joined_high(meshes):
         dup.matrix_world = ob.matrix_world.copy()
         bpy.context.collection.objects.link(dup)
         with bpy.context.temp_override(object=dup, active_object=dup, selected_objects=[dup]):
-            bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+            checked_operator(bpy.ops.object.transform_apply, location=False, rotation=True, scale=True)
         copies.append(dup)
     if len(copies) > 1:
         for ob in bpy.context.scene.objects:
             ob.select_set(ob in copies)
         bpy.context.view_layer.objects.active = copies[0]
         with bpy.context.temp_override(object=copies[0], active_object=copies[0], selected_objects=copies, selected_editable_objects=copies):
-            bpy.ops.object.join()
+            checked_operator(bpy.ops.object.join)
     high = copies[0]
     high.name = "HighClay"
     return high
@@ -86,7 +91,7 @@ def _remesh_to_quads(high, target_faces):
     ctx = dict(object=low, active_object=low, selected_objects=[low], selected_editable_objects=[low])
     faces = max(32, int(target_faces))
     with bpy.context.temp_override(**ctx):
-        bpy.ops.object.voxel_remesh()
+        checked_operator(bpy.ops.object.voxel_remesh)
         try:
             res = bpy.ops.object.quadriflow_remesh(mode="FACES", target_faces=faces, use_preserve_sharp=True, use_preserve_boundary=True, smooth_normals=True, seed=0)
         except RuntimeError:
@@ -208,7 +213,7 @@ def run(input_path, out_dir, target_faces=800, res=512, samples=16, margin_px=16
     os.makedirs(out_abs, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     _import_asset(in_abs)
-    src_meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    src_meshes = mesh_objects()
     if not src_meshes:
         raise ValueError("No mesh objects found for quad clay bake")
     high = _build_joined_high(src_meshes)
@@ -263,7 +268,7 @@ def run(input_path, out_dir, target_faces=800, res=512, samples=16, margin_px=16
         ob.select_set(ob == low)
     bpy.context.view_layer.objects.active = low
     glb_path = os.path.join(out_abs, "quad_clay.glb")
-    bpy.ops.export_scene.gltf(filepath=glb_path, use_selection=True, export_format="GLB", export_yup=True, export_apply=True)
+    checked_export(bpy.ops.export_scene.gltf, filepath=glb_path, use_selection=True, export_format="GLB", export_yup=True, export_apply=True)
     polys = low.data.polygons
     high.data.calc_loop_triangles()
     low.data.calc_loop_triangles()

@@ -120,7 +120,7 @@ fn consolidate(
     if submeshes.is_empty() {
         return Vec::new();
     }
-    let tri_cap = (max_tris_per_part as usize).clamp(1000, 19_500);
+    let tri_cap = (max_tris_per_part as usize).clamp(1, 19_500);
 
     #[derive(Clone, PartialEq, Eq, Hash)]
     struct GroupKey {

@@ -5,7 +5,7 @@ use t2a_runtime::{compose_turnaround_from_dir, run_flagship_pipeline, verify_glb
 use t2a_types::{EngineTarget, JobEnqueueRequest, T2aError, T2aResult, TextureResolution};
 use tokio::{io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader}, net::TcpStream};
 use crate::mcp_bridge::{BridgeCommandRequest, BridgeRole, PairRequest};
-use crate::mcp_protocol::{get_mcp_prompt, mcp_prompt_definitions, mcp_resource_definitions, mcp_tool_definitions, read_mcp_resource, JsonRpcRequest, JsonRpcResponse, McpToolCallResult, ERR_INVALID_PARAMS, ERR_INVALID_REQUEST, ERR_METHOD_NOT_FOUND, ERR_PARSE, JSONRPC_VERSION, MCP_PROTOCOL_VERSION, MCP_SERVER_NAME};
+use crate::mcp_protocol::{checked_seed, checked_targets, get_mcp_prompt, mcp_prompt_definitions, mcp_resource_definitions, mcp_tool_definitions, read_mcp_resource, JsonRpcRequest, JsonRpcResponse, McpToolCallResult, ERR_INVALID_PARAMS, ERR_INVALID_REQUEST, ERR_METHOD_NOT_FOUND, ERR_PARSE, JSONRPC_VERSION, MCP_PROTOCOL_VERSION, MCP_SERVER_NAME};
 use crate::server::{AppState, ServerConfig};
 
 pub async fn run_mcp_stdio(config: ServerConfig) -> T2aResult<()> {
@@ -129,7 +129,7 @@ fn customize_legacy(args: &Value) -> Result<Value, String> {
     if let Some(obj) = spec.as_object_mut() {
         for (k, sk) in [("build", "build"), ("primaryColor", "primary"), ("accentColor", "accent"), ("style", "style"), ("accessory", "accessory")] { if let Some(v) = args.get(k).and_then(Value::as_str) { obj.insert(sk.into(), json!(v)); } }
         if let Some(v) = args.get("heightM").and_then(Value::as_f64) { obj.insert("height".into(), json!(v)); }
-        if let Some(v) = args.get("seed").and_then(Value::as_u64) { obj.insert("seed".into(), json!(v)); }
+        if let Some(v) = checked_seed(args)? { obj.insert("seed".into(), json!(v)); }
     }
     lines[idx] = format!("const SPEC = {};", serde_json::to_string(&spec).map_err(|e| e.to_string())?);
     let revised = revise(&format!("{}\n", lines.join("\n")))?;
@@ -153,12 +153,16 @@ fn tool_customize_character(args: &Value) -> Result<Value, String> {
         ("hairColor", &mut spec.palette.hair), ("eyeColor", &mut spec.palette.eye), ("skinColor", &mut spec.palette.skin),
     ];
     for (k, dst) in overrides { if let Some(v) = args.get(k).and_then(Value::as_str) { *dst = v.into(); } }
-    if let Some(v) = args.get("heightM").and_then(Value::as_f64) { spec.height = (v as f32).clamp(1.45, 2.10); }
+    let height = args.get("heightM").and_then(Value::as_f64);
+    if let Some(v) = height { spec.height = v.clamp(1.45, 2.10) as f32; }
     if let Some(v) = args.get("headRatio").and_then(Value::as_f64) { spec.head_ratio = (v as f32).clamp(5.5, 8.0); }
     if let Some(v) = args.get("outlineWidth").and_then(Value::as_f64) { spec.shading.outline_width = (v as f32).clamp(0.0, 0.008); }
     if let Some(v) = args.get("animeFaceNormals").and_then(Value::as_f64) { spec.shading.anime_face_normals = (v as f32).clamp(0.0, 1.0); }
-    if let Some(v) = args.get("seed").and_then(Value::as_u64) { spec.seed = v as u32; }
-    let design = build_from_spec(&spec)?;
+    if let Some(v) = checked_seed(args)? { spec.seed = v; }
+    let mut design = build_from_spec(&spec)?;
+    if let Some(requested) = height.filter(|v| !(1.45..=2.10).contains(v)) {
+        design.summary.push_str(&format!(" Adjusted heightM from {requested} to {:.2} m for the flagship character.", spec.height));
+    }
     Ok(json!({ "engine": "flagship", "summary": design.summary, "spec": design.spec, "concept": design.concept, "model": design.model, "archetype": design.spec.preset, "category": design.spec.category, "artStyle": design.spec.art_style }))
 }
 fn orient_material_js(src: &str, orientation: &str) -> String {
@@ -172,7 +176,7 @@ fn tool_generate_material_3d(args: &Value) -> Result<Value, String> {
     if !matches!(preset, "mossy_cobblestone" | "forest_floor" | "cutaway_brick" | "scifi_hull" | "anime_plaid") { return Err(format!("unsupported material preset '{raw}'")); }
     let orientation = args.get("orientation").and_then(Value::as_str).unwrap_or("floor");
     if !matches!(orientation, "floor" | "wall" | "ceiling") { return Err(format!("unsupported orientation '{orientation}'; expected floor, wall, or ceiling")); }
-    let mut spec = FlagshipSpec { category: "material".into(), art_style: if preset == "anime_plaid" { "anime" } else { "stylized" }.into(), preset: preset.into(), seed: args.get("seed").and_then(Value::as_u64).unwrap_or(42) as u32, ..FlagshipSpec::default() };
+    let mut spec = FlagshipSpec { category: "material".into(), art_style: if preset == "anime_plaid" { "anime" } else { "stylized" }.into(), preset: preset.into(), seed: checked_seed(args)?.unwrap_or(42), ..FlagshipSpec::default() };
     for (k, dst) in [("primaryColor", &mut spec.palette.primary), ("secondaryColor", &mut spec.palette.secondary), ("accentColor", &mut spec.palette.accent)] { if let Some(v) = args.get(k).and_then(Value::as_str) { *dst = v.into(); } }
     let design = build_from_spec(&spec)?;
     let (concept, model) = (orient_material_js(&design.concept, orientation), orient_material_js(&design.model, orientation));
@@ -196,6 +200,18 @@ fn validate_turnaround_views_dir(views_dir: &Path) -> Result<Vec<String>, String
     if found.len() < 4 { return Err(format!("turnaround requires 4 cardinal PNG views (view_00.png..view_03.png) in {}, found {}", views_dir.display(), found.len())); }
     Ok(found)
 }
+fn is_rendered_frame(path: &str) -> bool {
+    let parts: Vec<_> = path.split('/').collect();
+    match parts.as_slice() {
+        ["qa-work", "ref" | "candidate", "lit" | "alpha" | "albedo" | "normal", file] => {
+            file.strip_prefix("view_").and_then(|v| v.strip_suffix(".png"))
+                .is_some_and(|n| n.len() == 2 && n.bytes().all(|b| b.is_ascii_digit()) && n < "14")
+        }
+        ["renders", "hero_three_quarter.png" | "macro_detail.png" | "macro_raking_normal.png"] => true,
+        _ => false,
+    }
+}
+
 async fn tool_render_turnaround(state: &Arc<AppState>, args: &Value) -> Result<Value, String> {
     let height_cm = args.get("heightCm").and_then(Value::as_f64).unwrap_or(168.0).clamp(50.0, 300.0);
     let head_ratio = args.get("headRatio").and_then(Value::as_f64).unwrap_or(6.55).clamp(2.0, 10.0);
@@ -203,8 +219,11 @@ async fn tool_render_turnaround(state: &Arc<AppState>, args: &Value) -> Result<V
     let landmarks: Vec<Value> = [("Crown", 1.0), ("Eyeline", 150.9 / 168.0), ("Chin", 142.3 / 168.0), ("Shoulder", 138.8 / 168.0), ("Waist", 110.8 / 168.0), ("Hips", 95.5 / 168.0), ("Knee", 56.7 / 168.0), ("Ankle", 12.3 / 168.0), ("Sole", 0.0)]
         .into_iter().map(|(l, f)| json!({ "label": l, "cm": (height_cm * f * 10.0).round() / 10.0 })).collect();
     let mut captured_views = Vec::<String>::new();
-    if let Some(job_id) = args.get("jobId").and_then(Value::as_str) {
-        if let Ok(Some(job)) = state.jobs.get_enriched_job(job_id) { captured_views = job.artifact_files; }
+    if let Some(value) = args.get("jobId") {
+        let job_id = value.as_str().filter(|s| !s.trim().is_empty()).ok_or("jobId must be a non-empty string")?;
+        let job = state.jobs.get_enriched_job(job_id).map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("job '{job_id}' not found"))?;
+        captured_views = job.artifact_files.into_iter().filter(|p| is_rendered_frame(p)).collect();
     } else if args.get("renderLive").and_then(Value::as_bool).unwrap_or(false) {
         let src = args.get("sourceCode").and_then(Value::as_str).ok_or("sourceCode required for renderLive")?;
         let dir = PathBuf::from(args.get("outputDir").and_then(Value::as_str).ok_or("outputDir required for renderLive")?);
@@ -246,10 +265,15 @@ async fn tool_run_nedo_cloth(args: &Value) -> Result<Value, String> {
     serde_json::to_value(outcome).map_err(|e| e.to_string())
 }
 async fn tool_translate_export(state: &Arc<AppState>, args: &Value) -> Result<Value, String> {
-    let parse_targets = || args.get("targets").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| serde_json::from_value::<EngineTarget>(v.clone()).ok()).collect::<Vec<_>>()).filter(|v| !v.is_empty());
-    if args.get("prompt").is_some() || args.get("spec").is_some() || (args.get("exportVrm").and_then(Value::as_bool).unwrap_or(false) && args.get("outDir").is_some()) {
+    let targets = checked_targets(args)?;
+    let design_requested = args.get("prompt").is_some() || args.get("spec").is_some();
+    let vrm_requested = args.get("exportVrm").and_then(Value::as_bool).unwrap_or(false);
+    if args.get("sourceCode").is_some() && (design_requested || vrm_requested) {
+        return Err("sourceCode cannot be combined with prompt, spec or exportVrm=true. Use a separate flagship export for VRM.".into());
+    }
+    if design_requested || (vrm_requested && args.get("outDir").is_some()) {
         let mut req = FlagshipRunRequest { spec: parse_spec_arg(args, None)?, ..FlagshipRunRequest::default() };
-        if let Some(t) = parse_targets() { req.targets = t; }
+        if let Some(t) = targets { req.targets = t; }
         if let Some(res) = args.get("textureResolution").and_then(Value::as_u64) { req.resolution = TextureResolution::clamp_from_u32(res as u32); }
         if let Some(cap) = args.get("captureRes").and_then(Value::as_u64) { req.capture_res = cap as u32; }
         for (k, dst) in [("detailed", &mut req.detailed), ("exportVrm", &mut req.export_vrm), ("exportPhysicsPacks", &mut req.export_physics_packs), ("exportRiggedGlb", &mut req.export_rigged_glb), ("runNedoDrape", &mut req.run_nedo_drape), ("renderTurnaround", &mut req.render_turnaround), ("bakeAo", &mut req.bake_ao), ("runParityQa", &mut req.run_parity_qa)] {
@@ -266,7 +290,7 @@ async fn tool_translate_export(state: &Arc<AppState>, args: &Value) -> Result<Va
     let entry_file = sanitize_entry_rel_path(args.get("entryFile").and_then(Value::as_str));
     let analysis = analyze_code_capabilities(source, &entry_file).map_err(|e| e.to_string())?;
     let mut options = build_recommended_options(&analysis);
-    if let Some(t) = parse_targets() { options.targets = t; }
+    if let Some(t) = targets { options.targets = t; }
     if let Some(res) = args.get("textureResolution").and_then(Value::as_u64) { options.resolution = TextureResolution::clamp_from_u32(res as u32); }
     if let Some(ao) = args.get("bakeAo").and_then(Value::as_bool) { options.bake_ao = ao; }
     if let Some(qa) = args.get("runParityQa").and_then(Value::as_bool) { options.run_parity_qa = qa; }
@@ -295,7 +319,9 @@ async fn tool_verify_quality(state: &Arc<AppState>, args: &Value) -> Result<Valu
         input_glb: PathBuf::from(args.get("inputGlb").and_then(Value::as_str).ok_or("jobId or inputGlb required")?),
         ref_dir: PathBuf::from(args.get("refDir").and_then(Value::as_str).ok_or("refDir required")?),
         out_dir: PathBuf::from(args.get("outDir").and_then(Value::as_str).ok_or("outDir required")?),
-        target: args.get("target").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or(EngineTarget::CanonicalGlb),
+        target: args.get("target").map(|v| serde_json::from_value(v.clone()))
+            .transpose().map_err(|e| format!("invalid verification target: {e}"))?
+            .unwrap_or(EngineTarget::CanonicalGlb),
         framing_json: None, capture_res: args.get("captureRes").and_then(Value::as_u64).map(|v| v as u32),
     };
     serde_json::to_value(verify_glb_against_reference(req).await.map_err(|e| e.to_string())?).map_err(|e| e.to_string())

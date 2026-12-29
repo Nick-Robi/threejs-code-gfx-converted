@@ -1,0 +1,19 @@
+{
+  "root_cause": "The put, get and shared head/list paths stamped metadata at observation time.",
+  "prevention": "Use the filesystem modification timestamp consistently across put and metadata reads.",
+  "scope": "Reviewed LocalArtifactStore and ArtifactStore callers. Three metadata constructors cover four operations.",
+  "found": 3,
+  "fixed": 3,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/artifacts.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/tests/audit_runtime.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib --test audit_runtime --test queue_cancel --no-fail-fast",
+    "failure": "Restoring Utc::now failed stable_artifact_time because delayed head advanced the timestamp.",
+    "success": "Delayed get, head, list and put agree on write time, and explicit put content type is retained.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring Utc::now failed stable_artifact_time because delayed head advanced the timestamp. After reversal, Delayed get, head, list and put agree on write time, and explicit put content type is retained.",
+    "sha256": "78c366cc8f4386bbb0a7fa8071be5f11060fc3c6d274e3bbb2eb794344d3ce65"
+  }
+}

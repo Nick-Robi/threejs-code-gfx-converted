@@ -57,15 +57,12 @@ pub fn jfa_step_schedule(width: u32, height: u32) -> Vec<i32> {
     let mut steps = Vec::new();
     while step >= 1 {
         steps.push(step as i32);
-        if step == 1 {
-            break;
-        }
         step >>= 1;
     }
     steps
 }
 
-fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::COMPUTE,
@@ -78,7 +75,7 @@ fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::COMPUTE,
@@ -119,6 +116,12 @@ fn make_jfa_uniform(device: &wgpu::Device, width: u32, height: u32, step_size: i
         }),
         usage: wgpu::BufferUsages::UNIFORM,
     })
+}
+
+fn stripe_height(width: u32, height: u32) -> u32 {
+    let groups_per_row = width.div_ceil(8).max(1);
+    let group_rows = (524_288 / 64 / groups_per_row).max(1);
+    (group_rows * 8).min(height)
 }
 
 fn dispatch_2d(
@@ -233,7 +236,7 @@ impl JfaDilator {
     ) -> T2aResult<()> {
         let (width, height) = dims;
         let (src, dst) = io;
-        let stripe_h = (524_288u32 / width.max(1)).max(64).min(height.max(1));
+        let stripe_h = stripe_height(width, height);
         let wg_x = width.div_ceil(8);
         let mut y_off = 0u32;
         while y_off < height {
@@ -382,4 +385,16 @@ impl JfaDilator {
             duration_ms: start.elapsed().as_secs_f64() * 1000.0,
         })
     }
+}
+
+#[test]
+fn audit_stripes_fit_budget_and_never_overlap() {
+    for (width, height) in [(512, 512), (17, 3), (16_384, 128), (3000, 1025), (3001, 1025)] {
+        let rows = stripe_height(width, height);
+        assert!(rows > 0 && rows <= height);
+        assert!(width.next_multiple_of(8) * rows.next_multiple_of(8) <= 524_288);
+        assert!(rows == height || rows.is_multiple_of(8));
+    }
+    assert_eq!(jfa_step_schedule(512, 64), [256, 128, 64, 32, 16, 8, 4, 2, 1]);
+    assert!(jfa_step_schedule(1, 1).is_empty());
 }

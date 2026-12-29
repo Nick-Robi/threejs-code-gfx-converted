@@ -1,0 +1,19 @@
+{
+  "root_cause": "A determinant-derived uniform scale distorted area estimates for anisotropically scaled geometry.",
+  "prevention": "Sum transformed triangle cross-product areas per material before choosing resolution tiers.",
+  "scope": "Inspected material_area_shares, texture planning and role thresholds for USDZ.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/workers/blender/usdz_textures.py"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "scripts/test_audit_blender.py",
+    "command": "python -IB -m unittest discover -s scripts -p test_audit_blender.py -v",
+    "failure": "An XY triangle scaled only along Z received 0.7053 share instead of 0.1.",
+    "success": "Synthetic operator, material, geometry and graph tests passed with no engine process.",
+    "mutation": "Reintroducing the determinant scale restored the inflated share. Isolated exit 1, exact restoration exit 0.",
+    "sha256": "5456237a6de05ba9579b00d5dd099567e8ce6820f0b1e875f08f4b76d814a009"
+  }
+}

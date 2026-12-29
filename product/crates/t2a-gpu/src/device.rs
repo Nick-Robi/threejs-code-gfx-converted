@@ -233,21 +233,9 @@ impl GpuContext {
             };
             match pollster::block_on(adapter.request_device(&desc)) {
                 Ok((device, queue)) => {
-                    let device = Arc::new(device);
-                    let queue = Arc::new(queue);
-                    let limits = device.limits();
-                    let features = device.features();
-                    let adapter_info = adapter_info_to_t2a(&raw_info, &limits);
-                    return Ok(Self {
-                        device,
-                        queue,
-                        adapter_info,
-                        wgpu_backend: raw_info.backend,
-                        adapter_name: raw_info.name,
-                        limits,
-                        features,
-                        failed_adapters: errors,
-                    });
+                    let mut ctx = Self::from_shared(Arc::new(device), Arc::new(queue), raw_info);
+                    ctx.failed_adapters = errors;
+                    return Ok(ctx);
                 }
                 Err(err) => {
                     let msg = format!("{} ({:?}): {err}", raw_info.name, raw_info.backend);

@@ -322,7 +322,15 @@ fn fallback_grid_pack(inputs: &[PackRectInput], atlas_w: u32, atlas_h: u32) -> P
         })
         .collect();
     let overlapping_pairs = count_overlapping_rects(&rects);
-    PackResult { rects, scale_px_per_unit: 1.0, fill_ratio: 0.5, effective_padding_px: 0, overlapping_pairs }
+    let area: f64 = rects
+        .iter()
+        .map(|r| f64::from(r.u_max - r.u_min) * f64::from(r.v_max - r.v_min))
+        .sum();
+    PackResult {
+        rects, scale_px_per_unit: 0.0,
+        fill_ratio: area.clamp(0.0, 1.0) as f32,
+        effective_padding_px: 0, overlapping_pairs,
+    }
 }
 
 pub fn pack_charts_skyline(inputs: &[PackRectInput], opts: &PackOptions) -> PackResult {

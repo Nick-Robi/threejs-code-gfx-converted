@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use egui::{
     Align2, Color32, ComboBox, CornerRadius, Margin, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
     Vec2,
@@ -344,19 +342,10 @@ pub fn show_3d_viewport_pane(ui: &mut Ui, state: &mut StudioState) {
         state.creator.anim_phase = (state.creator.anim_phase + ui.input(|i| i.stable_dt.min(0.06)) * 4.0) % std::f32::consts::TAU;
         ui.ctx().request_repaint();
     }
-    let cb = ViewportPaintCallback {
-        motion: character.then(|| state.creator.motion()),
-        physics: (character && state.render_params.show_physics_overlay).then(|| state.creator.physics_preview_ir.clone()),
-        hidden: state.creator.part_visibility.iter().filter(|(_, visible)| !**visible).map(|(name, _)| name.clone()).collect(),
-        viewport_size_points: [rect.width(), rect.height()],
-        camera: state.camera,
-        params: state.effective_render_params(),
-        scene: state.shared_scene.as_ref().map(Arc::clone),
-        scene_revision: state.scene_revision,
-        skeleton: state.filtered_skeleton.as_ref().map(Arc::clone),
-        skeleton_revision: state.skeleton_revision,
-    };
-    painter.add(egui_wgpu::Callback::new_paint_callback(rect, cb));
+    if state.shared_scene.is_some() {
+        let cb = ViewportPaintCallback::from_state(state, [rect.width(), rect.height()]);
+        painter.add(egui_wgpu::Callback::new_paint_callback(rect, cb));
+    }
     paint_viewport_overlays(ui, rect, state, p);
     painter.rect_stroke(
         rect,

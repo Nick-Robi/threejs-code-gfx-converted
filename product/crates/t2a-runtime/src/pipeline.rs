@@ -20,6 +20,8 @@ use t2a_types::{
 };
 use tokio::sync::broadcast;
 
+#[path = "conversion_stage.rs"]
+pub(crate) mod conversion_stage;
 #[path = "pipeline_motion.rs"]
 mod motion;
 use crate::pipeline_bake::{run_streaming_hybrid_bake, BakeStageContext, StreamingBakeOutput};
@@ -30,7 +32,7 @@ pub use crate::pipeline_types::{CancelToken, PipelineRunRequest, PipelineRunResu
 use crate::pipeline_types::{ensure_not_cancelled, EventEmitter};
 
 pub async fn run_conversion_pipeline(
-    req: PipelineRunRequest,
+    mut req: PipelineRunRequest,
     event_tx: Option<broadcast::Sender<JobEvent>>,
 ) -> T2aResult<PipelineRunResult> {
     let started = Instant::now();
@@ -52,11 +54,9 @@ pub async fn run_conversion_pipeline(
     let entry_file = sanitize_entry_rel_path(Some(&req.entry_file));
     let mut analysis = analyze_code_capabilities(&req.source_code, &entry_file)?;
     for (extra_rel, extra_src) in &req.extra_files {
-        if let Ok(extra_analysis) = analyze_code_capabilities(extra_src, extra_rel) {
-            if extra_analysis.features.has_web_gpu_tsl {
-                analysis.features.has_web_gpu_tsl = true;
-                analysis.renderer_mode = RendererMode::WebgpuTsl;
-            }
+        if analyze_code_capabilities(extra_src, extra_rel).is_ok_and(|a| a.features.has_web_gpu_tsl) {
+            analysis.features.has_web_gpu_tsl = true;
+            analysis.renderer_mode = RendererMode::WebgpuTsl;
         }
     }
     let asset_name = derive_asset_name_from_file(&entry_file, req.asset_name.as_deref());
@@ -72,6 +72,8 @@ pub async fn run_conversion_pipeline(
     })?;
     let asset_id = derive_asset_id(&recipe.recipe_hash, &asset_name);
     tokio::fs::create_dir_all(&req.output_dir).await?;
+    let stage = conversion_stage::ConversionStage::new(&req.output_dir)?;
+    let destination = std::mem::replace(&mut req.output_dir, stage.0.clone());
 
     ensure_not_cancelled(cancel, "sandbox")?;
     emitter.emit(
@@ -146,7 +148,7 @@ pub async fn run_conversion_pipeline(
         )));
     }
 
-    let export_out = {
+    let mut export_out = {
         let out_dir = req.output_dir.clone();
         let opts = req.options.clone();
         let submeshes = conditioned.submeshes;
@@ -255,28 +257,18 @@ pub async fn run_conversion_pipeline(
 
     let (manifest, zip_res) = {
         let out_dir = req.output_dir.clone();
-        let aid = asset_id.clone();
-        let aname = asset_name.clone();
         let rec = recipe.clone();
         let opts = req.options.clone();
         tokio::task::spawn_blocking(move || {
-            finalize_recipe_manifest_and_zip(&out_dir, &aid, &aname, &rec, &opts)
+            finalize_recipe_manifest_and_zip(&out_dir, &asset_id, &asset_name, &rec, &opts)
         })
         .await
         .map_err(|err| T2aError::Export(format!("packaging task panicked: {err}")))??
     };
 
     let duration_ms = started.elapsed().as_secs_f64() * 1000.0;
-    emitter.emit(
-        JobStage::Completed,
-        JobStatus::Completed,
-        100.0,
-        format!("Conversion completed in {:.1}s", duration_ms / 1000.0),
-    );
-
-    let mut export_out = export_out;
     export_out.warnings.extend(asset_ir.material_bake.user_warnings());
-    Ok(PipelineRunResult {
+    let mut result = PipelineRunResult {
         job_id: req.job_id,
         asset_ir,
         canonical_glb_path: export_out.canonical_glb_path,
@@ -293,7 +285,17 @@ pub async fn run_conversion_pipeline(
         browser_gpu,
         warnings: export_out.warnings,
         duration_ms,
-    })
+    };
+    ensure_not_cancelled(cancel, "publish")?;
+    stage.publish(&destination, &mut result, true)?;
+    emitter.emit(
+        JobStage::Completed,
+        JobStatus::Completed,
+        100.0,
+        format!("Conversion completed in {:.1}s", duration_ms / 1000.0),
+    );
+
+    Ok(result)
 }
 
 async fn run_sandbox_stages(

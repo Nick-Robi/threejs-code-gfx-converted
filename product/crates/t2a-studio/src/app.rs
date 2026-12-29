@@ -92,10 +92,6 @@ fn render_status_banner(ui: &mut Ui, state: &mut StudioState, p: &StudioPalette)
     }
 }
 
-fn trigger_tab_shortcut(state: &mut StudioState, tab: WorkbenchTab) {
-    state.active_tab = tab;
-}
-
 pub fn handle_global_shortcuts(
     ctx: &egui::Context,
     state: &mut StudioState,
@@ -183,11 +179,11 @@ pub fn handle_global_shortcuts(
             state.theme_grade = state.theme_grade.toggle();
             apply_studio_theme(ctx, state.theme_grade);
         }
-        Some("tab1") => trigger_tab_shortcut(state, WorkbenchTab::Viewport3D),
-        Some("tab2") => trigger_tab_shortcut(state, WorkbenchTab::SkeletonXRay),
-        Some("tab3") => trigger_tab_shortcut(state, WorkbenchTab::ParityDiff),
-        Some("tab4") => trigger_tab_shortcut(state, WorkbenchTab::UvAtlasPbr),
-        Some("tab5") => trigger_tab_shortcut(state, WorkbenchTab::OutputsRecipe),
+        Some("tab1") => state.active_tab = WorkbenchTab::Viewport3D,
+        Some("tab2") => state.active_tab = WorkbenchTab::SkeletonXRay,
+        Some("tab3") => state.active_tab = WorkbenchTab::ParityDiff,
+        Some("tab4") => state.active_tab = WorkbenchTab::UvAtlasPbr,
+        Some("tab5") => state.active_tab = WorkbenchTab::OutputsRecipe,
         Some("shortcuts") => state.show_shortcuts_modal = true,
         Some("bake") => {
             if !state.is_running_job {

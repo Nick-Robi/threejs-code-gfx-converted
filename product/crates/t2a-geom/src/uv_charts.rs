@@ -51,9 +51,6 @@ fn refine_and_project_chart(
     depth: u32,
     out: &mut Vec<ProjectedChart>,
 ) {
-    if tris.is_empty() {
-        return;
-    }
     let mut n_sum = GVec3::ZERO;
     for &f in &tris {
         n_sum += ctx.face_normals[f as usize] * ctx.face_areas[f as usize].max(MIN_TRIANGLE_AREA);

@@ -195,10 +195,23 @@ export function usesDirectFragColor(mat) {
   return false;
 }
 
+export function appendToShaderMain(src, code) {
+  const masked = src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, text => " ".repeat(text.length));
+  const main = /\bvoid\s+main\s*\(\s*(?:void\s*)?\)\s*\{/.exec(masked);
+  if (!main) throw new Error("Cannot locate GLSL main body for baking.");
+  const start = main.index + main[0].length;
+  let depth = 1;
+  for (let i = start; i < masked.length; i++) {
+    if (masked[i] === "{") depth++;
+    if (masked[i] !== "}" || --depth !== 0) continue;
+    if (/\breturn\b/.test(masked.slice(start, i))) throw new Error("Unsupported early return in GLSL main during baking.");
+    return src.slice(0, i) + "\n" + code + "\n" + src.slice(i);
+  }
+  throw new Error("Unclosed GLSL main body during baking.");
+}
+
 function appendUvGlPos(src, extraLines = "") {
-  const last = src.lastIndexOf("}");
-  if (last === -1) return src;
-  return src.slice(0, last) + `\n${extraLines}\n  gl_Position = vec4(aBakeUv * uT2aUvScaleBias.xy + uT2aUvScaleBias.zw, 0.0, 1.0);\n}` + src.slice(last + 1);
+  return appendToShaderMain(src, extraLines + "\n  gl_Position = vec4(aBakeUv * uT2aUvScaleBias.xy + uT2aUvScaleBias.zw, 0.0, 1.0);");
 }
 
 function insertAfterVersion(src, header) {
@@ -225,11 +238,10 @@ function patchCustomShaderMaterial(cloned, orig, scaleBiasUniform, viewProbeUnif
   const usesCamPos = !orig.isRawShaderMaterial && /\bcameraPosition\b/.test(fs + "\n" + vs);
   let extraVert = "";
   if (usesCamPos) {
-    const vOut = isGlsl3 ? "out vec3 vT2aBakeWorldPos;\nout vec3 vT2aBakeWorldNormal;\n" : "varying vec3 vT2aBakeWorldPos;\nvarying vec3 vT2aBakeWorldNormal;\n";
-    const fIn = isGlsl3 ? "in vec3 vT2aBakeWorldPos;\nin vec3 vT2aBakeWorldNormal;\n" : "varying vec3 vT2aBakeWorldPos;\nvarying vec3 vT2aBakeWorldNormal;\n";
+    const varyings = "varying vec3 vT2aBakeWorldPos;\nvarying vec3 vT2aBakeWorldNormal;\n";
     // WHY(invariant): `uT2aViewProbe` defaults to `viewProbeVector()`, a camera on the normal, so the base bake holds no rim.
-    vs = insertAfterVersion(vs, vOut + VIEW_PROBE_GLSL);
-    fs = insertAfterVersion(fs, fIn + VIEW_PROBE_GLSL);
+    vs = insertAfterVersion(vs, varyings + VIEW_PROBE_GLSL);
+    fs = insertAfterVersion(fs, varyings + VIEW_PROBE_GLSL);
     cloned.uniforms.uT2aViewProbe = viewProbeUniform;
     cloned.userData.t2aViewProbeSteerable = true;
     extraVert = `vT2aBakeWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;\nvT2aBakeWorldNormal = mat3(modelMatrix) * normal;`;
@@ -330,10 +342,7 @@ export function createPatchedBakeMaterial(orig, cat, useMrt, chanUniform, scaleB
         break;
       }
     }
-    if (!injected) {
-      const last = shader.fragmentShader.lastIndexOf("}");
-      if (last !== -1) shader.fragmentShader = shader.fragmentShader.slice(0, last) + `\n${body}\n}` + shader.fragmentShader.slice(last + 1);
-    }
+    if (!injected) shader.fragmentShader = appendToShaderMain(shader.fragmentShader, body);
   };
   mat.needsUpdate = true;
   return mat;

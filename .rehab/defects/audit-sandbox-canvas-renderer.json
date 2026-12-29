@@ -1,0 +1,19 @@
+{
+  "root_cause": "Canvas copied a renderer as plain options, losing methods or instantiating a second renderer.",
+  "prevention": "Recognize render-capable instances before constructing either backend. Check identity for class instances and factories.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for canvas renderer. Count applies to vendor.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/vendor.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_vendor.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_vendor.test.mjs",
+    "failure": "Canvas returned a defaults object instead of the supplied Renderer instance.",
+    "success": "Both renderer preferences preserved the exact instance and its prototype method.",
+    "mutation": "Reverting the identity branch in the isolated source failed the reference equality assertion.",
+    "sha256": "2a111f055a7ee8f321914a6d3613b7f745258bb5a78aba48a57d0b18456d516d"
+  }
+}

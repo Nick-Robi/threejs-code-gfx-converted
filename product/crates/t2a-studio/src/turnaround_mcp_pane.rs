@@ -14,6 +14,21 @@ use crate::{CreatorStudioState, StudioState};
 
 type Call = (Value, oneshot::Sender<Value>);
 
+#[derive(Clone)]
+struct DesignSnapshot { spec: FlagshipSpec, prompt: String }
+
+impl DesignSnapshot {
+    fn matches(&self, c: &CreatorStudioState) -> bool {
+        self.spec == c.spec && self.prompt == c.prompt
+    }
+
+    fn restore(self, c: &mut CreatorStudioState) {
+        c.spec = self.spec;
+        c.prompt = self.prompt;
+        c.colors.clear();
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Bridge {
     inbox: Option<mpsc::Receiver<Call>>,
@@ -21,7 +36,7 @@ pub(crate) struct Bridge {
     session: Option<String>,
     attempts: u8,
     used_nonces: HashSet<String>,
-    undo: Vec<(FlagshipSpec, FlagshipSpec)>,
+    undo: Vec<(DesignSnapshot, DesignSnapshot)>,
     error: Option<String>,
 }
 
@@ -188,17 +203,22 @@ fn dispatch(state: &mut StudioState, backend: &StudioBackend, req: &Value) -> Re
         return Err("Studio is busy or has no active creator design");
     }
     let c = &mut state.creator;
-    let before = c.spec.clone();
+    let before = DesignSnapshot { spec: c.spec.clone(), prompt: c.prompt.clone() };
     let payload = &args["payload"];
-    let next = match action {
+    let mut next = before.clone();
+    next.spec = match action {
         "undo" => {
             let (previous, expected) = c.bridge.undo.last().ok_or("Nothing to undo")?;
-            if *expected != before { return Err("Design changed locally"); }
-            previous.clone()
+            if !expected.matches(c) { return Err("Design changed locally"); }
+            next.prompt.clone_from(&previous.prompt);
+            previous.spec.clone()
         }
-        "generate" => interpret_flagship(payload["prompt"].as_str().ok_or("Missing prompt")?),
+        "generate" => {
+            next.prompt = payload["prompt"].as_str().ok_or("Missing prompt")?.to_owned();
+            interpret_flagship(&next.prompt)
+        }
         "set_lighting" | "set_wardrobe" | "set_palette" | "set_spec" => {
-            let mut spec = json!(before);
+            let mut spec = json!(before.spec);
             let target = match action {
                 "set_lighting" => &mut spec["shading"],
                 "set_wardrobe" => &mut spec["wardrobe"],
@@ -212,15 +232,13 @@ fn dispatch(state: &mut StudioState, backend: &StudioBackend, req: &Value) -> Re
         }
         _ => return Err("Unsupported action"),
     };
-    next.validate().map_err(|_| "Invalid design")?;
+    next.spec.validate().map_err(|_| "Invalid design")?;
     if action == "undo" { c.bridge.undo.pop(); }
     else {
         if c.bridge.undo.len() >= 32 { c.bridge.undo.remove(0); }
         c.bridge.undo.push((before, next.clone()));
     }
-    c.spec = next;
-    if action == "generate" { c.prompt = payload["prompt"].as_str().unwrap_or_default().into(); }
-    c.colors.clear();
+    next.restore(c);
     refresh(state, backend, true);
     Ok(json!({"ok":true,"spec":state.creator.spec}))
 }
@@ -300,7 +318,7 @@ pub fn show_bridge(ctx: &Context, state: &mut StudioState, backend: &StudioBacke
             ui.separator();
             ui.horizontal_wrapped(|ui| {
                 ui.strong("Command & undo log");
-                if c.bridge.undo.last().is_some_and(|(_, expected)| expected == &c.spec) {
+                if c.bridge.undo.last().is_some_and(|(_, expected)| expected.matches(c)) {
                     undo = ui.add_enabled(editable, egui::Button::new("Undo last edit")).clicked();
                 }
             });
@@ -315,11 +333,10 @@ pub fn show_bridge(ctx: &Context, state: &mut StudioState, backend: &StudioBacke
     });
     if modal.should_close() { c.mcp_open = false; }
     if undo {
-        if let Some((spec, _)) = c.bridge.undo.pop() {
-            (c.spec, _) = (spec, c.colors.clear());
-            c.audit("Local undo", "Restored design");
-            refresh(state, backend, true);
-        }
+        let Some((previous, _)) = c.bridge.undo.pop() else { return };
+        previous.restore(c);
+        c.audit("Local undo", "Restored design");
+        refresh(state, backend, true);
     }
 }
 
@@ -375,3 +392,7 @@ pub fn show_turnaround(ui: &mut Ui, state: &mut StudioState, backend: &StudioBac
         } else { ui.weak("Render a design or open a turnaround_sheet.png to inspect the calibrated views."); }
     });
 }
+
+#[cfg(test)]
+#[path = "audit_studio_bridge.rs"]
+mod audit_studio_bridge;

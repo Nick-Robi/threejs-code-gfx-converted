@@ -5,8 +5,12 @@ use wgpu::util::DeviceExt;
 use crate::glb_loader::{CpuTexture, LoadedMaterial, MeshVertex};
 use crate::skeleton_overlay::OverlayVertex;
 
-const PBR_WGSL: &str = concat!(include_str!("shaders/pbr_viewport.wgsl"), include_str!("shaders/viewport_lighting.wgsl"));
-const OVERLAY_WGSL: &str = include_str!("shaders/overlay.wgsl");
+const PBR_WGSL: &str = concat!(
+    include_str!("shaders/pbr_viewport.wgsl"),
+    include_str!("shaders/viewport_lighting.wgsl"),
+    include_str!("shaders/viewport_color.wgsl"),
+);
+const OVERLAY_WGSL: &str = concat!(include_str!("shaders/overlay.wgsl"), include_str!("shaders/viewport_color.wgsl"));
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -50,6 +54,7 @@ pub struct ViewportPipelines {
     pub outline_pipe: wgpu::RenderPipeline,
     pub double_sided_pipe: wgpu::RenderPipeline,
     pub blend_pipe: wgpu::RenderPipeline,
+    pub single_sided_blend_pipe: wgpu::RenderPipeline,
     pub wireframe_pipe: Option<wgpu::RenderPipeline>,
     pub grid_pipe: wgpu::RenderPipeline,
     pub xray_pipe: wgpu::RenderPipeline,
@@ -280,8 +285,8 @@ impl ViewportPipelines {
             depth_write: true,
             polygon_mode: wgpu::PolygonMode::Fill,
         });
-        let blend_pipe = make_pbr_pipeline(device, &pbr_layout, &pbr_mod, color_format, PbrPipeSpec {
-            cull_mode: None,
+        let blend_pipe = |cull_mode| make_pbr_pipeline(device, &pbr_layout, &pbr_mod, color_format, PbrPipeSpec {
+            cull_mode,
             blend: Some(wgpu::BlendState::ALPHA_BLENDING),
             depth_write: false,
             polygon_mode: wgpu::PolygonMode::Fill,
@@ -319,7 +324,8 @@ impl ViewportPipelines {
                 polygon_mode: wgpu::PolygonMode::Fill,
             }),
             double_sided_pipe,
-            blend_pipe,
+            blend_pipe: blend_pipe(None),
+            single_sided_blend_pipe: blend_pipe(Some(wgpu::Face::Back)),
             wireframe_pipe,
             grid_pipe: make_overlay_pipeline(device, &ov_layout, &ov_mod, color_format, false),
             xray_pipe: make_overlay_pipeline(device, &ov_layout, &ov_mod, color_format, true),

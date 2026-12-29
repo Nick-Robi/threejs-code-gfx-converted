@@ -1,0 +1,20 @@
+{
+  "root_cause": "Fixture selection changed document identity before loading and revert could overwrite a load warning.",
+  "prevention": "Commit document fields together only after loading and announce a revert only on success.",
+  "scope": "Checked Studio callers and sibling Rust paths for state_actions, state. Counts cover the affected production decisions. Synthetic state, isolated paths and offline handlers were used.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-studio/src/state_actions.rs",
+    "product/crates/t2a-studio/src/state.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-studio/src/audit_studio.rs",
+    "command": "cargo test --locked --offline -j 2 -p t2a-studio --lib audit_studio",
+    "failure": "Failed loading replaced the selected ID. Exit 101.",
+    "success": "Missing fixture and revert leave the tab, text, path, warning and unsaved prompt intact. Exit 0.",
+    "mutation": "Moving the identity assignment before the fallible load failed fixture_failure_preserves_document_and_warns_on_revert in isolated single-fault runs (101). Each restored control passed (0). The unmodified candidate passed all 29 regressions.",
+    "sha256": "3f0f34bb9489ac08bc8ff6370531412c2038a9ea08915a306b0cf0b64839aef0"
+  }
+}

@@ -283,6 +283,9 @@ fn execute_edit(g: &mut BridgeInner, action: String, payload: Value) -> Result<B
     }
     let before_state = g.studio_state.clone();
     apply_state_mutation(&mut g.studio_state, &action, &payload);
+    if let Some(session) = &g.session {
+        redact_session_fields(&mut g.studio_state, &session.session_id);
+    }
     let after_state = g.studio_state.clone();
     let seq = g.next_seq;
     g.next_seq += 1;
@@ -294,7 +297,6 @@ fn execute_edit(g: &mut BridgeInner, action: String, payload: Value) -> Result<B
 }
 
 fn apply_state_mutation(state: &mut Value, action: &str, payload: &Value) {
-    if !state.is_object() { *state = json!({}); }
     if let Some(obj) = state.as_object_mut() {
         obj.insert("lastAction".into(), Value::String(action.into()));
         if let Some(patch) = payload.as_object() {
@@ -305,11 +307,16 @@ fn apply_state_mutation(state: &mut Value, action: &str, payload: &Value) {
     }
 }
 
+fn redact_session_fields(state: &mut Value, sid: &str) {
+    if let Some(fields) = state.as_object_mut() {
+        fields.retain(|key, value| !key.contains(sid) && !value.to_string().contains(sid));
+    }
+}
+
 fn snapshot_status(g: &BridgeInner) -> BridgeStatusResponse {
     let mut studio_state = g.studio_state.clone();
-    if let (Some(session), Some(fields)) = (&g.session, studio_state.as_object_mut()) {
-        let sid = &session.session_id;
-        fields.retain(|key, value| !key.contains(sid) && !value.to_string().contains(sid));
+    if let Some(session) = &g.session {
+        redact_session_fields(&mut studio_state, &session.session_id);
     }
     BridgeStatusResponse {
         paired: g.session.is_some(), has_pending_code: g.pending.is_some(), permission: g.permission, busy: g.busy,

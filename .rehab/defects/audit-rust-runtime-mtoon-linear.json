@@ -1,0 +1,19 @@
+{
+  "root_cause": "The MToon helper applied a factor to encoded sRGB values without decoding their transfer function.",
+  "prevention": "Reuse the GPU color utility to linearize channels before applying profile factors.",
+  "scope": "Traced MToon profile construction for outline, rim and shade and VRM serialization. One shared conversion, distinct from palette swatch bytes.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/flagship_pipeline.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/src/audit_turnaround_tests.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib audit_",
+    "failure": "Restoring division by 255 alone failed audit_mtoon_color on the midpoint outline.",
+    "success": "The #808080 outline is about 0.21586 in linear RGB and scaled endpoint colors are retained.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Restoring division by 255 alone failed audit_mtoon_color on the midpoint outline. After reversal, The #808080 outline is about 0.21586 in linear RGB and scaled endpoint colors are retained.",
+    "sha256": "309661b4737a05e7d8c2ef807f569ff53b732086c2e6d318966a3344a564ee5f"
+  }
+}

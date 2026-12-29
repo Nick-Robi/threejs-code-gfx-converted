@@ -1,0 +1,19 @@
+{
+  "root_cause": "The rim reader accepted nonfinite or missing components and nonpositive strength.",
+  "prevention": "Validate each RGB index and require finite positive strength and power before applying a rim.",
+  "scope": "Reviewed authored product/sandbox-js and product/crates sandbox paths, callers and wire types for rim validation. Count applies to view_rim_material.mjs. Prebuilt bundles and fixtures excluded from edits.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/src/view_rim_material.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/sandbox_runtime.test.mjs",
+    "command": "node --test --test-reporter=spec product/sandbox-js/tests/sandbox_runtime.test.mjs",
+    "failure": "String-valued red was accepted as valid data.",
+    "success": "Malformed, sparse, zero and negative cases rejected. A valid rim applied.",
+    "mutation": "The original reader accepted the malformed color and failed its null check.",
+    "sha256": "48bc7b4a011a5f35ceb6090eb2eaaca5e57471a5cf5fd684fd6299ad884b2117"
+  }
+}

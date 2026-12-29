@@ -1,0 +1,19 @@
+{
+  "root_cause": "The verification path could write candidate frames over the reference before any comparison checks ran.",
+  "prevention": "Resolve the existing directory ancestry and require disjoint candidate and reference paths before framing checks or capture.",
+  "scope": "Traced verify_glb_against_reference and verify_glb_with_profile through sandbox frame writes and QA comparison. One shared capture call.",
+  "found": 1,
+  "fixed": 1,
+  "exceptions": [],
+  "paths": [
+    "product/crates/t2a-runtime/src/verify_glb.rs"
+  ],
+  "proof": {
+    "test": "product/crates/t2a-runtime/src/audit_outputs.rs",
+    "command": "cargo test --offline --locked -j 2 -p t2a-runtime --lib audit_",
+    "failure": "Removing the preflight failed audit_reference_overlap_before_capture because overlapping input reached image validation.",
+    "success": "Equal and both nested layouts fail before writing. A sibling candidate reaches input validation. Synthetic reference bytes remain unchanged.",
+    "mutation": "Restored the faulty behavior in an isolated source copy. Removing the preflight failed audit_reference_overlap_before_capture because overlapping input reached image validation. After reversal, Equal and both nested layouts fail before writing. A sibling candidate reaches input validation. Synthetic reference bytes remain unchanged.",
+    "sha256": "ec0a5ccadcb901c5f1dba1e8afdf77830e56c31e6f61244607bf49df937c859f"
+  }
+}

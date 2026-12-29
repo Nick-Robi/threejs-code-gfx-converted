@@ -1,0 +1,19 @@
+{
+  "root_cause": "web_nedo_runtime.test.mjs read process.argv[2] unconditionally as an embedded runtime module path, so POSIX bash glob expansion under node --test --test-isolation=none product/sandbox-js/tests/*.test.mjs treated the second test file as an embedded TinyNedo runtime and crashed with TypeError reading restParticles.",
+  "prevention": "Only treat process.argv[2] as an embedded runtime module when process.argv[1] directly executes web_nedo_runtime.test.mjs and process.argv[2] is not a .test.mjs file.",
+  "scope": "product/sandbox-js/tests/web_nedo_runtime.test.mjs under both standalone node invocation from vrm_and_physics.rs and multi-file node --test --test-isolation=none runs on Linux and Windows",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/sandbox-js/tests/web_nedo_runtime.test.mjs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/sandbox-js/tests/web_nedo_runtime.test.mjs",
+    "command": "node --test --test-isolation=none product/sandbox-js/tests/contact_character.test.mjs product/sandbox-js/tests/web_nedo_runtime.test.mjs",
+    "failure": "TypeError: Cannot read properties of undefined (reading 'restParticles') at web_nedo_runtime.test.mjs:22 when Linux bash expanded *.test.mjs into multiple process.argv entries.",
+    "success": "Exit 0 (25/25 tests passed under explicit multi-file --test-isolation=none; cargo test -p t2a-export --test vrm_and_physics 6/6 passed verifying embedded node invocation).",
+    "mutation": "Reverting line 16 to const embedded = process.argv[2] immediately reproduces TypeError reading restParticles when two .test.mjs files are passed with --test-isolation=none.",
+    "sha256": "f6fa38918c0c2d1733df4a6796ff850ad7d656c84d62f31c32ea999d120eeb94"
+  }
+}

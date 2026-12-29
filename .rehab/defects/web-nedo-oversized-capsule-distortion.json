@@ -17,6 +17,6 @@
     "failure": "Step 1 produced 9.248% to 24.199% CPU and 10.018% to 25.597% RTX 5080 WGSL mean edge stretch plus 6 Vanguard and 5 Swapped crossing mesh pairs.",
     "success": "Exit 0 (15/15 tests with T2A_TEST_WEBGPU=1 via zero-dependency Chromium CDP); 100% particle coverage, 0.185% to 0.566% mean relative stretch on step 1 and step 10 across CPU and RTX 5080 WebGPU, nonzero cloth motion (1.02 to 1.64 mm), and 0 intersecting pairs across all Pass 5 and Pass 6 canonical and Web GLB MeshBVH checks.",
     "mutation": "Restoring oversized broadphase capsules failed all three strain tests and reproduced 6 Vanguard and 5 Swapped crossing pairs; removing the anchor tether failed the reduced-clearance wind test.",
-    "sha256": "f8734f9219f77232f1a357409b3db69c78565cd1964bbb5b3307ac27c445b75f"
+    "sha256": "f6fa38918c0c2d1733df4a6796ff850ad7d656c84d62f31c32ea999d120eeb94"
   }
 }

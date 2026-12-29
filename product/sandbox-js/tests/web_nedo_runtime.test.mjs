@@ -13,7 +13,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const embedded = process.argv[2];
+const embedded = process.argv[1]?.replace(/\\/g, "/").endsWith("web_nedo_runtime.test.mjs") && !process.argv[2]?.endsWith(".test.mjs") ? process.argv[2] : null;
 const code = readFileSync(join(root, "product/crates/t2a-export/src/physics_scripts.rs"), "utf8")
   .match(/const WEB_RUNTIME: &str = r#"([\s\S]*?)"#;/)[1];
 const preamble = 'const T2A_PHYSICS_IR = {wind:[0.1,0,0]}, T2A_TINY_NEDO_PAYLOAD = null;';

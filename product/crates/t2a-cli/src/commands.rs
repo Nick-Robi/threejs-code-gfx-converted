@@ -45,6 +45,7 @@ pub async fn run_convert(args: ConvertArgs) -> Result<()> {
         bake_ao,
         ao_ray_count: args.ao_rays,
         freeze_time_sec: args.freeze_time,
+        surface_motion: args.surface_motion,
         freeze_frame_index: args.freeze_frame,
         seed: args.seed,
         roblox_stud_scale: args.roblox_stud_scale,

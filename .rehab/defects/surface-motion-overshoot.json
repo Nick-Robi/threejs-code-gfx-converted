@@ -1,0 +1,20 @@
+{
+  "root_cause": "Normalizing by keys alone allowed cubic interpolation to move colors outside the unit interval.",
+  "prevention": "Include the stationary points of each Hermite segment in the normalization range and test an overshooting loop.",
+  "scope": "Inspected the Three.js factory bridge, motion sampler, shared Rust pipeline, texture transforms, GLB writer and recipe generators used by both CLI and Studio. Each control is shared by those entry points.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/surface_bounds.rs",
+    "product/crates/t2a-export/src/surface_bake.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/src/surface_bounds.rs",
+    "command": "cargo test --locked --offline -p t2a-export --lib surface_bake",
+    "failure": "The first 4K conversion had interior channel values from -0.0633 to 1.1021 even with valid keys.",
+    "success": "All five surface range, cutout and radiance tests passed after restoration, exit 0.",
+    "mutation": "Skipping stationary points made the extrema test miss the interior maximum 1.125 and minimum -0.125, exit 101.",
+    "sha256": "742ce9fbbbe1dab053f1a77ef73f03a4faee4eac0950c2fe45025be3574606a3"
+  }
+}

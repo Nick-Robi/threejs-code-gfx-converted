@@ -18,7 +18,15 @@ return { scene, camera, update, animation: { name: 'Turn', duration: 4, keys: 96
 
 `keys` sets the number of intervals from 1 to 120. Loops require at least two intervals and close at the starting pose. The canonical GLB contains transform tracks and position or normal morph targets. The freeze time still controls its resting pose and baked materials. Play the clip with a glTF animation player. Engine presets may need a controller or omit motion.
 
-Use `animation: false` for a still export. Sampling requires stable meshes and indices. Skinning, shader displacement, shear and manifold remeshing are unsupported during sampling. Animated shader lighting, camera moves and frame callbacks outside the factory are not recorded. Reduce the interval count or mesh density if morph samples exceed 384 MiB.
+Use `animation: false` for a still export. Sampling requires stable meshes and indices. Skinning, shader displacement, shear and manifold remeshing are unsupported during sampling. Camera moves and frame callbacks outside the factory are not recorded. Reduce the interval count or mesh density if morph samples exceed 384 MiB.
+
+### Animated surface colors
+
+Run `three2asset convert scene.js --out export --targets canonical-glb --surface-motion` or set `animation.surface` to `true` in a factory. This opt-in mode requires WebGPU and at least one `MeshBasicNodeMaterial` with a `colorNode`. Keep the graph and vertex layout stable and vary uniforms or attribute values in `update`. Other materials keep their ordinary bake.
+
+Three2Asset evaluates linear RGB at each vertex and sample time. It divides the color trajectory by its per-channel range and compensates the frozen texture, preserving texture detail and encoding changes as glTF `COLOR_0` morph targets. The range accounts for extrema between keys. Nearly binary, depth-writing transparent surfaces can use a 0.5 cutout to avoid blend ordering errors. Smooth transparency remains baked. Saturated highlights, spatial detail smaller than a triangle, and changing opacity can differ from the source.
+
+Color morphs require importer support. Check the actual engine with a playing clip. An importer that only reads base vertex colors displays the frozen tint. The GLB contains the sampled appearance for the authored camera and lighting. It does not execute the source shader, relight the unlit materials, or include camera postprocessing.
 
 ## Local Workstation Baseline & Quick Checks
 

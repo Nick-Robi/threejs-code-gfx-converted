@@ -85,6 +85,9 @@ pub(crate) fn export_with_motion(
     )?;
 
     let mut warnings = Vec::new();
+    if motion.is_some_and(|clip| clip.parts.values().any(|p| !p.colors.is_empty())) {
+        warnings.push("Animated surface colors require glTF COLOR_0 morph support. Other importers may show the frozen colors. Camera-dependent effects are sampled from the source view.".into());
+    }
     if motion.is_some() && input.options.targets.iter().any(|target| *target != EngineTarget::CanonicalGlb) {
         warnings.push("Animation is embedded in the canonical GLB. Engine presets may omit motion or require a playback controller.".into());
     }

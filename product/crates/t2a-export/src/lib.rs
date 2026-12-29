@@ -30,6 +30,7 @@ pub mod r3f_view_rim;
 pub mod recipe;
 pub mod skeleton_math;
 pub mod skeleton_nodes;
+pub mod surface_bake;
 mod skin_binding;
 mod vrm_morphs;
 pub mod vrm_writer;

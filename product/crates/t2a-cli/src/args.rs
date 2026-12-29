@@ -64,6 +64,8 @@ pub struct ConvertArgs {
     pub seed: i64,
     #[arg(long, default_value_t = 0.0)]
     pub freeze_time: f64,
+    #[arg(long, help = "Sample animated WebGPU unlit colors as glTF vertex color morph targets")]
+    pub surface_motion: bool,
     #[arg(long, default_value_t = 0)]
     pub freeze_frame: u32,
     #[arg(long, default_value_t = 3.5714)]

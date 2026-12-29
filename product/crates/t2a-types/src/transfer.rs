@@ -22,6 +22,9 @@ pub struct MotionClip {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PartMotion {
+    pub surface_depth_write: bool,
+    pub rest_colors: Vec<f32>,
+    pub colors: Vec<Vec<f32>>,
     pub rest_position: [f32; 3],
     pub positions: Vec<Vec<f32>>,
     pub normals: Vec<Vec<f32>>,
@@ -39,6 +42,10 @@ pub struct MotionInfo {
 #[serde(rename_all = "camelCase")]
 pub struct MotionSample {
     pub id: String,
+    #[serde(default)]
+    pub surface_depth_write: bool,
+    pub rest_colors_b64: Option<String>,
+    pub colors_b64: Option<String>,
     pub positions_b64: Option<String>,
     pub normals_b64: Option<String>,
     pub transform: Option<crate::TransformTrs>,

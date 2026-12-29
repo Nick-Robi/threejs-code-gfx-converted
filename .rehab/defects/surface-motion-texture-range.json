@@ -1,0 +1,19 @@
+{
+  "root_cause": "The shader can emit HDR or near-black values which cannot be recovered after quantization to sRGB8.",
+  "prevention": "Clamp linear samples to the display gamut before factorization and use the sampled peak near the quantized black limit.",
+  "scope": "Inspected the Three.js factory bridge, motion sampler, shared Rust pipeline, texture transforms, GLB writer and recipe generators used by both CLI and Studio. Each control is shared by those entry points.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/surface_bake.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/src/surface_bake.rs",
+    "command": "cargo test --locked --offline -p t2a-export --lib surface_bake",
+    "failure": "Normalizing 0.5 by a peak of 4 clipped the texture and gave a resting value of 0.125. Tiny nonzero references could quantize to black in every pose.",
+    "success": "All five surface range, cutout and radiance tests passed after restoration, exit 0.",
+    "mutation": "Disabling the maximum clamp and separately removing the quantized-black fallback each failed the bright and black test, exit 101.",
+    "sha256": "f994b84c712bbff3e9dfb465a34d54cf6cc4463abfa97132e95921adf0bcc738"
+  }
+}

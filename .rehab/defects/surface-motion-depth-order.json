@@ -1,0 +1,19 @@
+{
+  "root_cause": "A blended depth-writing layer can draw over a nearer transparent layer when the importer drops the authored draw order.",
+  "prevention": "Use depth-tested cutouts on nearly binary depth-writing surfaces while retaining blended translucency on fabric.",
+  "scope": "Inspected the Three.js factory bridge, motion sampler, shared Rust pipeline, texture transforms, GLB writer and recipe generators used by both CLI and Studio. Each control is shared by those entry points.",
+  "found": 1,
+  "fixed": 1,
+  "paths": [
+    "product/crates/t2a-export/src/surface_bake.rs"
+  ],
+  "exceptions": [],
+  "proof": {
+    "test": "product/crates/t2a-export/src/surface_bake.rs",
+    "command": "cargo test --locked --offline -p t2a-export --lib surface_bake",
+    "failure": "In the stock GLB the nail beds could appear on top of the lace. Isolating alpha handling reduced fixed-view error on the first 4K export.",
+    "success": "All five surface range, cutout and radiance tests passed after restoration, exit 0.",
+    "mutation": "Disabling the cutout predicate made the binary edge test fail, exit 101. The opposing transparent fabric case still required blending.",
+    "sha256": "f994b84c712bbff3e9dfb465a34d54cf6cc4463abfa97132e95921adf0bcc738"
+  }
+}

@@ -154,7 +154,9 @@ jobs:
         run: cargo test --locked -p t2a-export --test skin_binding --test moving_parts --test glb_motion
 
       - name: Test motion sampling, vertex remapping and texture budgets
-        run: cargo test --locked -p t2a-runtime --lib pipeline::motion
+        run: |
+          cargo test --locked -p t2a-runtime --lib pipeline::motion
+          cargo test --locked -p t2a-export --lib surface_bake
 
       - name: Test skinned normals under non-uniform scale
         run: cargo test --locked -p t2a-export --test skinned_normals

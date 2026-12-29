@@ -195,6 +195,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
   async extractRawScene(opts = {}) {
     const harness = requireHarness();
     harness.motionSampler = null;
+    if (opts.surfaceMotion && !harness.motionInfo) throw new Error("Surface motion requires an animated scene factory.");
     const assetIds = buildAssetIdSet(harness, opts.assetNodeIds);
     const creaseDeg = Number(opts.creaseAngleDeg ?? 40);
     const selection = { assetNodeIds: assetIds, includeInvisible: state.includeInvisible };
@@ -271,7 +272,7 @@ globalThis.__T2A_RUST_BRIDGE__ = {
       parts.push(entry);
     }
     if (harness.motionInfo) {
-      harness.motionSampler = createMotionSampler(harness, extracted.parts, parts, extractOptions, displacementStats);
+      harness.motionSampler = createMotionSampler(harness, extracted.parts, parts, extractOptions, displacementStats, opts.surfaceMotion);
     }
     return { parts, materials, instanceStats: extracted.instanceStats, displacementStats, skeleton };
   },

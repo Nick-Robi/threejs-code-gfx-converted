@@ -330,6 +330,7 @@ async fn run_sandbox_stages(
     let raw_scene = session
         .extract_raw_scene(&ExtractSceneOptions {
             crease_angle_deg: req.options.crease_angle_deg,
+            surface_motion: req.options.surface_motion,
             timeout_ms: 120_000,
             ..ExtractSceneOptions::default()
         })
@@ -390,5 +391,7 @@ async fn run_sandbox_stages(
         Some((info, source)) => motion::capture(session, info, &mut conditioned, &source, emitter, cancel).await?,
         None => None,
     };
+    let (conditioned, bake_out, clip) =
+        motion::surface::finish(conditioned, bake_out, clip, &req.output_dir).await?;
     Ok((conditioned, bake_out, candidate_framing_bounds, clip))
 }

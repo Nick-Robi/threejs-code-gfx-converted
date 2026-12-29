@@ -11,6 +11,9 @@ use crate::pipeline_types::{ensure_not_cancelled, CancelToken, EventEmitter};
 
 const MAX_MOTION_BYTES: usize = 384 * 1024 * 1024;
 
+#[path = "pipeline_surface.rs"]
+pub(super) mod surface;
+
 fn detail_budget(adaptive: u32, requested: u32, alpha: t2a_types::MaterialAlphaMode) -> u32 {
     // WHY(invariant): Small alpha features can cover many pixels during a turn or a close-up.
     let floor = if alpha == t2a_types::MaterialAlphaMode::Opaque {
@@ -155,7 +158,7 @@ fn record_frame(
 ) -> T2aResult<()> {
     let mut seen = BTreeSet::new();
     for sample in samples {
-        let id = sample.id;
+        let id = sample.id.clone();
         if !seen.insert(id.clone()) {
             return Err(T2aError::Geometry(format!("duplicate motion sample {id}")));
         }
@@ -169,10 +172,13 @@ fn record_frame(
         if sample.positions_b64.is_none()
             && sample.normals_b64.is_none()
             && sample.transform.is_none()
+            && sample.colors_b64.is_none()
+            && sample.rest_colors_b64.is_none()
         {
             continue;
         }
         let part = clip.parts.entry(id).or_default();
+        surface::record(part, &sample, index, input.count, map, remaining)?;
         record_channel(
             &mut part.positions,
             sample.positions_b64.as_deref(),
@@ -259,6 +265,7 @@ pub(super) async fn capture(
             &mut remaining,
         )?;
     }
+    surface::prune_static(&mut clip)?;
     if clip.parts.is_empty() {
         return Ok(None);
     }
